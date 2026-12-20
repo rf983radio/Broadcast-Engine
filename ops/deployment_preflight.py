@@ -7,6 +7,7 @@ import ipaddress
 import os
 from pathlib import Path
 from typing import Mapping
+from urllib.parse import urlsplit
 
 
 def validate_environment(env: Mapping[str, str] | None = None, check_filesystem: bool = True) -> list[str]:
@@ -32,7 +33,6 @@ def validate_environment(env: Mapping[str, str] | None = None, check_filesystem:
 
     cors = values.get("RF983_CORS_ORIGIN", "").strip()
     if cors:
-        from urllib.parse import urlsplit
         parsed = urlsplit(cors)
         local = parsed.hostname in {"localhost", "127.0.0.1", "::1"}
         if parsed.scheme != "https" and not local:
@@ -55,8 +55,10 @@ def validate_environment(env: Mapping[str, str] | None = None, check_filesystem:
             problems.append("RF983_AUTOMATION_DB parent directory must exist and be writable")
         if not media_root.is_dir() or not os.access(media_root, os.R_OK | os.X_OK):
             problems.append("RF983_MEDIA_ROOT must exist and be readable")
-        if not backup_dir.is_dir() or not os.access(backup_dir, os.W_OK | os.X_OK):
-            problems.append("RF983_BACKUP_DIR must exist and be writable")
+        # The control API is sandboxed away from the backup directory. The
+        # dedicated backup unit owns write access, so only require its presence.
+        if not backup_dir.is_dir():
+            problems.append("RF983_BACKUP_DIR must exist for the scheduled backup service")
 
         root = data_dir.resolve()
         for label, path in (("RF983_STATE_FILE", state_file), ("RF983_AUTOMATION_DB", database), ("RF983_MEDIA_ROOT", media_root)):
