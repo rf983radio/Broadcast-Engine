@@ -1,9 +1,8 @@
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -31,16 +30,16 @@ class DiagnosticsTests(unittest.TestCase):
             '{"name":"control_api","ok":true},{"name":"public_stream","ok":true}]}',
             encoding="utf-8")
         self.watchdog = self.root / "watchdog.json"
-        self.watchdog.write_text('{"state":"healthy"}', encoding="utf-8")
+        self.watchdog.write_text(
+            '{"state":"healthy","updated_at":"' + stamp + '"}', encoding="utf-8")
 
     def tearDown(self):
         self.tmp.cleanup()
 
     def report(self, configured=True):
-        with patch("diagnostics.read_status", return_value={"available": True, "state": "healthy"}):
-            return build_report(self.store, runtime_path=self.runtime,
-                                monitor_path=self.monitor, watchdog_path=self.watchdog,
-                                public_stream_configured=configured)
+        return build_report(self.store, runtime_path=self.runtime,
+                            monitor_path=self.monitor, watchdog_path=self.watchdog,
+                            public_stream_configured=configured)
 
     def test_healthy_local_snapshot_remains_degraded_until_listener_is_verified(self):
         report = self.report()
@@ -69,6 +68,15 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(report["state"], "degraded")
         item = next(x for x in report["checks"] if x["key"] == "public_stream_watchdog")
         self.assertEqual(item["state"], "warn")
+
+    def test_stale_watchdog_blocks_readiness(self):
+        stale = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+        self.watchdog.write_text(
+            '{"state":"healthy","updated_at":"' + stale + '"}', encoding="utf-8")
+        report = self.report()
+        item = next(x for x in report["checks"] if x["key"] == "public_stream_watchdog")
+        self.assertEqual(item["state"], "fail")
+        self.assertEqual(report["state"], "blocked")
 
     def test_corrupt_database_is_reported_without_leaking_path(self):
         db_path = self.store.database
