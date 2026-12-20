@@ -62,6 +62,11 @@ class BackupBundleTests(unittest.TestCase):
         self.assertEqual(json.loads(target_state.read_text()), {"keep": True})
         self.assertFalse(target_db.exists())
 
+    def test_retention_keeps_only_latest_bundle(self):
+        newer = create_bundle(self.state, self.db, self.backups, keep=1)
+        self.assertTrue(newer.exists())
+        self.assertEqual(list(self.backups.glob("rf983-backup-*.zip")), [newer])
+
     def test_invalid_state_rejected(self):
         self.state.write_text("not json")
         with self.assertRaises(ValueError):
