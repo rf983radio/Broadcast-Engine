@@ -123,7 +123,7 @@ class ListenerStore:
             raise ValueError("listener_count must be an integer from 0 to 10000000")
         stamp = _utc(sampled_at).isoformat()
         cutoff = (_utc(sampled_at) - timedelta(days=self.retention_days)).isoformat()
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             db.execute("INSERT INTO listener_samples(sampled_at, listener_count) VALUES (?, ?)",
                        (stamp, listener_count))
             removed = db.execute("DELETE FROM listener_samples WHERE sampled_at < ?", (cutoff,)).rowcount
@@ -135,7 +135,7 @@ class ListenerStore:
             raise ValueError("hours must be between 1 and 720")
         current = _utc(now)
         cutoff = (current - timedelta(hours=hours)).isoformat()
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             rows = db.execute(
                 "SELECT sampled_at, listener_count FROM listener_samples WHERE sampled_at >= ? AND sampled_at <= ? ORDER BY sampled_at",
                 (cutoff, current.isoformat())).fetchall()
