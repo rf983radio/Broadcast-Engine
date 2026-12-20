@@ -1,0 +1,83 @@
+"""Atomic, credential-free runtime status for the RF983 playout process."""
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+STATES = {"starting", "connecting", "idle", "playing", "recovering", "stopped", "error"}
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+class RuntimeStatus:
+    """Publish a small status document with atomic replacement.
+
+    The file contains no source URL, credentials, media paths, or exception
+    messages. Readers never observe a partially written JSON document.
+    """
+
+    def __init__(self, path: str | Path):
+        self.path = Path(path)
+
+    def update(self, state: str, *, item_id: str | None = None,
+               title: str | None = None, kind: str | None = None,
+               error: str | None = None, restart_count: int = 0) -> dict:
+        if state not in STATES:
+            raise ValueError("unsupported playout state")
+        if restart_count < 0:
+            raise ValueError("restart_count cannot be negative")
+        value = {
+            "state": state,
+            "pid": os.getpid(),
+            "updated_at": utc_now(),
+            "item_id": item_id,
+            "title": title,
+            "kind": kind,
+            "error": error,
+            "restart_count": restart_count,
+        }
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        fd, temporary = tempfile.mkstemp(prefix=f".{self.path.name}.", dir=self.path.parent)
+        try:
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(value, handle, ensure_ascii=False, sort_keys=True)
+                handle.write("\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, self.path)
+            try:
+                os.chmod(self.path, 0o600)
+            except OSError:
+                pass
+        except Exception:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+            raise
+        return value
+
+    @staticmethod
+    def read(path: str | Path, stale_after_seconds: int = 30) -> dict:
+        if stale_after_seconds < 1:
+            raise ValueError("stale_after_seconds must be positive")
+        target = Path(path)
+        try:
+            value = json.loads(target.read_text(encoding="utf-8"))
+            if not isinstance(value, dict) or value.get("state") not in STATES:
+                raise ValueError("invalid runtime status")
+            updated = datetime.fromisoformat(value["updated_at"])
+            if updated.tzinfo is None:
+                raise ValueError("runtime status timestamp must be timezone-aware")
+            age = max(0.0, (datetime.now(timezone.utc) - updated.astimezone(timezone.utc)).total_seconds())
+            return {**value, "stale": age > stale_after_seconds, "age_seconds": round(age, 1)}
+        except FileNotFoundError:
+            return {"state": "offline", "stale": True, "age_seconds": None}
+        except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
+            return {"state": "unknown", "stale": True, "age_seconds": None}
