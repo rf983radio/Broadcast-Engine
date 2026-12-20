@@ -93,7 +93,7 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
     _private_directory(output_dir)
     run_dir=output_dir/("run-"+datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ"))
     _private_directory(run_dir)
-    child_env=dict(os.environ if env is None else env); child_env["STREAM_URL"]=stream_url
+    child_env=dict(os.environ if env is None else env); child_env["STREAM_URL"]=stream_url; child_env["RF983_PUBLIC_STREAM_URL"]=stream_url
     py=sys.executable
     files={k:run_dir/(k+".json") for k in ("host","monitor","soak","listeners","media","audio","decision")}
     steps=[]
@@ -131,12 +131,14 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
             _write_json(files[name],report)
         except (OSError,ValueError,json.JSONDecodeError): _write_json(files[name],_failed_report(name,code))
         steps.append({"name":name,"exit_code":code})
+    # Cover both long-running stream probes and a one-hour safety margin.
+    max_age_hours = min(720, max(24, math.ceil((soak_seconds + audio_seconds) / 3600 + 1)))
     gate=[py,str(OPS/"production_gate.py"),
       "--host-report",str(files["host"]),"--monitor-report",str(files["monitor"]),
       "--soak-report",str(files["soak"]),"--listener-report",str(files["listeners"]),
       "--media-report",str(files["media"]),"--audio-report",str(files["audio"]),
       "--min-soak-seconds",str(soak_seconds),"--min-listeners",str(listeners),
-      "--min-audio-seconds",str(audio_seconds),"--max-age-hours",str(min(720,max(24,math.ceil(audio_seconds/3600+1)))),"--max-silence-seconds",child_env.get("RF983_WATCHDOG_MAX_SILENCE_SECONDS","3"),"--report",str(files["decision"])]
+      "--min-audio-seconds",str(audio_seconds),"--max-age-hours",str(max_age_hours),"--max-silence-seconds",child_env.get("RF983_WATCHDOG_MAX_SILENCE_SECONDS","3"),"--report",str(files["decision"])]
     try: gate_code=_run(gate,child_env,120)
     except subprocess.TimeoutExpired: gate_code=124
     try: decision=_load_json(files["decision"])
@@ -164,7 +166,7 @@ def main()->int:
     parser.add_argument("--command-timeout",type=int,default=7200)
     args=parser.parse_args()
     try:
-        result=run_release_checks(stream_url=os.environ.get("STREAM_URL","").strip(),
+        result=run_release_checks(stream_url=(os.environ.get("RF983_PUBLIC_STREAM_URL") or os.environ.get("STREAM_URL","")).strip(),
           media_root=Path(args.media_root),output_dir=Path(args.output_dir),
           soak_seconds=args.soak_seconds,listeners=args.listeners,
           audio_seconds=args.audio_seconds,command_timeout=args.command_timeout)
