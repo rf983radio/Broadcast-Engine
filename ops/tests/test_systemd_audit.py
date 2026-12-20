@@ -16,9 +16,9 @@ class SystemdAuditTests(unittest.TestCase):
         for name in service_names:
             restart = "always" if name in {"rf983-monitor.service", "rf983-watchdog.service"} else "on-failure"
             writable = "/var/lib/rf983 /var/log/rf983" if name == "rf983-watchdog.service" else "/var/lib/rf983"
-            notify = "Type=notify\\nNotifyAccess=main\\nWatchdogSec=30s\\n" if name == "rf983-playout.service" else ""
+            notify = "Type=notify\nNotifyAccess=main\nWatchdogSec=30s\n" if name == "rf983-playout.service" else ""
             (root / name).write_text(
-                "[Service]\\n" + notify + "User=rf983\\nGroup=rf983\\nNoNewPrivileges=true\\n"
+                "[Service]\n" + notify + "User=rf983\nGroup=rf983\nNoNewPrivileges=true\n"
                 "PrivateTmp=true\nProtectSystem=strict\nProtectHome=true\nUMask=0077\n"
                 f"Restart={restart}\nExecStart=/usr/bin/python3 /opt/rf983/task.py\n"
                 f"ReadWritePaths={writable}\n", encoding="utf-8")
@@ -71,7 +71,7 @@ class SystemdAuditTests(unittest.TestCase):
             root = Path(directory)
             self.fixture_units(root)
             path = root / "rf983-playout.service"
-            path.write_text(path.read_text().replace("WatchdogSec=30s\\n", ""))
+            path.write_text(path.read_text().replace("WatchdogSec=30s\n", ""))
             report = audit_units(root)
             self.assertFalse(report["ready"])
             self.assertTrue(any(x["name"] == "rf983-playout.service_WatchdogSec" and not x["ok"]
