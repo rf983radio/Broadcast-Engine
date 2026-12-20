@@ -23,7 +23,9 @@ def _check(key: str, label: str, state: str, detail: str) -> dict[str, str]:
 def build_report(store: Any, *, runtime_path: str | Path | None = None,
                  monitor_path: str | Path | None = None,
                  watchdog_path: str | Path | None = None,
-                 public_stream_configured: bool | None = None) -> dict[str, Any]:
+                 media_backup_path: str | Path | None = None,
+                 public_stream_configured: bool | None = None,
+                 now: datetime | None = None) -> dict[str, Any]:
     """Build a sanitized readiness snapshot using existing engine subsystems."""
     checks: list[dict[str, str]] = [
         _check("control_api", "Control API", "pass",
@@ -112,6 +114,29 @@ def build_report(store: Any, *, runtime_path: str | Path | None = None,
     else:
         checks.append(_check("public_stream_watchdog", "Public audio decode watchdog", "fail",
                              f"Watchdog state is {watchdog.get('state', 'unknown')}."))
+
+    # Check archive presence and freshness only; verify SHA-256 separately.
+    media_backup_dir = Path(media_backup_path or os.environ.get(
+        "RF983_MEDIA_BACKUP_DIR", "/var/backups/rf983/media"))
+    try:
+        archives = list(media_backup_dir.glob("rf983-media-*.tar"))
+        if not archives:
+            checks.append(_check("media_backup", "Media backup", "fail",
+                                 "No media backup archive is available."))
+        else:
+            latest = max(archives, key=lambda item: item.stat().st_mtime)
+            current_time = now or datetime.now(timezone.utc)
+            age_seconds = max(0.0, current_time.timestamp() - latest.stat().st_mtime)
+            age_hours = age_seconds / 3600
+            if age_seconds > 8 * 24 * 60 * 60:
+                checks.append(_check("media_backup", "Media backup", "fail",
+                                     f"Latest media archive is {age_hours:.1f} hours old; weekly backup is overdue."))
+            else:
+                checks.append(_check("media_backup", "Media backup", "pass",
+                                     f"Media archive is present and {age_hours:.1f} hours old; SHA-256 verification is separate."))
+    except OSError as exc:
+        checks.append(_check("media_backup", "Media backup", "fail",
+                             f"Media backup storage could not be inspected ({type(exc).__name__})."))
 
     configured = (bool(os.environ.get("RF983_PUBLIC_STREAM_URL"))
                   if public_stream_configured is None else bool(public_stream_configured))

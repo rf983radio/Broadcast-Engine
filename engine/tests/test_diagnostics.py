@@ -30,6 +30,9 @@ class DiagnosticsTests(unittest.TestCase):
             '{"name":"control_api","ok":true},{"name":"public_stream","ok":true}]}',
             encoding="utf-8")
         self.watchdog = self.root / "watchdog.json"
+        self.media_backups = self.root / "media-backups"
+        self.media_backups.mkdir()
+        (self.media_backups / "rf983-media-test.tar").write_bytes(b"archive-fixture")
         self.watchdog.write_text(
             '{"state":"healthy","updated_at":"' + stamp + '"}', encoding="utf-8")
 
@@ -39,6 +42,7 @@ class DiagnosticsTests(unittest.TestCase):
     def report(self, configured=True):
         return build_report(self.store, runtime_path=self.runtime,
                             monitor_path=self.monitor, watchdog_path=self.watchdog,
+                            media_backup_path=self.media_backups,
                             public_stream_configured=configured)
 
     def test_healthy_local_snapshot_remains_degraded_until_listener_is_verified(self):
@@ -47,6 +51,30 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(report["summary"]["failed"], 0)
         self.assertGreaterEqual(report["summary"]["warnings"], 1)
         self.assertTrue(any("not proof" in item for item in report["limitations"]))
+
+    def test_missing_media_backup_blocks_readiness(self):
+        for archive in self.media_backups.glob("rf983-media-*.tar"):
+            archive.unlink()
+        report = self.report()
+        item = next(x for x in report["checks"] if x["key"] == "media_backup")
+        self.assertEqual(item["state"], "fail")
+        self.assertEqual(report["state"], "blocked")
+
+    def test_stale_media_backup_blocks_readiness(self):
+        import os
+        archive = next(self.media_backups.glob("rf983-media-*.tar"))
+        old = (datetime.now(timezone.utc) - timedelta(days=9)).timestamp()
+        os.utime(archive, (old, old))
+        report = self.report()
+        item = next(x for x in report["checks"] if x["key"] == "media_backup")
+        self.assertEqual(item["state"], "fail")
+        self.assertEqual(report["state"], "blocked")
+
+    def test_recent_media_backup_is_reported_without_claiming_integrity(self):
+        report = self.report()
+        item = next(x for x in report["checks"] if x["key"] == "media_backup")
+        self.assertEqual(item["state"], "pass")
+        self.assertIn("verification is separate", item["detail"])
 
     def test_unconfigured_stream_blocks_readiness(self):
         report = self.report(configured=False)
