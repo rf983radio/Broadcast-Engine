@@ -316,6 +316,18 @@ class Handler(BaseHTTPRequestHandler):
                     from monitor_status import read_report
                     self._send(200, read_report())
                     return
+                if path == "/api/v2/listeners/summary":
+                    from listener_intelligence import ListenerStore
+                    from urllib.parse import parse_qs
+                    raw_hours = parse_qs(urlparse(self.path).query).get("hours", ["24"])[0]
+                    try:
+                        hours = int(raw_hours)
+                        report = ListenerStore().summary(hours=hours)
+                    except (TypeError, ValueError):
+                        self._send(400, {"error": "hours must be an integer from 1 to 720"})
+                        return
+                    self._send(200, report)
+                    return
                 if path == "/api/v2/monitor/history":
                     from monitor_status import read_report
                     from urllib.parse import parse_qs
