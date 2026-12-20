@@ -1,6 +1,6 @@
 # Unified RF983 deployment readiness report
 
-The readiness report combines four read-only checks into one decision:
+The readiness report combines four pre-activation checks into one decision:
 
 1. Environment-file readability and safe permissions.
 2. Control API environment and filesystem validation.
@@ -22,6 +22,22 @@ world-accessible; the normal bootstrap mode is `0640` (root:rf983).
 
 A failed check blocks the overall ready result. Fix each reported issue and
 rerun the report. It does not repair the host automatically.
+
+## Post-activation runtime audit
+
+After enabling the four long-running services and both persistent backup
+timers, run the same report with `--require-running`:
+
+```sh
+sudo python3 /opt/rf983/Broadcast-Engine/ops/readiness_report.py --require-running
+sudo python3 /opt/rf983/Broadcast-Engine/ops/readiness_report.py --require-running --json
+```
+
+This adds a live, read-only `systemctl` audit. The control API, playout,
+independent monitor, watchdog, state-backup timer and media-backup timer must
+all be active and enabled. A missing `systemctl`, timeout, inactive unit or
+disabled unit fails closed. The report discards command output and records
+only pass/fail details. It does not restart or enable anything.
 
 ## Safety boundary
 
