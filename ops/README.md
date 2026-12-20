@@ -1,6 +1,8 @@
 # Host bootstrap
 
-See [Host bootstrap](HOST-BOOTSTRAP.md) and run `sudo python3 ops/host_bootstrap.py --plan` to preview the Debian/Ubuntu host preparation. `--all` installs OS packages from configured APT sources, creates the dedicated service account and persistent directories, copies the example environment only when absent, installs the existing systemd units and reloads systemd. It does not start services, change firewall rules, overwrite Icecast configuration, or certify public audio.
+See [Host bootstrap](HOST-BOOTSTRAP.md) and run `sudo python3 ops/host_bootstrap.py --plan` to preview the Debian/Ubuntu host preparation. `--all` installs Python, FFmpeg, Icecast and Nginx from configured APT sources, creates the dedicated service account and persistent directories, copies the example environment only when absent, installs the existing systemd units and reloads systemd. The temporary APT service-start policy is a valid executable shell script and is removed after package installation. It does not start services, change firewall rules, overwrite Icecast configuration, or certify public audio.
+
+The generated environment file is root-owned and group-readable by the dedicated `rf983` service group (`root:rf983`, mode `0640`). Keep those permissions so the documented service-account preflight commands can read it without exposing it to other local users.
 
 # RF983 Radio operational checks
 
@@ -143,11 +145,9 @@ Neither utility proves live playback, continuous service, schedule transitions,
 listener capacity or 24/7 uptime. Keep source credentials and operator tokens
 in protected environment files; never commit them.
 
-
 ## Part 7 — Independent stream monitor
 
 Install `ops/rf983-monitor.service` to continuously compare the playout heartbeat, local control health and public listener audio signature. The monitor writes a private atomic report and deduplicated local transition history; it does not send external alerts or restart the publisher. See [Part 7 monitor guide](../docs/part-7-independent-monitor.md).
-
 
 ## Self-hosted infrastructure policy and local preflight
 
@@ -180,11 +180,9 @@ Restore refuses to overwrite an existing directory. Validate the restored
 library, then perform a maintenance-window cutover. This is local protection,
 not off-host disaster recovery.
 
-
 ## Part 13 — isolated backup recovery rehearsal
 
 Before relying on a state/database backup, run `python3 ops/backup_recovery_drill.py /path/to/rf983-backup.zip`. The drill invokes the existing restore verifier using temporary targets, then checks restored JSON, SQLite integrity and owner-only permissions. Add `--json` for a machine-readable report. It does not replace live files or contact external services. See [Backup and recovery](BACKUP_RECOVERY.md) for its scope and limitations.
-
 
 ## Systemd deployment audit
 

@@ -74,6 +74,11 @@ token locally on the host:
 python3 -c 'import secrets; print(secrets.token_urlsafe(48))'
 ```
 
+The bootstrap installs the environment file as `root:rf983` mode `0640`.
+Keep it root-owned and readable only by the dedicated service group; this
+matches the documented preflight commands run as `rf983`. Never make it
+world-readable or writable, and never commit the populated file.
+
 Configure Icecast locally and set its source password. Keep the Icecast
 configuration root-owned and readable only by the required service group.
 Set the source URL to a loopback endpoint, for example:
