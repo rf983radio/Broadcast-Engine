@@ -459,5 +459,36 @@ class EngineApiTests(unittest.TestCase):
             self.assertEqual(code, 503)
             self.assertIn("integrity", payload["error"])
 
+    def test_unified_schedule_analysis_endpoint_correlates_all_schedule_types(self):
+        self.assertEqual(self.request("/api/v2/schedule/analysis", auth=False)[0], 401)
+        self.assertEqual(self.request("/api/v2/programmes", "POST", {
+            "title": "Unified Sunday Show", "start_at": "2026-12-27T09:00:00+05:30",
+            "end_at": "2026-12-27T11:00:00+05:30", "timezone": "Asia/Kolkata"
+        })[0], 201)
+        self.assertEqual(self.request("/api/v2/recurring-programmes", "POST", {
+            "title": "Unified Weekly Hour", "weekday": 6, "start_time": "10:00",
+            "end_time": "11:00", "timezone": "Asia/Kolkata",
+            "effective_from": "2026-12-01", "effective_until": "2027-01-31"
+        })[0], 201)
+        self.assertEqual(self.request("/api/v2/news", "POST", {
+            "title": "Unified Bulletin A", "path": "fixture.mp3",
+            "start_at": "2026-12-27T10:15:00+05:30", "duration_seconds": 900,
+            "language": "ml"
+        })[0], 201)
+        self.assertEqual(self.request("/api/v2/news", "POST", {
+            "title": "Unified Bulletin B", "path": "fixture.mp3",
+            "start_at": "2026-12-27T10:20:00+05:30", "duration_seconds": 600,
+            "language": "ml"
+        })[0], 201)
+        code, report = self.request(
+            "/api/v2/schedule/analysis?from=2026-12-27T00:00:00%2B05:30&to=2026-12-28T00:00:00%2B05:30")
+        self.assertEqual(code, 200)
+        self.assertEqual(report["counts"]["programmes"], 1)
+        self.assertEqual(report["counts"]["recurring_occurrences"], 1)
+        self.assertEqual(report["counts"]["news_bulletins"], 2)
+        self.assertTrue(any(x["type"] == "overlapping_news_bulletins" for x in report["conflicts"]))
+        self.assertTrue(report["notices"])
+        self.assertNotIn("fixture.mp3", json.dumps(report))
+
 if __name__ == "__main__":
     unittest.main()

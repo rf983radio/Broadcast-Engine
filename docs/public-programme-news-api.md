@@ -10,7 +10,9 @@ positive and no longer than 14 days. Use `Asia/Kolkata` for station-local
 calendar windows.
 
 The schedule endpoint returns enabled one-off programmes and expanded enabled
-recurring programme occurrences. The news endpoint returns enabled scheduled
+recurring programme occurrences. Authenticated operators can use the separate
+unified schedule-intelligence endpoint to analyse programme, recurring-show and
+Malayalam news overlaps together; see [Unified schedule intelligence](schedule-intelligence.md). The news endpoint returns enabled scheduled
 news whose stored language is Malayalam (`ml`) only.
 
 Responses are projections, not raw database rows. They include only IDs,
