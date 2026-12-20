@@ -15,45 +15,54 @@ class SystemdAuditTests(unittest.TestCase):
         )
         for name in service_names:
             restart = "always" if name in {"rf983-monitor.service", "rf983-watchdog.service"} else "on-failure"
-            extra = ""
-            if name == "rf983-backup.service":
-                continue
+            writable = "/var/lib/rf983 /var/log/rf983" if name == "rf983-watchdog.service" else "/var/lib/rf983"
             (root / name).write_text(
                 "[Service]\nUser=rf983\nGroup=rf983\nNoNewPrivileges=true\n"
                 "PrivateTmp=true\nProtectSystem=strict\nProtectHome=true\nUMask=0077\n"
                 f"Restart={restart}\nExecStart=/usr/bin/python3 /opt/rf983/task.py\n"
-                "ReadWritePaths=/var/lib/rf983\n", encoding="utf-8")
-        (root / "rf983-backup.service").write_text(
-            "[Service]\nUser=rf983\nGroup=rf983\nNoNewPrivileges=true\n"
-            "PrivateTmp=true\nProtectSystem=strict\nProtectHome=true\nUMask=0077\n"
-            "Restart=no\nExecStart=/usr/bin/python3 /opt/rf983/backup.py\n"
-            "ReadOnlyPaths=/var/lib/rf983\nReadWritePaths=/var/backups/rf983\n",
-            encoding="utf-8")
-        (root / "rf983-backup.timer").write_text(
-            "[Timer]\nOnCalendar=*-*-* 02:20:00\nPersistent=true\n"
-            "Unit=rf983-backup.service\n", encoding="utf-8")
+                f"ReadWritePaths={writable}\n", encoding="utf-8")
+
+        for name, source, destination in (
+            ("rf983-backup.service", "/var/lib/rf983", "/var/backups/rf983"),
+            ("rf983-media-backup.service", "/var/lib/rf983/media", "/var/backups/rf983/media"),
+        ):
+            (root / name).write_text(
+                "[Service]\nUser=rf983\nGroup=rf983\nNoNewPrivileges=true\n"
+                "PrivateTmp=true\nProtectSystem=strict\nProtectHome=true\nUMask=0077\n"
+                f"ExecStart=/usr/bin/python3 /opt/rf983/{name}.py\n"
+                f"ReadOnlyPaths={source}\nReadWritePaths={destination}\n", encoding="utf-8")
+
+        for name, target, calendar in (
+            ("rf983-backup.timer", "rf983-backup.service", "*-*-* 02:20:00"),
+            ("rf983-media-backup.timer", "rf983-media-backup.service", "Sun *-*-* 03:40:00"),
+        ):
+            (root / name).write_text(
+                f"[Timer]\nOnCalendar={calendar}\nPersistent=true\nUnit={target}\n",
+                encoding="utf-8")
 
     def test_parse_unit_sections_and_repeated_values(self):
         parsed = parse_unit("# comment\n[Service]\nUser=rf983\nRestart=on-failure\n")
         self.assertEqual(parsed["Service"]["User"], ["rf983"])
         self.assertEqual(parsed["Service"]["Restart"], ["on-failure"])
 
-    def test_complete_unit_set_passes(self):
+    def test_complete_eight_unit_set_passes(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self.fixture_units(root)
             report = audit_units(root)
             self.assertTrue(report["ready"], report["checks"])
             self.assertEqual(report["failed"], 0)
+            self.assertEqual(report["schema_version"], 2)
+            self.assertEqual(len([x for x in report["checks"] if x["name"].startswith("present_")]), 8)
 
-    def test_missing_unit_fails_closed(self):
+    def test_missing_media_backup_timer_fails_closed(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self.fixture_units(root)
-            (root / "rf983-watchdog.service").unlink()
+            (root / "rf983-media-backup.timer").unlink()
             report = audit_units(root)
             self.assertFalse(report["ready"])
-            self.assertTrue(any(x["name"] == "present_rf983-watchdog.service" and not x["ok"]
+            self.assertTrue(any(x["name"] == "present_rf983-media-backup.timer" and not x["ok"]
                                 for x in report["checks"]))
 
     def test_wrong_service_identity_fails(self):
@@ -83,19 +92,21 @@ class SystemdAuditTests(unittest.TestCase):
             path.write_text(path.read_text().replace("Persistent=true", "Persistent=false"))
             report = audit_units(root)
             self.assertFalse(report["ready"])
-            self.assertTrue(any(x["name"] == "backup_timer_persistent" and not x["ok"]
+            self.assertTrue(any(x["name"] == "rf983-backup.timer_persistent" and not x["ok"]
                                 for x in report["checks"]))
 
-    def test_backup_one_shot_service_does_not_require_restart_policy(self):
+    def test_one_shot_services_do_not_require_restart_policy(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self.fixture_units(root)
-            path = root / "rf983-backup.service"
-            path.write_text(path.read_text().replace("Restart=no\\n", ""))
+            for name in ("rf983-backup.service", "rf983-media-backup.service"):
+                path = root / name
+                path.write_text("\n".join(line for line in path.read_text().splitlines()
+                                           if not line.startswith("Restart=")))
             report = audit_units(root)
             self.assertTrue(report["ready"], report["checks"])
 
-    def test_backup_cannot_write_outside_backup_directory(self):
+    def test_state_backup_cannot_write_outside_backup_directory(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self.fixture_units(root)
@@ -105,15 +116,40 @@ class SystemdAuditTests(unittest.TestCase):
                 "ReadWritePaths=/var/backups/rf983 /var/lib/rf983"))
             report = audit_units(root)
             self.assertFalse(report["ready"])
-            self.assertTrue(any(x["name"] == "backup_destination_write_only" and not x["ok"]
+            self.assertTrue(any(x["name"] == "rf983-backup.service_destination_write_only" and not x["ok"]
                                 for x in report["checks"]))
 
-    def test_wrong_backup_target_fails(self):
+    def test_media_backup_cannot_write_outside_media_backup_directory(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self.fixture_units(root)
-            path = root / "rf983-backup.timer"
-            path.write_text(path.read_text().replace("rf983-backup.service", "other.service"))
+            path = root / "rf983-media-backup.service"
+            path.write_text(path.read_text().replace(
+                "ReadWritePaths=/var/backups/rf983/media",
+                "ReadWritePaths=/var/backups/rf983/media /var/lib/rf983/media"))
+            report = audit_units(root)
+            self.assertFalse(report["ready"])
+            self.assertTrue(any(x["name"] == "rf983-media-backup.service_destination_write_only" and not x["ok"]
+                                for x in report["checks"]))
+
+    def test_media_backup_source_must_be_read_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.fixture_units(root)
+            path = root / "rf983-media-backup.service"
+            path.write_text(path.read_text().replace("ReadOnlyPaths=/var/lib/rf983/media", ""))
+            report = audit_units(root)
+            self.assertFalse(report["ready"])
+            self.assertTrue(any(x["name"] == "rf983-media-backup.service_source_read_only" and not x["ok"]
+                                for x in report["checks"]))
+
+    def test_wrong_media_backup_timer_target_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.fixture_units(root)
+            path = root / "rf983-media-backup.timer"
+            path.write_text(path.read_text().replace(
+                "rf983-media-backup.service", "other.service"))
             self.assertFalse(audit_units(root)["ready"])
 
 

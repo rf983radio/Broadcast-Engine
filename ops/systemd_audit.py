@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Fail-closed static audit of RF983 systemd service and backup timer units."""
+"""Fail-closed static audit of all RF983 systemd services and backup timers."""
 from __future__ import annotations
 
 import argparse
 import json
 from pathlib import Path
-from typing import Iterable
 
 UNIT_NAMES = (
     "rf983-control.service",
@@ -14,8 +13,24 @@ UNIT_NAMES = (
     "rf983-watchdog.service",
     "rf983-backup.service",
     "rf983-backup.timer",
+    "rf983-media-backup.service",
+    "rf983-media-backup.timer",
 )
-SERVICE_NAMES = UNIT_NAMES[:-1]
+SERVICE_NAMES = tuple(name for name in UNIT_NAMES if name.endswith(".service"))
+TIMER_TARGETS = {
+    "rf983-backup.timer": "rf983-backup.service",
+    "rf983-media-backup.timer": "rf983-media-backup.service",
+}
+ONE_SHOT_DESTINATIONS = {
+    "rf983-backup.service": {
+        "source": "/var/lib/rf983",
+        "destination": "/var/backups/rf983",
+    },
+    "rf983-media-backup.service": {
+        "source": "/var/lib/rf983/media",
+        "destination": "/var/backups/rf983/media",
+    },
+}
 COMMON_SERVICE = {
     "User": "rf983",
     "Group": "rf983",
@@ -57,6 +72,10 @@ def _last(section: dict[str, list[str]], key: str) -> str | None:
     return values[-1] if values else None
 
 
+def _paths(section: dict[str, list[str]], key: str) -> list[str]:
+    return [path for value in section.get(key, []) for path in value.split()]
+
+
 def audit_units(unit_dir: str | Path) -> dict:
     root = Path(unit_dir)
     checks: list[dict] = []
@@ -83,60 +102,70 @@ def audit_units(unit_dir: str | Path) -> dict:
             actual = _last(service, key)
             add(f"{name}_{key}", actual == expected,
                 f"{key}={actual!r}; expected {expected!r}")
+
         if name in REQUIRED_RESTART:
             restart = _last(service, "Restart")
             expected_restart = REQUIRED_RESTART[name]
             add(f"{name}_Restart", restart == expected_restart,
                 f"Restart={restart!r}; expected {expected_restart!r}")
+
         start = _last(service, "ExecStart")
-        add(f"{name}_ExecStart", bool(start and start.startswith("/usr/bin/python3 ")),
-            "ExecStart uses the system Python interpreter" if start and start.startswith("/usr/bin/python3 ")
+        start_ok = bool(start and start.startswith("/usr/bin/python3 ")
+                        and len(start.split()) >= 2 and start.split()[1].startswith("/"))
+        add(f"{name}_ExecStart", start_ok,
+            "ExecStart uses system Python and an absolute script path" if start_ok
             else "ExecStart must invoke /usr/bin/python3 with an absolute script path")
-        if name != "rf983-backup.service":
-            writable = service.get("ReadWritePaths", [])
+
+        if name in ONE_SHOT_DESTINATIONS:
+            policy = ONE_SHOT_DESTINATIONS[name]
+            read_paths = _paths(service, "ReadOnlyPaths")
+            write_paths = _paths(service, "ReadWritePaths")
+            add(f"{name}_source_read_only", policy["source"] in read_paths,
+                f"source {policy['source']} is explicitly read-only"
+                if policy["source"] in read_paths
+                else f"ReadOnlyPaths must include {policy['source']}")
+            add(f"{name}_destination_write_only",
+                bool(write_paths) and write_paths == [policy["destination"]],
+                f"writes only to {policy['destination']}"
+                if write_paths == [policy["destination"]]
+                else f"ReadWritePaths must contain only {policy['destination']}")
+        else:
             allowed = {"/var/lib/rf983"}
             if name == "rf983-watchdog.service":
                 allowed.add("/var/log/rf983")
-            actual_paths = [p for value in writable for p in value.split()]
+            actual_paths = _paths(service, "ReadWritePaths")
             add(f"{name}_state_write_scope",
-                bool(actual_paths) and all(p in allowed for p in actual_paths)
+                bool(actual_paths) and all(path in allowed for path in actual_paths)
                 and "/var/lib/rf983" in actual_paths,
                 "writable paths match the service-specific RF983 state/log allowlist"
                 if actual_paths else "explicit RF983 ReadWritePaths are required")
-        else:
-            ro = service.get("ReadOnlyPaths", [])
-            rw = service.get("ReadWritePaths", [])
-            read_paths = [p for value in ro for p in value.split()]
-            write_paths = [p for value in rw for p in value.split()]
-            add("backup_state_read_only", "/var/lib/rf983" in read_paths,
-                "backup reads state through a read-only mount" if read_paths else "backup must declare state read-only")
-            add("backup_destination_write_only",
-                bool(write_paths) and write_paths == ["/var/backups/rf983"],
-                "backup writes only to the dedicated backup directory"
-                if write_paths == ["/var/backups/rf983"]
-                else "backup writable paths must be limited to /var/backups/rf983")
 
-    timer = parsed.get("rf983-backup.timer")
-    if timer is not None:
+    for timer_name, expected_target in TIMER_TARGETS.items():
+        timer = parsed.get(timer_name)
+        if timer is None:
+            continue
         section = timer.get("Timer", {})
         persistent = _last(section, "Persistent")
-        add("backup_timer_persistent", persistent == "true",
+        add(f"{timer_name}_persistent", persistent == "true",
             f"Persistent={persistent!r}; expected 'true'")
         calendar = _last(section, "OnCalendar")
-        add("backup_timer_calendar", bool(calendar),
-            "backup timer has an OnCalendar schedule" if calendar else "OnCalendar schedule is missing")
+        add(f"{timer_name}_calendar", bool(calendar),
+            "timer has an OnCalendar schedule" if calendar else "OnCalendar schedule is missing")
         target = _last(section, "Unit")
-        add("backup_timer_target", target == "rf983-backup.service",
-            f"Unit={target!r}; expected 'rf983-backup.service'")
+        add(f"{timer_name}_target", target == expected_target,
+            f"Unit={target!r}; expected {expected_target!r}")
 
     failed = sum(not item["ok"] for item in checks)
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "ready": failed == 0,
         "passed": len(checks) - failed,
         "failed": failed,
         "checks": checks,
-        "scope": "static unit-file audit only; does not inspect a running host or certify service health",
+        "scope": (
+            "static audit of all eight RF983 service/timer unit files only; "
+            "does not inspect a running host or certify service health"
+        ),
     }
 
 
