@@ -18,6 +18,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from playout_status import RuntimeStatus
+
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("RF983_DATA_DIR", ROOT / "data"))
 DATA_FILE = DATA_DIR / "state.json"
@@ -162,9 +164,23 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 self._send(500, {"error": "automation service unavailable"})
             return
+        status_path = Path(os.environ.get("RF983_PLAYOUT_STATUS_FILE", str(DATA_DIR / "playout-status.json")))
+        live = RuntimeStatus.read(status_path)
+        public_live = {
+            "status": "offline" if live.get("stale") or live.get("state") in {"offline", "stopped", "unknown"} else live.get("state"),
+            "title": live.get("title") if not live.get("stale") else None,
+            "kind": live.get("kind") if not live.get("stale") else None,
+            "item_id": live.get("item_id") if not live.get("stale") else None,
+            "updated_at": live.get("updated_at"),
+            "stale": bool(live.get("stale", True)),
+        }
         with _LOCK:
             if path == "/health":
-                self._send(200, {"ok": True, "service": "rf983-broadcast-control", "audio_pipeline": "not_connected"})
+                self._send(200, {"ok": True, "service": "rf983-broadcast-control",
+                                 "audio_pipeline": "connected" if public_live["status"] == "playing" else "not_connected",
+                                 "live_status": public_live["status"]})
+            elif path == "/api/live":
+                self._send(200, public_live)
             elif path == "/api/now-playing":
                 self._send(200, dict(_STATE["now_playing"]))
             elif path == "/api/playlists":

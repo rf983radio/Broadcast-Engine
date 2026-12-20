@@ -54,6 +54,8 @@ class EngineApiTests(unittest.TestCase):
             page = response.read().decode("utf-8")
             self.assertEqual(response.status, 200)
             self.assertIn("OPERATOR STUDIO", page)
+            self.assertIn("livebar", page)
+            self.assertIn("/api/v2/playout/status", page)
             self.assertIn("Content-Security-Policy", response.headers)
             self.assertEqual(response.headers.get("Cache-Control"), "no-store")
 
@@ -80,6 +82,24 @@ class EngineApiTests(unittest.TestCase):
     def test_v2_automation_routes_require_authentication(self):
         status, _ = self.request("/api/v2/tracks", auth=False)
         self.assertEqual(status, 401)
+
+    def test_public_live_status_endpoint_and_health(self):
+        from playout_status import RuntimeStatus
+        status_file = Path(os.environ["RF983_PLAYOUT_STATUS_FILE"])
+        RuntimeStatus(status_file).update(
+            "playing", item_id="public-track-1", title="Public Test Song", kind="music"
+        )
+        code, payload = self.request("/api/live")
+        self.assertEqual(code, 200)
+        self.assertEqual(payload["status"], "playing")
+        self.assertEqual(payload["title"], "Public Test Song")
+        self.assertEqual(payload["item_id"], "public-track-1")
+        self.assertFalse(payload["stale"])
+        self.assertNotIn("error", payload)
+        health_code, health = self.request("/health")
+        self.assertEqual(health_code, 200)
+        self.assertEqual(health["audio_pipeline"], "connected")
+        self.assertEqual(health["live_status"], "playing")
 
     def test_authenticated_playout_status_endpoint(self):
         status_file = Path(os.environ["RF983_PLAYOUT_STATUS_FILE"])
