@@ -19,6 +19,7 @@ from deployment_preflight import validate_environment
 from self_hosted_preflight import run_preflight
 from systemd_audit import audit_units
 from runtime_service_audit import audit_runtime_services
+from effective_systemd_audit import audit_effective_units
 from icecast_config_audit import audit_icecast_config
 
 _ENV_KEY = re.compile(r"^[A-Z][A-Z0-9_]*$")
@@ -81,6 +82,7 @@ def collect_readiness(
     units_check: Callable = audit_units,
     require_running: bool = False,
     runtime_check: Callable = audit_runtime_services,
+    runtime_security_check: Callable = audit_effective_units,
     icecast_check: Callable = audit_icecast_config,
     icecast_config: str | Path = "/etc/icecast2/icecast.xml",
 ) -> dict:
@@ -112,10 +114,11 @@ def collect_readiness(
     }
     if require_running:
         sections["runtime_services"] = runtime_check()
+        sections["effective_systemd_security"] = runtime_security_check()
     failed = sum(1 for section in sections.values()
                  for item in section.get("checks", []) if not item.get("ok", False))
     return {
-        "schema_version": 2,
+        "schema_version": 3,
         "ready": failed == 0 and all(section.get("ready", False) for section in sections.values()),
         "passed": sum(1 for section in sections.values()
                       for item in section.get("checks", []) if item.get("ok", False)),
@@ -123,7 +126,7 @@ def collect_readiness(
         "sections": sections,
         "scope": (
             "read-only local readiness report; optional runtime mode checks systemd "
-            "active/enabled state but never changes services, configures DNS/TLS/firewall, "
+             "active/enabled state and effective loaded systemd security properties but never changes services, configures DNS/TLS/firewall, "
             "decodes public listener audio, or certifies uptime"
         ),
     }
@@ -137,7 +140,7 @@ def main() -> int:
     parser.add_argument("--json", action="store_true")
     parser.add_argument(
         "--require-running", action="store_true",
-        help="also require all four runtime services and both backup timers to be active and enabled",
+        help="also audit active/enabled runtime services and effective systemd security properties",
     )
     args = parser.parse_args()
     report = collect_readiness(

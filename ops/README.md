@@ -203,3 +203,8 @@ Run `python3 ops/readiness_report.py` after host preparation and before enabling
 ## Public Nginx/Icecast edge preflight
 
 Before public launch, run `python3 ops/edge_preflight.py --json`. This read-only check validates the effective Nginx configuration and TLS listener, real server name, certificate expiry and private-key permissions, then inspects live sockets to ensure HTTPS is public while Icecast and the control API remain loopback-only. It also checks Nginx and Icecast service state. See [Public edge preflight](EDGE-PREFLIGHT.md). It does not change host configuration or certify DNS, firewall reachability, public audio or uptime.
+
+
+## Part 16 — effective systemd security audit
+
+The static unit audit cannot detect local systemd drop-in overrides. Run `python3 ops/effective_systemd_audit.py --json` on the RF983 host to inspect effective loaded properties for all six services, including identity, hardening, restart policy and exact writable/read-only path boundaries. The post-activation readiness command (`python3 ops/readiness_report.py --require-running --json`) includes this audit automatically. It is read-only and fails closed; see [Effective systemd security audit](EFFECTIVE-SYSTEMD-AUDIT.md).

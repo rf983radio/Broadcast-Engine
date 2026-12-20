@@ -98,13 +98,14 @@ class ReadinessReportTests(unittest.TestCase):
                     {"name": "units", "ok": True, "detail": "ok"}]},
                 icecast_check=lambda path, source_url: {"ready": True, "checks": []},
                 require_running=True,
+                runtime_security_check=lambda: {"ready": True, "checks": []},
                 runtime_check=lambda: {"ready": False, "checks": [
                     {"name": "rf983-playout.service_is-active", "ok": False,
                      "detail": "rf983-playout.service is not is-active"}]},
             )
             self.assertIn("runtime_services", report["sections"])
             self.assertFalse(report["ready"])
-            self.assertEqual(report["schema_version"], 2)
+            self.assertEqual(report["schema_version"], 3)
 
     def test_runtime_section_is_omitted_before_activation(self):
         with tempfile.TemporaryDirectory() as directory:
