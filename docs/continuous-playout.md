@@ -40,6 +40,8 @@ Optional:
 - `RF983_FALLBACK_PATH`: relative path under the media root.
 - `RF983_PLAYOUT_LOCK`: default `RF983_DATA_DIR/playout.lock`.
 - `RF983_PLAYOUT_STATUS_FILE`: default `RF983_DATA_DIR/playout-status.json`.
+- `RF983_SILENCE_THRESHOLD_DBFS`: RMS silence threshold, default `-55` dBFS.
+- `RF983_SILENCE_HOLD_SECONDS`: sustained silence warning duration, default `15` seconds.
 
 Start from the repository root:
 
@@ -62,7 +64,7 @@ manager. The program does not print the source URL.
 - The output is MP3 at 128 kbit/s. Input files are decoded by FFmpeg and
   resampled to a common PCM format.
 - Item transitions are sequential PCM handoffs. This milestone does not
-  implement crossfades, loudness normalization, metadata/ICY title updates,
+  implement crossfades, loudness normalization, dynamic metadata/ICY title updates,
   live microphone input, or operator skip/pause controls.
 - A corrupt/unreadable item is skipped. Publisher failures use bounded exponential
   backoff with a 60-second ceiling. This is process-local recovery, not a
@@ -122,3 +124,19 @@ monitor, notification service, or proof that a remote listener can hear audio.
 The `playing` state confirms the local runtime is handing PCM to its encoder,
 not successful public delivery. Configure `RF983_HEALTH_DB` to move the
 incident database from its default `engine/data/health.sqlite3` location.
+
+## Audio-level and silence monitoring
+
+The decoder PCM handoff is measured as signed 16-bit little-endian RMS dBFS.
+The runtime publishes the latest measured level, continuous low-level duration,
+and a warning flag in its atomic status document. A silence interval is only
+flagged after the configured hold duration; normal audio resets the timer.
+The default threshold is -55 dBFS held for 15 seconds. Tune these values for
+the actual programme material: quiet intros, pauses, and intentionally silent
+content can otherwise produce warnings. This is a diagnostic, not automatic
+track skipping, loudness normalization, or a listener-side measurement.
+
+The Operator Studio displays the reported level and silence warning. The
+health API marks sustained silence as degraded and records it in the incident
+ledger when `/api/v2/health` is polled. Monitoring remains request-driven;
+there is no independent background alerting or external stream decoder yet.
