@@ -17,6 +17,8 @@ from urllib.parse import urlsplit
 
 from automation import AutomationStore
 from playout_status import RuntimeStatus
+from runtime_status import RuntimeStatus as RuntimeHeartbeat
+from recovery import RestartPolicy, classify_failure
 
 SAMPLE_RATE = 44100
 CHANNELS = 2
@@ -99,7 +101,8 @@ def _terminate(process):
 
 def run(store: AutomationStore, playlist_id: str, source_url: str,
         fallback_path: str | None = None, cooldown_tracks: int = 5,
-        retry_seconds: float = 5.0, status_path: str | Path | None = None) -> None:
+        retry_seconds: float = 5.0, status_path: str | Path | None = None,
+        runtime_status_path: str | Path | None = None) -> None:
     """Run one persistent encoded output and publish credential-free status."""
     global RUNNING
     RUNNING = True
@@ -110,19 +113,30 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
         raise ValueError("retry_seconds must be at least one second")
 
     status = RuntimeStatus(status_path) if status_path else None
+    heartbeat = RuntimeHeartbeat(
+        runtime_status_path if runtime_status_path else
+        (Path(status_path).parent / "runtime-status.json" if status_path else
+         store.database.parent / "runtime-status.json")
+    )
+    def publish_runtime(state: str, *, publisher_pid=None, current_item=None, last_error=None):
+        heartbeat.update(state, publisher_pid=publisher_pid,
+                         current_item=current_item, last_error=last_error)
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
     encoder = None
     restart_count = 0
     current = {}
+    restart_policy = RestartPolicy(initial_seconds=retry_seconds, maximum_seconds=60.0)
     if status:
         status.update("starting", restart_count=restart_count)
+    publish_runtime("starting")
     try:
         while RUNNING:
             if encoder is None or encoder.poll() is not None:
                 _terminate(encoder)
                 if status:
                     status.update("connecting", restart_count=restart_count)
+                publish_runtime("connected", publisher_pid=encoder.pid)
                 encoder = subprocess.Popen(
                     encoder_command(source_url), stdin=subprocess.PIPE,
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, bufsize=0,
@@ -131,9 +145,16 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                 if encoder.poll() is not None:
                     restart_count += 1
                     if status:
-                        status.update("recovering", error="publisher_start_failed",
+                        status.update("recovering",
+                                      error=classify_failure("publisher_start"),
                                       restart_count=restart_count)
-                    raise RuntimeError("FFmpeg stream publisher exited during startup")
+                    delay = restart_policy.next_delay()
+                    print(f"Publisher startup failed; retrying in {delay:.1f}s", file=sys.stderr)
+                    _terminate(encoder)
+                    encoder = None
+                    time.sleep(delay)
+                    continue
+                restart_policy.reset()
             decision = store.next_decision(
                 playlist_id, __import__("datetime").datetime.now().astimezone(),
                 fallback_path=fallback_path, cooldown_tracks=cooldown_tracks,
@@ -141,6 +162,7 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
             if decision is None:
                 if status:
                     status.update("idle", restart_count=restart_count)
+                publish_runtime("idle", publisher_pid=encoder.pid)
                 time.sleep(retry_seconds)
                 continue
             try:
@@ -151,6 +173,9 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                                   title=decision.title, kind=decision.kind,
                                   error=f"media_{type(exc).__name__}",
                                   restart_count=restart_count)
+                publish_runtime("degraded", current_item={"id": str(decision.item_id),
+                    "kind": str(decision.kind), "title": str(decision.title)},
+                    publisher_pid=encoder.pid, last_error=f"media_{type(exc).__name__}")
                 print(f"Skipping unavailable media item {decision.item_id}: {type(exc).__name__}", file=sys.stderr)
                 time.sleep(0.2)
                 continue
@@ -162,6 +187,9 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
             last_status_update = time.monotonic()
             if status:
                 status.update("playing", **current, restart_count=restart_count)
+            publish_runtime("playing", publisher_pid=encoder.pid,
+                current_item={"id": str(decision.item_id), "kind": str(decision.kind),
+                              "title": str(decision.title)})
             try:
                 decoder = subprocess.Popen(
                     decoder_command(media), stdout=subprocess.PIPE,
@@ -178,6 +206,9 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                     if status and time.monotonic() - last_status_update >= 10:
                         status.update("playing", **current, restart_count=restart_count)
                         last_status_update = time.monotonic()
+                        publish_runtime("playing", publisher_pid=encoder.pid,
+                            current_item={"id": str(decision.item_id), "kind": str(decision.kind),
+                                          "title": str(decision.title)})
                     if not started_recorded and decision.kind == "music":
                         store.record_play(decision.item_id)
                         started_recorded = True
@@ -187,6 +218,9 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                         status.update("recovering", **current,
                                       error="media_decode_failed",
                                       restart_count=restart_count)
+                    publish_runtime("degraded", publisher_pid=encoder.pid,
+                        current_item={"id": str(decision.item_id), "kind": str(decision.kind),
+                                      "title": str(decision.title)}, last_error="media_decode_failed")
                     print(f"Media decode failed for item {decision.item_id}; skipping", file=sys.stderr)
                 elif decision.kind != "music":
                     print(f"Completed {decision.kind}: {decision.title}", file=sys.stderr)
@@ -195,19 +229,22 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
             except (BrokenPipeError, OSError, RuntimeError) as exc:
                 print(f"Playout output interrupted: {type(exc).__name__}", file=sys.stderr)
                 restart_count += 1
+                reason = classify_failure("publisher_runtime", exc)
                 if status:
                     status.update("recovering", **current,
-                                  error=f"output_{type(exc).__name__}",
-                                  restart_count=restart_count)
+                                  error=reason, restart_count=restart_count)
                 _terminate(encoder)
                 encoder = None
-                time.sleep(retry_seconds)
+                delay = restart_policy.next_delay()
+                print(f"Publisher recovery scheduled in {delay:.1f}s ({reason})", file=sys.stderr)
+                time.sleep(delay)
             finally:
                 _terminate(decoder)
     finally:
         _terminate(encoder)
         if status:
             status.update("stopped", restart_count=restart_count)
+        publish_runtime("stopped")
 
 
 def main() -> int:
@@ -224,8 +261,11 @@ def main() -> int:
         )
         lock_path = Path(os.environ.get("RF983_PLAYOUT_LOCK", str(data_dir / "playout.lock")))
         status_path = Path(os.environ.get("RF983_PLAYOUT_STATUS_FILE", str(data_dir / "playout-status.json")))
+        runtime_status_path = Path(os.environ.get(
+            "RF983_RUNTIME_STATUS_FILE", str(data_dir / "runtime-status.json")
+        ))
         with ProcessLock(lock_path):
-            run(store, playlist, source, fallback, status_path=status_path)
+            run(store, playlist, source, fallback, status_path=status_path, runtime_status_path=runtime_status_path)
     except (ValueError, RuntimeError, OSError) as exc:
         print(f"RF983 playout cannot start: {exc}", file=sys.stderr)
         return 1
