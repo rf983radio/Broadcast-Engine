@@ -87,6 +87,16 @@ Create a backup with `python3 ops/backup_bundle.py`; restore with
 `python3 ops/restore_bundle.py <bundle.zip>` after stopping the service.
 Run the deployment checks using the documented environment in the runbook.
 
+## Part 10 — media catalogue intelligence
+
+See [Media Catalogue Intelligence](../docs/media-catalogue-intelligence.md) for the read-only catalogue-to-filesystem audit. It checks missing references, full audio decode, byte-identical duplicates, orphan files, track-duration drift, empty playlists and Malayalam news language tags. It never deletes or edits media.
+
+Run after the automation database and media library have been populated:
+
+```sh
+python3 ops/catalogue_intelligence.py --database /var/lib/rf983/automation.sqlite3 --media-root /var/lib/rf983/media --json-out /var/tmp/rf983-catalogue-audit.json
+```
+
 ## Media audit and deployment preflight
 
 See [Media audit and deployment preflight](MEDIA_AND_PREFLIGHT.md) for the
