@@ -186,6 +186,7 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
             and 0 <= longest_silence <= requested
             and longest_silence <= silence_total
             and (silence_intervals > 0 or silence_total == 0)
+            and (silence_intervals == 0 or silence_total > 0)
             and reported_limit <= max_silence_seconds
             and longest_silence <= min(reported_limit, max_silence_seconds)
         )
