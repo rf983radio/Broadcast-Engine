@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-STATE_PATTERN = re.compile(r"^state-\d{8}T\d{6}Z\.json$")
+STATE_PATTERN = re.compile(r"^rf983-backup-\\d{8}T\\d{12}Z\\.zip$")
 MEDIA_PATTERN = re.compile(r"^rf983-media-\d{8}T\d{12}Z\.tar$")
 
 
