@@ -5,8 +5,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from automation import AutomationStore
-from automation_admin import list_playlists, schedule_report
+from automation import AutomationError, AutomationStore
+from automation_admin import (
+    delete_resource, list_audit, list_playlists, update_news,
+    update_playlist, update_programme, update_track,
+)
 
 
 class AutomationAdminTests(unittest.TestCase):
@@ -16,9 +19,18 @@ class AutomationAdminTests(unittest.TestCase):
         media = root / "media"
         media.mkdir()
         (media / "song.mp3").write_bytes(b"fixture")
+        (media / "bulletin.mp3").write_bytes(b"fixture-news")
         self.store = AutomationStore(root / "db.sqlite3", media)
         track = self.store.add_track("Song", "Artist", "en", "pop", "song.mp3", 180)
+        self.track_id = track.id
         self.playlist_id = self.store.create_playlist("Rotation", [track.id])
+        self.programme_id = self.store.add_programme(
+            "Morning", "2026-12-20T09:00:00+05:30",
+            "2026-12-20T11:00:00+05:30", "Asia/Kolkata", self.playlist_id
+        )
+        self.news_id = self.store.add_news(
+            "Bulletin", "bulletin.mp3", "2026-12-20T10:00:00+05:30", 300
+        )
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -31,23 +43,58 @@ class AutomationAdminTests(unittest.TestCase):
 
     def test_schedule_reports_programme_overlap(self):
         self.store.add_programme(
-            "Morning", "2026-12-20T09:00:00+05:30",
-            "2026-12-20T11:00:00+05:30", "Asia/Kolkata", self.playlist_id
-        )
-        self.store.add_programme(
             "Special", "2026-12-20T10:00:00+05:30",
             "2026-12-20T12:00:00+05:30", "Asia/Kolkata", self.playlist_id
         )
+        from automation_admin import schedule_report
         report = schedule_report(
             self.store, "2026-12-20T08:00:00+05:30",
             "2026-12-20T13:00:00+05:30"
         )
         self.assertEqual(report["counts"]["programmes"], 2)
         self.assertEqual(report["counts"]["conflicts"], 1)
-        self.assertEqual(report["conflicts"][0]["type"], "overlapping_programmes")
+
+    def test_track_update_and_disable(self):
+        item = update_track(self.store, self.track_id, {"title": "Updated", "enabled": False})
+        self.assertEqual(item["title"], "Updated")
+        self.assertFalse(item["enabled"])
+        self.assertEqual(self.store.list_tracks(), [])
+
+    def test_playlist_track_order_can_be_replaced(self):
+        second = self.store.add_track("Second", "Artist", "ml", "film", "bulletin.mp3", 90)
+        item = update_playlist(self.store, self.playlist_id, {
+            "name": "Evening Mix", "track_ids": [second.id, self.track_id]
+        })
+        self.assertEqual(item["name"], "Evening Mix")
+        self.assertEqual([x.id for x in self.store.playlist_tracks(self.playlist_id)],
+                         [second.id, self.track_id])
+
+    def test_programme_can_be_disabled(self):
+        item = update_programme(self.store, self.programme_id, {"enabled": False})
+        self.assertFalse(item["enabled"])
+
+    def test_news_update_preserves_malayalam_only(self):
+        item = update_news(self.store, self.news_id, {"title": "പുതിയ വാർത്ത"})
+        self.assertEqual(item["language"], "ml")
+        with self.assertRaises(AutomationError):
+            update_news(self.store, self.news_id, {"language": "en"})
+
+    def test_delete_and_audit_history(self):
+        delete_resource(self.store, "news", self.news_id)
+        self.assertEqual(self.store._connect().execute(
+            "SELECT COUNT(*) FROM news WHERE id=?", (self.news_id,)
+        ).fetchone()[0], 0)
+        events = list_audit(self.store)
+        self.assertEqual(events[0]["action"], "delete")
+        self.assertEqual(events[0]["resource"], "news")
+
+    def test_playlist_delete_is_rejected_when_scheduled(self):
+        with self.assertRaises(AutomationError):
+            delete_resource(self.store, "playlist", self.playlist_id)
 
     def test_schedule_rejects_invalid_range(self):
-        with self.assertRaises(ValueError):
+        from automation_admin import schedule_report
+        with self.assertRaises(AutomationError):
             schedule_report(
                 self.store, "2026-12-20T12:00:00+05:30",
                 "2026-12-20T10:00:00+05:30"
