@@ -36,7 +36,7 @@ class PlayoutControlTests(unittest.TestCase):
         self.assertEqual(read_command_result(self.result)["state"],"rejected")
     def test_expired_command_is_rejected(self):
         enqueue_skip(status_path=self.status,command_path=self.command,result_path=self.result)
-        self.assertFalse(consume_command(current_item_id="track-123",command_path=self.command,result_path=self.result,now=0))
+        self.assertFalse(consume_command(current_item_id="track-123",command_path=self.command,result_path=self.result,now=9999999999))
         self.assertEqual(read_command_result(self.result)["state"],"expired")
 
 if __name__ == "__main__":
