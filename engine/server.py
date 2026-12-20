@@ -18,6 +18,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from live_status import read_live_status
+
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("RF983_DATA_DIR", ROOT / "data"))
 DATA_FILE = DATA_DIR / "state.json"
@@ -163,8 +165,14 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(500, {"error": "automation service unavailable"})
             return
         with _LOCK:
+            live_path = Path(os.environ.get("RF983_LIVE_STATUS_FILE", str(DATA_DIR / "live_status.json")))
+            live = read_live_status(live_path)
             if path == "/health":
-                self._send(200, {"ok": True, "service": "rf983-broadcast-control", "audio_pipeline": "not_connected"})
+                self._send(200, {"ok": True, "service": "rf983-broadcast-control",
+                                 "audio_pipeline": "connected" if live["status"] == "on_air" else "not_connected",
+                                 "live_status": live["status"]})
+            elif path == "/api/live":
+                self._send(200, live)
             elif path == "/api/now-playing":
                 self._send(200, dict(_STATE["now_playing"]))
             elif path == "/api/playlists":

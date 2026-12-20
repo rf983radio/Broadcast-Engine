@@ -1,0 +1,57 @@
+import json
+import os
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from playout_status import RuntimeStatus
+
+
+class RuntimeStatusTests(unittest.TestCase):
+    def test_status_is_atomically_written_and_contains_no_secrets(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "status.json"
+            value = RuntimeStatus(path).update(
+                "playing", item_id="track-1", title="Test Song",
+                kind="music", restart_count=2,
+            )
+            self.assertEqual(value["state"], "playing")
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            raw = path.read_text(encoding="utf-8")
+            self.assertNotIn("password", raw.lower())
+            self.assertNotIn("icecast://", raw)
+            read = RuntimeStatus.read(path)
+            self.assertEqual(read["item_id"], "track-1")
+            self.assertFalse(read["stale"])
+
+    def test_missing_and_corrupt_status_fail_closed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "missing.json"
+            self.assertEqual(RuntimeStatus.read(path)["state"], "offline")
+            path.write_text("{broken", encoding="utf-8")
+            self.assertEqual(RuntimeStatus.read(path)["state"], "unknown")
+
+    def test_stale_status_is_marked(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "status.json"
+            value = {
+                "state": "playing", "updated_at":
+                (datetime.now(timezone.utc) - timedelta(minutes=2)).isoformat()
+            }
+            path.write_text(json.dumps(value), encoding="utf-8")
+            self.assertTrue(RuntimeStatus.read(path, stale_after_seconds=10)["stale"])
+
+    def test_invalid_state_and_restart_count_rejected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            status = RuntimeStatus(Path(folder) / "status.json")
+            with self.assertRaises(ValueError):
+                status.update("broadcasting")
+            with self.assertRaises(ValueError):
+                status.update("idle", restart_count=-1)
+
+
+if __name__ == "__main__":
+    unittest.main()
