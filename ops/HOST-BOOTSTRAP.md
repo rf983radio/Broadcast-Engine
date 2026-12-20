@@ -1,0 +1,81 @@
+# RF983 RADIO host bootstrap
+
+This is the controlled first-install helper for a Debian/Ubuntu server at
+`/opt/rf983/Broadcast-Engine`. It uses the host's own APT repositories and
+installs only local OS packages: Python 3, FFmpeg and Icecast 2.
+
+## Before running
+
+1. Provision or identify a Linux server that RF983 owns or directly administers.
+2. Install the Broadcast Engine checkout at `/opt/rf983/Broadcast-Engine`.
+3. Review the repository and the systemd units in `ops/`.
+4. Confirm that the host's APT sources are the intended operating-system
+   repositories. The script does not add repositories or external accounts.
+5. Confirm storage, power, network and public-address costs separately. This
+   helper does not make a server or internet connectivity free.
+
+## Preview
+
+From the repository root:
+
+```sh
+sudo python3 ops/host_bootstrap.py --plan
+```
+
+The plan prints the commands without executing them.
+
+## Install packages and prepare host
+
+```sh
+sudo python3 ops/host_bootstrap.py --all
+```
+
+Or run the phases separately:
+
+```sh
+sudo python3 ops/host_bootstrap.py --install-packages
+sudo python3 ops/host_bootstrap.py --prepare-host
+```
+
+The helper creates the dedicated `rf983` system account if missing, prepares
+persistent state/media/backup/log directories, copies the example environment
+to `/etc/rf983/rf983.env` only if it does not already exist, installs the
+existing six systemd unit/timer files and runs `systemctl daemon-reload`.
+
+## Mandatory manual configuration
+
+Edit `/etc/rf983/rf983.env` and replace the operator-token placeholder,
+configure the local Icecast source URL and set the real default playlist ID.
+Generate secrets locally on the server. Never commit the populated file.
+
+Install and configure Icecast's local configuration using the distro's
+Icecast documentation and a host-reviewed configuration. Set its source
+password to match `RF983_ICECAST_SOURCE_URL`; keep admin/source passwords
+private. The bootstrap deliberately does not overwrite
+`/etc/icecast2/icecast.xml`, guess package-specific defaults, configure TLS,
+or expose ports.
+
+## Explicit activation gate
+
+The helper does **not** enable or start any RF983 service. After manual
+configuration, verify the environment file permissions and run:
+
+```sh
+sudo -u rf983 sh -c 'set -a; . /etc/rf983/rf983.env; set +a; python3 /opt/rf983/Broadcast-Engine/ops/self_hosted_preflight.py'
+sudo -u rf983 sh -c 'set -a; . /etc/rf983/rf983.env; set +a; python3 /opt/rf983/Broadcast-Engine/ops/deployment_preflight.py'
+```
+
+Only proceed after the checks pass and the operator API/streaming security
+boundaries have been reviewed. Enable services individually in a maintenance
+window; do not expose the loopback control API.
+
+## Safety and idempotency
+
+- Existing `/etc/rf983/rf983.env` is never overwritten.
+- Existing `rf983` service account is retained.
+- The systemd unit files are refreshed from the checked-out repository.
+- A failed command stops the process immediately.
+- No firewall rules, router settings, DNS records, Icecast config, TLS
+  certificates, credentials, or service enablement are changed.
+- This tool does not certify public reachability, decoded audio, listener
+  capacity, recovery or 24/7 uptime.
