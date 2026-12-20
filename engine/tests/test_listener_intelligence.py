@@ -1,13 +1,15 @@
 import json
 import sqlite3
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from listener_intelligence import ListenerStore, extract_listener_count, _safe_local_status_url
+from listener_intelligence import ListenerStore, extract_listener_count, fetch_listener_count, _safe_local_status_url
 
 
 class ListenerIntelligenceTests(unittest.TestCase):
@@ -45,6 +47,27 @@ class ListenerIntelligenceTests(unittest.TestCase):
                     "http://user:pass@127.0.0.1:8000/status-json.xsl"):
             with self.assertRaises(ValueError):
                 _safe_local_status_url(url)
+
+    def test_status_endpoint_redirect_is_not_followed(self):
+        class RedirectHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(302)
+                self.send_header("Location", "http://example.com/status-json.xsl")
+                self.end_headers()
+            def log_message(self, *_args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), RedirectHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            url = f"http://127.0.0.1:{server.server_port}/status-json.xsl"
+            with self.assertRaises(RuntimeError):
+                fetch_listener_count(url, "/rf983.mp3")
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
 
     def test_records_and_summarizes_aggregate_samples(self):
         now = datetime(2026, 12, 20, 12, tzinfo=timezone.utc)
