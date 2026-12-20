@@ -19,6 +19,7 @@ from automation import AutomationStore
 from playout_status import RuntimeStatus
 from recovery import RestartPolicy, classify_failure
 from audio_monitor import SilenceMonitor
+from icecast_metadata import update_icecast_metadata
 
 SAMPLE_RATE = 44100
 CHANNELS = 2
@@ -169,8 +170,29 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
 
             decoder = None
             started_recorded = False
+            artist = ""
+            language = "ml" if decision.kind == "news" else None
+            if decision.kind == "music":
+                track = next((item for item in store.list_tracks(enabled_only=False)
+                              if item.id == decision.item_id), None)
+                if track:
+                    artist, language = track.artist, track.language
+            due = store.due_items(__import__("datetime").datetime.now().astimezone())
+            programme = next((item.title for item in due if item.kind == "programme"), None)
             current = {"item_id": decision.item_id, "title": decision.title,
-                       "kind": decision.kind}
+                       "kind": decision.kind, "artist": artist or None,
+                       "language": language, "programme": programme,
+                       "started_at": __import__("datetime").datetime.now().astimezone().isoformat()}
+            admin_user = os.environ.get("RF983_ICECAST_ADMIN_USER", "")
+            admin_password = os.environ.get("RF983_ICECAST_ADMIN_PASSWORD", "")
+            if admin_user and admin_password:
+                try:
+                    result = update_icecast_metadata(source_url, admin_user, admin_password,
+                                                     decision.title, artist)
+                    if not result["ok"]:
+                        print(result["message"], file=sys.stderr)
+                except (ValueError, OSError) as exc:
+                    print(f"Icecast metadata update skipped: {type(exc).__name__}", file=sys.stderr)
             last_status_update = time.monotonic()
             silence_monitor = SilenceMonitor(
                 threshold_dbfs=float(os.environ.get("RF983_SILENCE_THRESHOLD_DBFS", "-55")),
