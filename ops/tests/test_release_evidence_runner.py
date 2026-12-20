@@ -6,12 +6,18 @@ from release_evidence_runner import _private_directory, _write_json, _valid_go_r
 
 
 class ReleaseEvidenceRunnerTests(unittest.TestCase):
-    def test_go_report_must_be_complete_and_successful(self):
+    def test_go_report_must_contain_all_six_successful_checks(self):
+        names = ("host_acceptance", "independent_monitor", "continuous_stream_soak",
+                 "concurrent_listener_smoke", "media_decode_audit", "public_audio_decode")
         valid = {"schema_version": 2, "decision": "GO", "ok": True,
-                 "checks": [{"name": "host", "ok": True}]}
+                 "checks": [{"name": name, "ok": True} for name in names]}
         self.assertTrue(_valid_go_report(valid))
         self.assertFalse(_valid_go_report({"decision": "GO"}))
-        self.assertFalse(_valid_go_report({**valid, "checks": [{"name": "host", "ok": False}]}))
+        self.assertFalse(_valid_go_report({**valid, "checks": valid["checks"][:1]}))
+        self.assertFalse(_valid_go_report({**valid, "checks": [
+            *valid["checks"][:-1], {"name": "public_audio_decode", "ok": False}]}))
+        self.assertFalse(_valid_go_report({**valid, "checks": [
+            *valid["checks"][:-1], {"name": "unexpected_check", "ok": True}]}))
 
     def test_rejects_non_http_listener(self):
         with tempfile.TemporaryDirectory() as root:
@@ -66,7 +72,9 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                 if name == "production_gate.py":
                     decision = {"schema_version": 2, "decision": "GO", "ok": True,
                                 "generated_at": "2026-12-20T00:00:00+00:00",
-                                "checks": [{"name": "host", "ok": True}]}
+                                "checks": [{"name": name, "ok": True} for name in (
+                                    "host_acceptance", "independent_monitor", "continuous_stream_soak",
+                                    "concurrent_listener_smoke", "media_decode_audit", "public_audio_decode")]}
                     _write_json(Path(command[command.index("--report") + 1]), decision); return 0
                 raise AssertionError(name)
             with patch("release_evidence_runner._run", side_effect=fake) as call:
@@ -95,7 +103,9 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 0
                 if name == "production_gate.py":
                     decision = {"schema_version": 2, "decision": "GO", "ok": True,
-                                "checks": [{"name": "host", "ok": True}]}
+                                "checks": [{"name": name, "ok": True} for name in (
+                                    "host_acceptance", "independent_monitor", "continuous_stream_soak",
+                                    "concurrent_listener_smoke", "media_decode_audit", "public_audio_decode")]}
                     _write_json(Path(command[command.index("--report") + 1]), decision); return 0
                 flag = "--json-out" if "--json-out" in command else "--report"
                 _write_json(Path(command[command.index(flag) + 1]), {"ok": True}); return 0
