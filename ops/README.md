@@ -17,7 +17,7 @@ The one-second schedule poll plus the bounded PCM read/write chunk means the
 transition is near-real-time, not hard real-time. Validate actual timing and audio
 continuity on the target host before relying on it for a live bulletin.
 
- Point-in-time stream check
+## Point-in-time stream check
 
 `stream_healthcheck.py` performs a lightweight HTTP check against the
 configured audio stream endpoint. It verifies a successful response and

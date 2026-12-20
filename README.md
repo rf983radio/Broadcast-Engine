@@ -80,7 +80,7 @@ GitHub Actions runs engine and operations tests on Python 3.10–3.13.
 ## Known limitations and remaining work
 
 - The playout runtime is implemented but still requires real-host Icecast and independent listener validation; no public stream endpoint or website integration is configured.
-- The website repository currently contains only its README; no Part 1 website source is available to preserve or integrate.
+- The public website source is present in the separate RF983-Radio repository. Live website-to-engine integration still depends on deployed API/stream URLs, CORS configuration, and target-host validation.
 - Scheduled programme playlist changes take effect at media-item boundaries; due Malayalam news can preempt active media within the bounded schedule polling interval. Exact timing and target-host behaviour still require live validation.
 - Schedule conflict reports are advisory; operators must resolve overlapping programmes.
 - No media decoder/codec validation; extension and file checks do not prove a file can play.
