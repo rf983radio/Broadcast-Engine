@@ -75,12 +75,11 @@ class ProductionGateTests(unittest.TestCase):
         self.evidence["media"] = {"generated_at": self.now.isoformat(), "total": 3, "passed": 2, "failed": 1}
         self.assertFalse(self.evaluate()["checks"][4]["ok"])
 
-
     def test_missing_audio_evidence_fails_closed(self):
-        del self.evidence["audio"]
-        result = self.evaluate()
-        self.assertEqual(result["decision"], "NO_GO")
-        self.assertFalse(result["checks"][5]["ok"])
+        missing = dict(self.evidence)
+        del missing["audio"]
+        with self.assertRaises(ValueError):
+            evaluate_evidence(missing, now=self.now)
 
     def test_audio_decode_must_be_successful_and_long_enough(self):
         self.evidence["audio"]["audio_decoded"] = False
@@ -100,10 +99,9 @@ class ProductionGateTests(unittest.TestCase):
         self.assertFalse(self.evaluate()["checks"][5]["ok"])
 
     def test_audio_threshold_is_validated(self):
-        with self.assertRaises(ValueError):
-            self.evaluate(min_audio_seconds=0)
-        with self.assertRaises(ValueError):
-            self.evaluate(min_audio_seconds=float("inf"))
+        for value in (0, -1, float("nan"), float("inf"), True, 3601):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.evaluate(min_audio_seconds=value)
 
     def test_redacted_output_does_not_copy_urls_or_source_reports(self):
         rendered = str(self.evaluate())
