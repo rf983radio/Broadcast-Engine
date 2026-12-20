@@ -129,6 +129,12 @@ class EngineApiTests(unittest.TestCase):
         self.assertEqual(updated["item"]["title"], "Renamed Track")
         self.assertFalse(updated["item"]["enabled"])
         self.assertEqual(self.request("/api/v2/audit")[0], 200)
+        patch_status, patched = self.request(
+            "/api/v2/tracks/" + track_id, "PATCH", {"title": "Patched Track"}
+        )
+        self.assertEqual(patch_status, 200)
+        self.assertEqual(patched["item"]["title"], "Patched Track")
+        self.assertEqual(self.request("/api/v2/audit")[0], 200)
         status, deleted = self.request("/api/v2/tracks/" + track_id, "DELETE")
         self.assertEqual(status, 200)
         self.assertTrue(deleted["deleted"])
