@@ -30,7 +30,7 @@ class AudioMonitorTests(unittest.TestCase):
         monitor = AudioQualityMonitor(clip_threshold=32000, max_clip_ratio=0.001, hold_seconds=2)
         clean = struct.pack("<4h", 1000, -1000, 2000, -2000)
         clipped = struct.pack("<4h", 32767, -32768, 32767, -32768)
-        self.assertIsNone(monitor.observe(b"") ["peak_dbfs"])
+        self.assertIsNone(monitor.observe(b"")["peak_dbfs"])
         result = monitor.observe(clean, now=1)
         self.assertFalse(result["clipping_warning"])
         self.assertGreater(result["peak_dbfs"], -30)
@@ -50,6 +50,7 @@ class AudioMonitorTests(unittest.TestCase):
             AudioQualityMonitor(max_clip_ratio=1)
         with self.assertRaises(ValueError):
             AudioQualityMonitor(hold_seconds=0)
+
     def test_empty_and_invalid_configuration(self):
         self.assertIsNone(rms_dbfs(b""))
         with self.assertRaises(ValueError):
