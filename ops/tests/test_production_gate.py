@@ -84,9 +84,13 @@ class ProductionGateTests(unittest.TestCase):
         for value in (0, -1, float("nan"), float("inf"), True):
             with self.subTest(max_age=value), self.assertRaises(ValueError):
                 self.evaluate(max_age_hours=value)
-        for value in (1, True, 2.5):
+        for value in (1, True, 2.5, 101):
             with self.subTest(listeners=value), self.assertRaises(ValueError):
                 self.evaluate(min_listeners=value)
+        with self.assertRaises(ValueError):
+            self.evaluate(max_age_hours=721)
+        with self.assertRaises(ValueError):
+            self.evaluate(min_soak_seconds=604801)
 
     def test_future_timestamps_fail_closed(self):
         future = "2026-12-20T12:02:00+00:00"
