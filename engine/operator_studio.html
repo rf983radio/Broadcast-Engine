@@ -73,7 +73,7 @@ function renderLive(x){
 const stale=!!x.stale||["offline","stopped","unknown"].includes(x.state);
 $("liveState").textContent=stale?"OFFLINE / STALE":String(x.state||"unknown").toUpperCase();
 $("liveTitle").textContent=stale?"No fresh playout heartbeat":(x.title||"No item selected");
-$("liveMeta").textContent=stale?"The engine has not reported a fresh playing state.":[x.artist,x.language,x.programme?"Programme: "+x.programme:null,"Type: "+(x.kind||"—"),"Restarts: "+(x.restart_count??0),"Audio: "+(x.audio_level_dbfs==null?"—":x.audio_level_dbfs+" dBFS"),"Silence: "+(x.silence_seconds??0)+"s"+(x.audio_warning?" · SILENCE WARNING":""),"Updated: "+(x.updated_at||"—")].filter(Boolean).join(" · ");
+$("liveMeta").textContent=stale?"The engine has not reported a fresh playing state.":[x.artist,x.language,x.programme?"Programme: "+x.programme:null,"Type: "+(x.kind||"—"),"Restarts: "+(x.restart_count??0),"Audio: "+(x.audio_level_dbfs==null?"—":x.audio_level_dbfs+" dBFS"),"Silence: "+(x.silence_seconds??0)+"s"+(x.audio_warning?" · SILENCE WARNING":""),"Peak: "+(x.peak_dbfs==null?"—":x.peak_dbfs+" dBFS"),"Clipped samples: "+(x.clipped_samples??0)+(x.clipping_warning?" · CLIPPING WARNING":""),"Updated: "+(x.updated_at||"—")].filter(Boolean).join(" · ");
 $("liveDot").className="live-dot"+(!stale&&x.state==="playing"?" on":"");
 }
 async function refreshLive(){try{renderLive(await api("/api/v2/playout/status"));}catch(e){renderLive({state:"unknown",stale:true});}}

@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 from automation import AutomationStore
 from playout_status import RuntimeStatus
 from recovery import RestartPolicy, classify_failure
-from audio_monitor import SilenceMonitor
+from audio_monitor import SilenceMonitor, AudioQualityMonitor
 from icecast_metadata import update_icecast_metadata
 
 SAMPLE_RATE = 44100
@@ -198,7 +198,16 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                 threshold_dbfs=float(os.environ.get("RF983_SILENCE_THRESHOLD_DBFS", "-55")),
                 hold_seconds=float(os.environ.get("RF983_SILENCE_HOLD_SECONDS", "15")),
             )
-            audio_metrics = {"audio_level_dbfs": None, "silence_seconds": 0.0, "audio_warning": False}
+            audio_quality = AudioQualityMonitor(
+                clip_threshold=int(os.environ.get("RF983_CLIP_THRESHOLD", "32760")),
+                max_clip_ratio=float(os.environ.get("RF983_CLIP_RATIO", "0.001")),
+                hold_seconds=float(os.environ.get("RF983_CLIP_HOLD_SECONDS", "2")),
+            )
+            audio_metrics = {
+                "audio_level_dbfs": None, "silence_seconds": 0.0, "audio_warning": False,
+                "peak_dbfs": None, "clipped_samples": 0, "clipping_ratio": 0.0,
+                "clipping_seconds": 0.0, "clipping_warning": False,
+            }
             if status:
                 status.update("playing", **current, restart_count=restart_count, **audio_metrics)
             try:
@@ -215,6 +224,7 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                     encoder.stdin.write(chunk)
                     encoder.stdin.flush()
                     audio_metrics = silence_monitor.observe(chunk)
+                    audio_metrics.update(audio_quality.observe(chunk))
                     if status and time.monotonic() - last_status_update >= 5:
                         status.update("playing", **current, restart_count=restart_count, **audio_metrics)
                         last_status_update = time.monotonic()
