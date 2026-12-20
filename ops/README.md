@@ -225,3 +225,8 @@ prove that public audio is healthy. After updating the host checkout, run
 `sudo systemctl daemon-reload`, restart `rf983-playout.service`, then inspect
 its status and journal. The static and effective systemd audits enforce the
 notify/watchdog configuration. See [continuous playout](../docs/continuous-playout.md).
+
+
+## Unified operator incident timeline
+
+The authenticated Operator Studio correlates engine health incidents, independent host-monitor transitions and public audio watchdog state changes into one read-only, newest-first timeline. It uses only the existing local incident database, monitor report and watchdog event log. Missing sources remain visibly unavailable; an empty timeline is not a health certificate. See [Unified operator incident timeline](INCIDENT-TIMELINE.md).
