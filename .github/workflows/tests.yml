@@ -2,7 +2,7 @@ name: Broadcast Engine tests
 
 on:
   push:
-    branches: ["main", "part-3-ops-foundation", "part-3-mega-operations"]
+    branches: ["main", "part-3-ops-foundation", "part-3-ops-expansion"]
   pull_request:
     branches: ["main"]
 
