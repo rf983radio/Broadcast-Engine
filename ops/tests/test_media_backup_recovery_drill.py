@@ -1,5 +1,6 @@
 import json
 import sys
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -52,7 +53,9 @@ class MediaBackupRecoveryDrillTests(unittest.TestCase):
     def test_tampered_archive_fails_closed(self):
         tampered = self.backups / "tampered.tar"
         raw = bytearray(self.bundle.read_bytes())
-        raw[-1024] ^= 1
+        with tarfile.open(self.bundle, mode="r:") as archive:
+            member = archive.getmember("media/albums/demo/track.mp3")
+            raw[member.offset_data] ^= 1
         tampered.write_bytes(raw)
         report = run_media_recovery_drill(tampered)
         self.assertFalse(report["ok"])
