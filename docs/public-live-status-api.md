@@ -19,10 +19,22 @@ is `offline` and current item details are suppressed. The endpoint is
 `Cache-Control: no-store`. `GET /health` reports the local pipeline as
 connected only when a fresh runtime state is `playing`.
 
-This is a local process status, not an Icecast admin/stream probe. It confirms
-that the playout process reports feeding the encoder, not that remote listeners
-can hear audio. The public player must still check the actual stream URL for
-playback and handle browser autoplay restrictions.
+The response also includes three independent-listener fields:
+- listener_status: healthy, starting, degraded, offline, recovering, stopped, stale or unknown.
+- listener_verified: true only when the independent watchdog is fresh, reports healthy, and its last probe confirms decoded audio.
+- listener_checked_at: the watchdog's last check timestamp, or null when unavailable.
+
+The listener fields come from the credential-safe watchdog status reader. A
+missing, stale, malformed or non-decoding report fails closed to unverified.
+The public response never includes the listener URL, source credentials,
+private probe details or raw watchdog errors. GET /health also reports the
+public_listener state separately from the local audio_pipeline state.
+
+This distinction matters: local playout being active is not proof that remote
+listeners can hear audio. The public player should show ON AIR only when both
+the local playout heartbeat and fresh independent listener audio verification
+are healthy. The listener watchdog must be installed and configured for this
+stronger confirmation; until then the station remains explicitly unverified.
 
 
 ## Browser access from the public website

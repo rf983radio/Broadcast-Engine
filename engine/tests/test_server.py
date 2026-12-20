@@ -164,6 +164,41 @@ class EngineApiTests(unittest.TestCase):
         self.assertEqual(health["audio_pipeline"], "connected")
         self.assertEqual(health["live_status"], "playing")
 
+    def test_public_live_status_requires_fresh_listener_audio_decode(self):
+        from datetime import datetime, timedelta, timezone
+        status_file = Path(os.environ["RF983_WATCHDOG_STATUS_FILE"])
+        now = datetime.now(timezone.utc)
+        status_file.write_text(json.dumps({
+            "state": "healthy",
+            "updated_at": now.isoformat(),
+            "last_checked_at": now.isoformat(),
+            "last_probe": {
+                "ok": True, "audio_decoded": True, "decoded_seconds": 8,
+                "stream_url": "https://secret.example/private-mount"
+            },
+            "private_url": "https://secret.example/source"
+        }), encoding="utf-8")
+        code, payload = self.request("/api/live")
+        self.assertEqual(code, 200)
+        self.assertEqual(payload["listener_status"], "healthy")
+        self.assertTrue(payload["listener_verified"])
+        self.assertEqual(payload["listener_checked_at"], now.isoformat())
+        self.assertNotIn("secret.example", json.dumps(payload))
+
+        stale = (now - timedelta(minutes=10)).isoformat()
+        status_file.write_text(json.dumps({
+            "state": "healthy", "updated_at": stale, "last_checked_at": stale,
+            "last_probe": {"ok": True, "audio_decoded": True}
+        }), encoding="utf-8")
+        _, payload = self.request("/api/live")
+        self.assertEqual(payload["listener_status"], "stale")
+        self.assertFalse(payload["listener_verified"])
+
+        status_file.unlink()
+        _, payload = self.request("/api/live")
+        self.assertEqual(payload["listener_status"], "unknown")
+        self.assertFalse(payload["listener_verified"])
+
     def test_public_cors_is_exact_origin_allowlisted_and_read_only(self):
         allowed = Request(self.base + "/api/live", headers={"Origin": "https://radio.example.test"})
         with urlopen(allowed) as response:
