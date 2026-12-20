@@ -39,6 +39,26 @@ STREAM_URL="https://your-real-listener-url" python3 ops/stream_soak_test.py --du
 The report includes elapsed time, bytes received, average transfer rate and
 connection count. It does not decode audio or test concurrent listeners.
 
+## Continuous public audio watchdog
+
+`stream_watchdog.py` repeatedly connects as a listener and asks FFmpeg to
+decode a short sample. It uses consecutive-failure and recovery thresholds,
+writes a private atomic status snapshot, records state transitions to JSONL,
+and can send optional webhook notifications.
+
+```sh
+STREAM_URL="https://your-real-listener-url" \
+python3 ops/stream_watchdog.py --interval 30 --sample-duration 8 --timeout 20 \
+  --status /var/lib/rf983/watchdog-status.json \
+  --events /var/log/rf983/watchdog-events.jsonl
+```
+
+For optional notifications, set `RF983_ALERT_WEBHOOK` in protected
+environment configuration. Review [Continuous stream watchdog](STREAM_WATCHDOG.md)
+and the sample [systemd unit](rf983-watchdog.service) before deployment.
+The watchdog does not automatically restart the publisher because a public
+listener failure may be caused by a network or streaming-server issue.
+
 ## Host and recovery checks
 
 See [Part 3 Operations Runbook](PART3-OPERATIONS.md) for deployment preflight,
