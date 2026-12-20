@@ -48,6 +48,14 @@ class EngineApiTests(unittest.TestCase):
         except HTTPError as exc:
             return exc.code, json.loads(exc.read())
 
+    def test_operator_studio_is_served_with_security_headers(self):
+        with urlopen(self.base + "/operator") as response:
+            page = response.read().decode("utf-8")
+            self.assertEqual(response.status, 200)
+            self.assertIn("RF983 RADIO / OPERATOR STUDIO", page)
+            self.assertIn("Content-Security-Policy", response.headers)
+            self.assertEqual(response.headers.get("Cache-Control"), "no-store")
+
     def test_health_and_metadata(self):
         status, health = self.request("/health")
         self.assertEqual(status, 200)
