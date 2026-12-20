@@ -58,6 +58,7 @@ class HealthTests(unittest.TestCase):
         self.assertEqual(result["code"], "sustained_audio_clipping")
         self.assertTrue(result["clipping_warning"])
         self.assertEqual(result["clipped_samples"], 250)
+
     def test_incident_limit_validation(self):
         with tempfile.TemporaryDirectory() as folder:
             ledger = IncidentLedger(Path(folder) / "health.sqlite3")
