@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from subprocess import CompletedProcess
+from subprocess import CompletedProcess, TimeoutExpired
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from media_validation import inspect_media
@@ -63,8 +63,26 @@ class MediaValidationTests(unittest.TestCase):
         self.assertEqual(inspect_media(file)["reason"], "unsupported_extension")
 
     def test_timeout_is_bounded(self):
-        with self.assertRaises(ValueError):
-            inspect_media(self.media, timeout=61)
+        for value in (0, 61, float("nan"), float("inf")):
+            with self.subTest(timeout=value), self.assertRaises(ValueError):
+                inspect_media(self.media, timeout=value)
+
+    @patch("media_validation.shutil.which", return_value="/usr/bin/ffprobe")
+    @patch("media_validation.subprocess.run", side_effect=TimeoutExpired("ffprobe", 8))
+    def test_probe_timeout_is_reported_without_stderr(self, _run, _which):
+        result = inspect_media(self.media)
+        self.assertEqual(result["reason"], "probe_timeout")
+        self.assertNotIn(str(self.media), str(result))
+
+    @patch("media_validation.shutil.which", return_value="/usr/bin/ffprobe")
+    @patch("media_validation.subprocess.run")
+    def test_non_finite_duration_is_rejected(self, run, _which):
+        run.return_value = CompletedProcess([], 0, json.dumps({
+            "streams": [{"codec_type": "audio", "codec_name": "mp3",
+                         "sample_rate": "44100", "channels": 2}],
+            "format": {"duration": "NaN"}
+        }), "")
+        self.assertEqual(inspect_media(self.media)["reason"], "invalid_audio_properties")
 
 
 if __name__ == "__main__":
