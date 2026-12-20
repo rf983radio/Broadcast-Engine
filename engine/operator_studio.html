@@ -16,7 +16,7 @@ button{cursor:pointer;background:#1b2a39;font-weight:650}button.primary{backgrou
 .scroll{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:12px}th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line)}th{color:var(--muted)}
 .forms{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.wide,.full{grid-column:1/-1}.section{margin-top:16px}
 .actions{display:flex;gap:6px}.actions button{width:auto;padding:6px 9px;font-size:11px}.pill{display:inline-block;border-radius:30px;padding:2px 8px;background:#20382f;color:var(--accent);font-size:11px}
-.status{font-size:12px;color:var(--muted);min-height:18px;margin:10px 2px}.error{color:var(--danger)}.warn{color:var(--warn)}
+.status{font-size:12px;color:var(--muted);min-height:18px;margin:10px 2px}.livebar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:14px 0;padding:14px 16px;background:var(--panel);border:1px solid var(--line);border-radius:12px}.livebar strong{font-size:13px}.livebar .live-title{font-size:16px;font-weight:750}.livebar .live-meta{font-size:12px;color:var(--muted)}.live-dot{width:9px;height:9px;border-radius:50%;background:var(--warn);display:inline-block}.live-dot.on{background:var(--accent)}.error{color:var(--danger)}.warn{color:var(--warn)}
 @media(max-width:850px){.connect{grid-template-columns:1fr 1fr}.metrics{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}}
 @media(max-width:520px){.connect,.forms{grid-template-columns:1fr}.connect>*{grid-column:1/-1}.metrics{gap:8px}}
 </style></head><body>
@@ -28,6 +28,7 @@ button{cursor:pointer;background:#1b2a39;font-weight:650}button.primary{backgrou
 <button id="connect" class="primary">Connect</button><button id="refresh" disabled>Refresh</button>
 </section>
 <div id="status" class="status">Not connected. Token stays in page memory; it is not saved to browser storage.</div>
+<section class="livebar" aria-live="polite"><span id="liveDot" class="live-dot"></span><div><strong id="liveState">PLAYOUT UNKNOWN</strong><div id="liveTitle" class="live-title">Connect to inspect the broadcast engine</div></div><div id="liveMeta" class="live-meta">Live status refreshes every 10 seconds while connected.</div></section>
 <section class="metrics">
 <div class="metric"><strong id="mTracks">—</strong><span>Active tracks</span></div><div class="metric"><strong id="mPlaylists">—</strong><span>Playlists</span></div>
 <div class="metric"><strong id="mProgrammes">—</strong><span>Programmes</span></div><div class="metric"><strong id="mNews">—</strong><span>Malayalam news</span></div>
@@ -66,6 +67,14 @@ const $=id=>document.getElementById(id);
 const esc=v=>String(v==null?"":v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const dur=n=>{n=Number(n)||0;return Math.floor(n/3600)+"h "+Math.floor(n%3600/60)+"m";};
 function status(m,bad){$("status").textContent=m;$("status").className="status"+(bad?" error":"");}
+function renderLive(x){
+const stale=!!x.stale||["offline","stopped","unknown"].includes(x.state);
+$("liveState").textContent=stale?"OFFLINE / STALE":String(x.state||"unknown").toUpperCase();
+$("liveTitle").textContent=stale?"No fresh playout heartbeat":(x.title||"No item selected");
+$("liveMeta").textContent=stale?"The engine has not reported a fresh playing state.":"Type: "+(x.kind||"—")+" · Restarts: "+(x.restart_count??0)+" · Updated: "+(x.updated_at||"—");
+$("liveDot").className="live-dot"+(!stale&&x.state==="playing"?" on":"");
+}
+async function refreshLive(){try{renderLive(await api("/api/v2/playout/status"));}catch(e){renderLive({state:"unknown",stale:true});}}
 async function api(path,method,payload){const res=await fetch(base+path,{method:method||"GET",headers:Object.assign({"Authorization":"Bearer "+token},payload?{"Content-Type":"application/json"}:{}),body:payload?JSON.stringify(payload):undefined,cache:"no-store"});let data={};try{data=await res.json();}catch(e){}if(!res.ok)throw new Error(data.error||("HTTP "+res.status));return data;}
 async function refresh(){
 const results=await Promise.all([api("/api/v2/tracks"),api("/api/v2/playlists"),api("/api/v2/programmes"),api("/api/v2/news"),api("/api/v2/audit?limit=50"),api("/api/v2/recurring-programmes")]);
@@ -78,7 +87,8 @@ $("news").innerHTML=n.map(x=>'<tr><td><b>'+esc(x.title)+'</b><br><span class="mu
 $("recurring").innerHTML=r.map(x=>'<tr><td><b>'+esc(x.title)+'</b><br><span class="muted">'+esc(x.id)+'</span></td><td>'+["Mon","Tue","Wed","Thu","Fri","Sat","Sun"][x.weekday]+'</td><td>'+esc(x.start_time)+'–'+esc(x.end_time)+'</td><td>'+esc(x.timezone)+'</td><td>'+(x.enabled?"Enabled":"Disabled")+'</td><td><div class="actions"><button data-recurring-toggle="'+esc(x.id)+'" data-enabled="'+(!x.enabled)+'">'+(x.enabled?"Disable":"Enable")+'</button><button class="danger" data-delete="recurring-programmes" data-id="'+esc(x.id)+'">Delete</button></div></td></tr>').join("")||'<tr><td colspan="6">No recurring rules.</td></tr>';
 $("audit").innerHTML=a.map(x=>'<tr><td>'+esc(x.at)+'</td><td>'+esc(x.action)+'</td><td>'+esc(x.resource)+'</td><td>'+esc(x.resource_id)+'</td><td>'+esc((x.details.fields||[]).join(", "))+'</td></tr>').join("")||'<tr><td colspan="5">No audit events.</td></tr>';
 }
-$("connect").onclick=async()=>{token=$("token").value.trim();base=($("base").value.trim()||location.origin).replace(/\/+$/,"");if(!token){status("Enter operator token.",true);return;}try{await refresh();$("refresh").disabled=false;status("Connected. Operator data loaded.");}catch(e){token="";status(e.message,true);}};
+let liveTimer=null;
+$("connect").onclick=async()=>{token=$("token").value.trim();base=($("base").value.trim()||location.origin).replace(/\/+$/,"");if(!token){status("Enter operator token.",true);return;}try{await refresh();await refreshLive();$("refresh").disabled=false;if(liveTimer)clearInterval(liveTimer);liveTimer=setInterval(refreshLive,10000);status("Connected. Operator data loaded; live playout status is polling.");}catch(e){token="";status(e.message,true);}};
 $("refresh").onclick=async()=>{try{await refresh();status("Data refreshed.");}catch(e){status(e.message,true);}};
 $("trackForm").onsubmit=async e=>{e.preventDefault();try{const f=Object.fromEntries(new FormData(e.target));f.duration_seconds=Number(f.duration_seconds);await api("/api/v2/tracks","POST",f);e.target.reset();await refresh();status("Track added.");}catch(x){status(x.message,true);}};
 $("playlistForm").onsubmit=async e=>{e.preventDefault();try{const f=Object.fromEntries(new FormData(e.target));f.track_ids=f.track_ids.split(",").map(x=>x.trim()).filter(Boolean);await api("/api/v2/playlists","POST",f);e.target.reset();await refresh();status("Playlist created.");}catch(x){status(x.message,true);}};
