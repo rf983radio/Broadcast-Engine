@@ -26,7 +26,49 @@ DATA_FILE = DATA_DIR / "state.json"
 HOST = os.environ.get("RF983_HOST", "127.0.0.1")
 PORT = int(os.environ.get("RF983_PORT", "8783"))
 OPERATOR_TOKEN = os.environ.get("RF983_OPERATOR_TOKEN", "")
-CORS_ORIGIN = os.environ.get("RF983_CORS_ORIGIN", "")
+def _normalise_origin(value: str) -> str | None:
+    """Return a canonical HTTP(S) origin; reject paths, credentials and wildcards."""
+    if not isinstance(value, str) or not value or value == "*":
+        return None
+    try:
+        parsed = urlsplit(value)
+        if (parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname
+                or parsed.username is not None or parsed.password is not None
+                or parsed.path not in {"", "/"} or parsed.query or parsed.fragment):
+            return None
+        port = parsed.port
+        scheme = parsed.scheme.lower()
+        host = parsed.hostname.lower()
+        if ":" in host:
+            host = f"[{host}]"
+        if port is not None and not ((scheme == "http" and port == 80) or (scheme == "https" and port == 443)):
+            host = f"{host}:{port}"
+        return f"{scheme}://{host}"
+    except ValueError:
+        return None
+
+
+def _configured_public_origins() -> frozenset[str]:
+    raw = os.environ.get("RF983_PUBLIC_WEB_ORIGINS")
+    if raw is None:
+        raw = os.environ.get("RF983_CORS_ORIGIN", "")
+    origins = set()
+    for entry in raw.split(","):
+        entry = entry.strip()
+        if not entry:
+            continue
+        normalised = _normalise_origin(entry)
+        if normalised is None:
+            raise ValueError("RF983_PUBLIC_WEB_ORIGINS must contain exact HTTP(S) origins only")
+        origins.add(normalised)
+    return frozenset(origins)
+
+
+PUBLIC_WEB_ORIGINS = _configured_public_origins()
+
+
+def _is_public_read_path(path: str) -> bool:
+    return path == "/api/live" or path.startswith("/api/public/")
 
 _LOCK = threading.RLock()
 _DEFAULT = {
@@ -91,15 +133,17 @@ class Handler(BaseHTTPRequestHandler):
         # Keep logs useful without recording request headers or credentials.
         super().log_message(fmt, *args)
 
-    def _send(self, status: int, payload: dict[str, Any]) -> None:
+    def _send(self, status: int, payload: dict[str, Any], *, public_read: bool = False) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
-        if CORS_ORIGIN:
-            self.send_header("Access-Control-Allow-Origin", CORS_ORIGIN)
+        if public_read:
             self.send_header("Vary", "Origin")
+            origin = _normalise_origin(self.headers.get("Origin", ""))
+            if origin and origin in PUBLIC_WEB_ORIGINS:
+                self.send_header("Access-Control-Allow-Origin", origin)
         self.end_headers()
         self.wfile.write(body)
 
@@ -138,11 +182,19 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def do_OPTIONS(self) -> None:
+        path = urlparse(self.path).path.rstrip("/") or "/"
+        origin = _normalise_origin(self.headers.get("Origin", ""))
+        if not _is_public_read_path(path) or not origin or origin not in PUBLIC_WEB_ORIGINS:
+            self.send_response(403)
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return
         self.send_response(204)
-        if CORS_ORIGIN:
-            self.send_header("Access-Control-Allow-Origin", CORS_ORIGIN)
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+        self.send_header("Access-Control-Allow-Origin", origin)
+        self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Accept")
+        self.send_header("Access-Control-Max-Age", "600")
+        self.send_header("Vary", "Origin")
         self.end_headers()
 
     def do_GET(self) -> None:
@@ -160,9 +212,9 @@ class Handler(BaseHTTPRequestHandler):
                 from public_api import dispatch_public
                 status_path = Path(os.environ.get("RF983_PLAYOUT_STATUS_FILE", str(DATA_DIR / "playout-status.json")))
                 status, payload = dispatch_public("GET", self.path, STORE, RECURRING, status_path)
-                self._send(status, payload)
+                self._send(status, payload, public_read=True)
             except Exception:
-                self._send(500, {"error": "public information service unavailable"})
+                self._send(500, {"error": "public information service unavailable"}, public_read=True)
             return
         if path.startswith("/api/v2/"):
             if not self._require_operator():
@@ -229,7 +281,7 @@ class Handler(BaseHTTPRequestHandler):
                                  "audio_pipeline": "connected" if public_live["status"] == "playing" else "not_connected",
                                  "live_status": public_live["status"]})
             elif path == "/api/live":
-                self._send(200, public_live)
+                self._send(200, public_live, public_read=True)
             elif path == "/api/now-playing":
                 now = RuntimeStatus.read(status_path)
                 active = not now.get("stale") and now.get("state") == "playing"
