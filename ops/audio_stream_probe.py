@@ -78,10 +78,10 @@ def probe_stream(
         raise ValueError("stream URL must not contain embedded credentials")
     if parsed.fragment:
         raise ValueError("stream URL must not contain a fragment")
-    if not 1 <= duration <= 3600:
-        raise ValueError("duration must be between 1 and 3600 seconds")
-    if timeout <= duration or timeout > 7200:
-        raise ValueError("timeout must be greater than duration and no more than 7200 seconds")
+    if not 1 <= duration <= 86400:
+        raise ValueError("duration must be between 1 and 86400 seconds")
+    if timeout <= duration or timeout > 90000:
+        raise ValueError("timeout must be greater than duration and no more than 90000 seconds")
     if (isinstance(max_silence_seconds, bool)
             or not isinstance(max_silence_seconds, (int, float))
             or not math.isfinite(max_silence_seconds)

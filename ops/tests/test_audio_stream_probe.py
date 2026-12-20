@@ -94,6 +94,20 @@ class AudioStreamProbeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             probe_stream("https://radio.example/live", 20, 20, ffmpeg="ffmpeg", runner=self.runner_for())
 
+    def test_accepts_near_24_hour_decode_window(self):
+        runner = self.runner_for(decoded=86400 * 1_000_000)
+        report = probe_stream(
+            "https://radio.example/live", 86400, 86415,
+            ffmpeg="ffmpeg", runner=runner,
+        )
+        self.assertTrue(report["ok"])
+        self.assertEqual(report["duration_requested_seconds"], 86400)
+        self.assertEqual(self.kwargs["timeout"], 86420)
+
+    def test_rejects_decode_window_over_24_hours(self):
+        with self.assertRaises(ValueError):
+            probe_stream("https://radio.example/live", 86401, 86420, ffmpeg="ffmpeg", runner=self.runner_for())
+
     def test_fails_when_decode_window_is_short(self):
         with self.assertRaisesRegex(RuntimeError, "ended or stalled"):
             probe_stream(

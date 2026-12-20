@@ -33,7 +33,7 @@ STREAM_URL='https://YOUR-PUBLIC-LISTENER/mount' \
   --report /var/tmp/rf983-audio-probe.json
 ```
 
-The duration is bounded to 1–3600 seconds. Timeout must exceed the duration.
+The duration is bounded to 1–86400 seconds (up to 24 hours). Timeout must exceed the duration and may be up to 90000 seconds. Long runs should be launched inside a persistent terminal session (for example, `tmux`) on the RF983-controlled host. A 24-hour run is a sustained single-connection decode test, not a guarantee of future uptime.
 The report contains the requested and decoded duration, elapsed time, decoder
 name, a single-connection count and silence metrics. It never records the
 stream URL. Report files are created with mode 0600 and atomically replaced.

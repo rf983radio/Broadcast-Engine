@@ -81,7 +81,7 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
     if not media_root.is_dir(): raise ValueError("media root must be an existing directory")
     if not 1<=soak_seconds<=86400 or not 2<=listeners<=100:
         raise ValueError("soak/listener thresholds are outside supported bounds")
-    if not 20<=audio_seconds<=3600: raise ValueError("audio_seconds must be between 20 and 3600")
+    if not 20<=audio_seconds<=86370: raise ValueError("audio_seconds must be between 20 and 86370 (23h 59m 30s) so the timeout can include shutdown margin")
     if not max(60,soak_seconds+30,audio_seconds+35)<=command_timeout<=86400:
         raise ValueError("command_timeout must cover selected checks and be <= 86400")
     _private_directory(output_dir)
@@ -130,7 +130,7 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
       "--soak-report",str(files["soak"]),"--listener-report",str(files["listeners"]),
       "--media-report",str(files["media"]),"--audio-report",str(files["audio"]),
       "--min-soak-seconds",str(soak_seconds),"--min-listeners",str(listeners),
-      "--min-audio-seconds",str(audio_seconds),"--max-silence-seconds",child_env.get("RF983_WATCHDOG_MAX_SILENCE_SECONDS","3"),"--report",str(files["decision"])]
+      "--min-audio-seconds",str(audio_seconds),"--max-age-hours",str(min(720,max(24,audio_seconds/3600+1))),"--max-silence-seconds",child_env.get("RF983_WATCHDOG_MAX_SILENCE_SECONDS","3"),"--report",str(files["decision"])]
     try: gate_code=_run(gate,child_env,120)
     except subprocess.TimeoutExpired: gate_code=124
     try: decision=_load_json(files["decision"])

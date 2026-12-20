@@ -142,12 +142,17 @@ class ProductionGateTests(unittest.TestCase):
         self.assertFalse(self.evaluate()["checks"][5]["ok"])
 
     def test_audio_threshold_is_validated(self):
-        for value in (0, -1, float("nan"), float("inf"), True, 3601):
+        for value in (0, -1, float("nan"), float("inf"), True, 86401):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 self.evaluate(min_audio_seconds=value)
         for value in (0, 0.1, -1, float("nan"), float("inf"), True, 121):
             with self.subTest(max_silence=value), self.assertRaises(ValueError):
                 self.evaluate(max_silence_seconds=value)
+
+    def test_accepts_24_hour_minimum_decode_threshold(self):
+        result = self.evaluate(min_audio_seconds=86400)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["thresholds"]["minimum_decoded_audio_seconds"], 86400)
 
     def test_redacted_output_does_not_copy_urls_or_source_reports(self):
         rendered = str(self.evaluate())
