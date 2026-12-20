@@ -6,6 +6,7 @@ from urllib.parse import parse_qs, urlparse
 
 from automation import AutomationError, parse_time
 from automation_admin import schedule_report
+from playout_status import RuntimeStatus
 
 
 def _window(raw_path: str):
@@ -33,11 +34,24 @@ def _public_item(item: dict) -> dict:
     return result
 
 
-def dispatch_public(method: str, raw_path: str, store, recurring):
+def dispatch_public(method: str, raw_path: str, store, recurring, status_path=None):
     """Return a safe public response or a 404 for unsupported methods/routes."""
     parsed = urlparse(raw_path)
     path = parsed.path.rstrip("/")
-    if method != "GET" or path not in {"/api/public/schedule", "/api/public/news"}:
+    if method != "GET":
+        return 404, {"error": "public route not found"}
+    if path == "/api/public/now-playing":
+        live = RuntimeStatus.read(status_path) if status_path else {"state": "offline", "stale": True}
+        if live.get("stale") or live.get("state") != "playing":
+            return 200, {"status": "offline", "title": None, "artist": None,
+                         "kind": None, "language": None, "programme": None,
+                         "started_at": None, "updated_at": live.get("updated_at"), "stale": True}
+        return 200, {"status": "playing", "title": live.get("title"),
+                     "artist": live.get("artist"), "kind": live.get("kind"),
+                     "language": live.get("language"), "programme": live.get("programme"),
+                     "started_at": live.get("started_at"), "updated_at": live.get("updated_at"),
+                     "stale": False}
+    if path not in {"/api/public/schedule", "/api/public/news"}:
         return 404, {"error": "public route not found"}
     try:
         start, end = _window(raw_path)
