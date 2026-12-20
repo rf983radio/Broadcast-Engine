@@ -1,11 +1,13 @@
 import json
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from stream_watchdog import HealthMachine, decode_sample, run_watchdog, _silence_metrics
+from stream_watchdog import HealthMachine, decode_sample, run_watchdog, _silence_metrics, main
 
 
 class HealthMachineTests(unittest.TestCase):
@@ -91,6 +93,11 @@ class DecodeSampleTests(unittest.TestCase):
 
 
 class WatchdogTests(unittest.TestCase):
+    def test_uses_shared_public_stream_environment_setting(self):
+        with patch.dict(os.environ, {"RF983_PUBLIC_STREAM_URL": "https://radio.example/live"}, clear=True), patch("stream_watchdog.run_watchdog", return_value={"state": "healthy"}) as runner, patch("sys.argv", ["stream_watchdog"]):
+            self.assertEqual(main(), 0)
+            self.assertEqual(runner.call_args.args[0], "https://radio.example/live")
+
     def test_records_transitions_and_atomic_status(self):
         results = iter([
             {"ok": True, "decoded_seconds": 8},

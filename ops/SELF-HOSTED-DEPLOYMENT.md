@@ -75,6 +75,10 @@ python3 -c 'import secrets; print(secrets.token_urlsafe(48))'
 ```
 
 The bootstrap installs the environment file as `root:rf983` mode `0640`.
+Set `RF983_PUBLIC_STREAM_URL` in that file to the actual public RF983 listener
+mount (for example `https://radio.example.org/rf983.mp3`) before enabling the
+independent monitor or watchdog. Both services use this shared URL; the
+watchdog also accepts the legacy `STREAM_URL` variable as a fallback.
 Keep it root-owned and readable only by the dedicated service group; this
 matches the documented preflight commands run as `rf983`. Never make it
 world-readable or writable, and never commit the populated file.

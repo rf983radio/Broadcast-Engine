@@ -20,7 +20,12 @@ See [the infrastructure blueprint](docs/self-hosted-infrastructure.md) for the t
 
 ## Persistent environment contract
 
-Copy rf983.env.example to /etc/rf983/rf983.env, set a locally generated operator token and configure the real Icecast source URL. Keep the populated file root-owned and mode 0600. Important paths:
+Copy rf983.env.example to /etc/rf983/rf983.env, set a locally generated operator token, configure the real Icecast source URL,
+and set `RF983_PUBLIC_STREAM_URL` to the public RF983 listener mount (for
+example `https://radio.example.org/rf983.mp3`). Both independent monitoring
+services use this shared setting. Keep the populated file root-owned as
+`root:rf983` with mode `0640`, matching the bootstrap installer; only root and
+the dedicated service group may read it. Important paths:
 
 - RF983_STATE_FILE=/var/lib/rf983/state.json
 - RF983_AUTOMATION_DB=/var/lib/rf983/automation.sqlite3
@@ -29,6 +34,7 @@ Copy rf983.env.example to /etc/rf983/rf983.env, set a locally generated operator
 - RF983_MEDIA_BACKUP_DIR=/var/backups/rf983/media
 - RF983_PLAYOUT_STATUS_FILE=/var/lib/rf983/playout-status.json
 - RF983_RUNTIME_STATUS_FILE=/var/lib/rf983/runtime-status.json
+- RF983_PUBLIC_STREAM_URL=https://YOUR-RF983-HOST/rf983.mp3
 
 Generate the operator token on the host with python3 -c 'import secrets; print(secrets.token_urlsafe(48))'. Never put tokens, Icecast passwords, TLS keys or credential-bearing URLs in Git, chat, issue comments or logs.
 
@@ -44,6 +50,11 @@ Generate the operator token on the host with python3 -c 'import secrets; print(s
 The example Nginx site is ops/nginx-rf983.conf.example. Replace the example hostname and certificate paths. Do not deploy the example without review.
 
 ## Startup and recovery
+
+Before enabling the independent monitor and watchdog, replace the example
+`RF983_PUBLIC_STREAM_URL` with the actual public listener URL and verify it
+from a separate network. The monitor reads this setting directly; the watchdog
+accepts it as its primary URL setting and retains `STREAM_URL` as a fallback.
 
 Install and validate the service units from ops/ for the control API, continuous playout, independent monitor, stream watchdog and backup timer. Enable the required services with systemd and verify each after a reboot. Use the existing preflight, media audit, production gate and independent listener decode tools. A running control API is not proof of on-air audio.
 
