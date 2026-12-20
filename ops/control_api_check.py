@@ -11,10 +11,17 @@ import urllib.request
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--url", default="http://127.0.0.1:8783/health")
-    parser.add_argument("--require-audio", action="store_true")
+    parser.add_argument(
+        "--url", default="http://127.0.0.1:8783/health",
+        help="Health endpoint URL (default: localhost control API)",
+    )
+    parser.add_argument(
+        "--require-audio", action="store_true",
+        help="Fail unless the API reports audio_pipeline=connected",
+    )
     parser.add_argument("--timeout", type=float, default=5.0)
     args = parser.parse_args()
+
     request = urllib.request.Request(
         args.url, headers={"Accept": "application/json",
                            "User-Agent": "RF983-Control-HealthCheck/1.0"}
