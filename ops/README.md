@@ -222,3 +222,19 @@ prove that public audio is healthy. After updating the host checkout, run
 `sudo systemctl daemon-reload`, restart `rf983-playout.service`, then inspect
 its status and journal. The static and effective systemd audits enforce the
 notify/watchdog configuration. See [continuous playout](../docs/continuous-playout.md).
+
+
+## Release evidence integrity
+
+The release evidence runner writes a private `integrity-manifest.json` containing SHA-256 hashes and byte lengths for all six producer reports plus the final decision. It also validates the structure of a GO decision before reporting success. Review `ops/PRODUCTION-RELEASE-GATE.md` for the manifest's scope and limitations. Hashes detect later file changes; they are not a signature or proof of the underlying live checks.
+
+
+## Offline release evidence verification
+
+After the release evidence runner creates a private run directory, verify its integrity with:
+
+```sh
+python3 ops/verify_release_evidence.py /var/lib/rf983/release-evidence/RUN_DIRECTORY
+```
+
+The verifier is offline and read-only. It checks the seven expected report files against the SHA-256 manifest and rejects missing, changed, symlinked or unexpected evidence. It does not authenticate who created the reports or prove live uptime; see [Production release gate](PRODUCTION-RELEASE-GATE.md).

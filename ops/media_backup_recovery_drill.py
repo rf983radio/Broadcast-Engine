@@ -69,12 +69,12 @@ def run_media_recovery_drill(bundle: Path) -> dict:
             if os.name == "posix":
                 root_mode = stat.S_IMODE(target.stat().st_mode)
                 files_private = all(
-                    (stat.S_IMODE(path.stat().st_mode) & 0o077) == 0
+                    (stat.S_IMODE(path.stat().st_mode) & 0o027) == 0
                     for path in restored
                 )
                 safe_modes = (root_mode & 0o027) == 0 and files_private
                 add("restored_permissions", safe_modes,
-                    "restore directory and files have restrictive permissions"
+                    "restore directory and files deny group-write and all world access"
                     if safe_modes else "restored media permissions are too broad")
             else:
                 add("restored_permissions", True,

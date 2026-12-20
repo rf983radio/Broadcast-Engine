@@ -58,3 +58,21 @@ python -m unittest discover -s ops/tests -v
 ```
 
 A successful unit test run verifies the decision logic against fixtures only. It does not generate real host, stream, listener or media evidence.
+
+
+## Evidence integrity manifest (runner)
+
+`ops/release_evidence_runner.py` now writes `integrity-manifest.json` beside each private run's evidence and decision files. The manifest records each artifact's logical name, byte length and SHA-256 digest, plus the gate exit code and producer exit codes. It contains no stream URL, credentials or raw report contents. Recompute each digest against the corresponding local JSON file before reviewing or archiving the bundle. The runner also rejects a zero-exit gate invocation unless the decision has schema version 2, `decision: GO`, `ok: true`, and a non-empty list of uniquely named successful checks. This is tamper-evidence for accidental or post-generation changes, not a digital signature: anyone able to replace both a report and its manifest can recompute the hashes. Keep the bundle in the owner-only evidence directory and copy it only through an RF983-controlled backup process.
+
+
+## Verify an archived evidence bundle
+
+The runner writes seven JSON artifacts and an `integrity-manifest.json` into a private, owner-only run directory. Verify the bundle after copying it to an RF983-controlled archive location:
+
+```sh
+python3 ops/verify_release_evidence.py /var/lib/rf983/release-evidence/run-YYYYMMDDTHHMMSSffffffZ
+```
+
+The verifier checks the exact expected artifact set, rejects symbolic links and unexpected names, validates each JSON object, and recomputes every byte length and SHA-256 digest. It also checks the manifest's six producer statuses and validates the GO decision schema. Exit code 0 means the bundle is internally consistent with its manifest; exit code 1 means verification failed. Run it while the evidence directory is not being modified.
+
+A hash manifest is not a digital signature or independent proof of report origin. An actor able to replace both evidence and manifest can recompute the hashes. Keep archives on RF983-controlled storage with restrictive permissions. The verifier performs no network requests and does not contact or modify radio services.

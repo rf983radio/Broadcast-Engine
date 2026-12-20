@@ -52,7 +52,8 @@ class MediaBackupRecoveryDrillTests(unittest.TestCase):
     def test_tampered_archive_fails_closed(self):
         tampered = self.backups / "tampered.tar"
         raw = bytearray(self.bundle.read_bytes())
-        raw[-1024] ^= 1
+        marker = raw.index(b"RF983 test audio")
+        raw[marker] ^= 1
         tampered.write_bytes(raw)
         report = run_media_recovery_drill(tampered)
         self.assertFalse(report["ok"])
