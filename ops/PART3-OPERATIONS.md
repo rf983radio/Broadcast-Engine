@@ -11,7 +11,8 @@ Use one persistent data root owned by the `rf983` service account:
 - `/var/lib/rf983/state.json` — control API JSON state.
 - `/var/lib/rf983/automation.sqlite3` — Part 2 SQLite catalogue, schedules and audit data.
 - `/var/lib/rf983/media/` — media root referenced by the automation catalogue.
-- `/var/backups/rf983/` — private backup bundles.
+- `/var/backups/rf983/` — private JSON/SQLite state backup bundles.
+- `/var/backups/rf983/media/` — separate weekly SHA-256-verified media archives.
 
 Set all four paths explicitly in `/etc/rf983/rf983.env`. The systemd control unit uses `ProtectSystem=strict`; the application checkout is read-only. The explicit SQLite path prevents the database from defaulting under the source checkout.
 
@@ -25,6 +26,7 @@ sudo install -d -o root -g rf983 -m 0750 /etc/rf983
 sudo install -d -o rf983 -g rf983 -m 0750 /var/lib/rf983
 sudo install -d -o rf983 -g rf983 -m 0750 /var/lib/rf983/media
 sudo install -d -o rf983 -g rf983 -m 0700 /var/backups/rf983
+sudo install -d -o rf983 -g rf983 -m 0700 /var/backups/rf983/media
 sudo install -o root -g rf983 -m 0640 ops/rf983.env.example /etc/rf983/rf983.env
 sudoedit /etc/rf983/rf983.env
 ```
@@ -48,7 +50,7 @@ The service runs the preflight automatically before starting. The control API ch
 
 ## Scheduled integrity-checked backups
 
-The bundle contains the JSON state and a SQLite online-backup snapshot, with a manifest of SHA-256 digests and file sizes. It does not include the media library; media requires a separate rights-aware backup and storage plan.
+The state bundle contains JSON state and a SQLite online-backup snapshot, with a manifest of SHA-256 digests and file sizes. It deliberately excludes media; the separate weekly media-backup service archives the configured media tree under `/var/backups/rf983/media`.
 
 ```sh
 sudo install -o root -g root -m 0644 ops/rf983-backup.service /etc/systemd/system/
@@ -97,7 +99,7 @@ To restore, use a new destination directory; the utility refuses to overwrite an
 sudo -u rf983 python3 ops/media_backup.py restore /var/backups/rf983/media/FILE.tar --destination /var/lib/rf983/media-restored
 ```
 
-Verify the restored library and perform any cutover in a maintenance window. The archive remains on the same host/storage boundary; it does not protect against total host or disk loss.
+Verify the restored library and perform any cutover in a maintenance window. The archive remains on the same host/storage boundary; it does not protect against total host or disk loss. Keep a separately verified recovery copy on RF983-controlled offline or independently administered storage; do not add a hosted backup provider as a runtime dependency.
 
 ## Stream soak test
 

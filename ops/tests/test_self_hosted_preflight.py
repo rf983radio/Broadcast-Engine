@@ -19,6 +19,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
             "RF983_MEDIA_ROOT": "/data/rf983/media",
             "RF983_AUTOMATION_DB": "/data/rf983/automation.sqlite3",
             "RF983_BACKUP_DIR": "/backup/rf983",
+            "RF983_MEDIA_BACKUP_DIR": "/backup/rf983/media",
         }
 
     def which(self, name):
@@ -101,6 +102,16 @@ class SelfHostedPreflightTests(unittest.TestCase):
         report = run_preflight(self.env, which=self.which, run=self.run,
                                python_version=(3, 12), is_dir=lambda path: False,
                                access=lambda path, mode: True)
+        self.assertFalse(report["ready"])
+
+    def test_media_backup_directory_is_required(self):
+        report = run_preflight(self.env, which=self.which, run=self.run,
+                               python_version=(3, 12),
+                               is_dir=lambda path: str(path) != "/backup/rf983/media",
+                               access=lambda path, mode: True)
+        check = next(item for item in report["checks"]
+                     if item["name"] == "media_backup_directory")
+        self.assertFalse(check["ok"])
         self.assertFalse(report["ready"])
 
     def test_missing_mp3_encoder_fails(self):
