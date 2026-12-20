@@ -5,10 +5,10 @@ import os
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from automation import AutomationError, AutomationStore, parse_time
-from automation_admin import list_news, list_playlists, list_programmes, schedule_report
+from automation_admin import (delete_resource, list_audit, list_news, list_playlists, list_programmes, schedule_report, update_news, update_playlist, update_programme, update_track)
 
 ROOT = Path(__file__).resolve().parent
 STORE = AutomationStore(
@@ -33,6 +33,10 @@ def dispatch(method: str, raw_path: str, body: dict | None = None):
             return 200, {"items": list_programmes(STORE)}
         if method == "GET" and path == "/api/v2/news":
             return 200, {"items": list_news(STORE)}
+        if method == "GET" and path == "/api/v2/audit":
+            params = parse_qs(parsed.query)
+            limit = int((params.get("limit") or ["50"])[0])
+            return 200, {"items": list_audit(STORE, limit)}
         if method == "GET" and path == "/api/v2/schedule":
             params = parse_qs(parsed.query)
             start = (params.get("from") or [None])[0]
@@ -74,6 +78,23 @@ def dispatch(method: str, raw_path: str, body: dict | None = None):
                 body.get("duration_seconds"), body.get("language", "ml")
             )
             return 201, {"id": news_id, "language": "ml"}
+        parts = [unquote(part) for part in path.split("/") if part]
+        if len(parts) == 4 and parts[:2] == ["api", "v2"] and method == "PUT":
+            resource, item_id = parts[2], parts[3]
+            handlers = {"tracks": update_track, "playlists": update_playlist,
+                        "programmes": update_programme, "news": update_news}
+            handler = handlers.get(resource)
+            if handler is None:
+                return 404, {"error": "automation resource not found"}
+            return 200, {"item": handler(STORE, item_id, body)}
+        if len(parts) == 4 and parts[:2] == ["api", "v2"] and method == "DELETE":
+            resource, item_id = parts[2], parts[3]
+            singular = {"tracks": "track", "playlists": "playlist",
+                        "programmes": "programme", "news": "news"}.get(resource)
+            if singular is None:
+                return 404, {"error": "automation resource not found"}
+            delete_resource(STORE, singular, item_id)
+            return 200, {"deleted": True, "resource": singular, "id": item_id}
         return 404, {"error": "automation route not found"}
     except (AutomationError, TypeError, ValueError) as exc:
         return 400, {"error": str(exc)}
