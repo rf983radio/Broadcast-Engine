@@ -12,6 +12,7 @@ The repository contains a dependency-free operator control API, SQLite automatio
 - Media path validation against traversal, missing/empty files and unsupported extensions.
 - Multilingual playlist metadata and recent-track cooldown rotation.
 - Malayalam-only news scheduling and news-over-programme priority.
+- Schedule-aware playout that checks for due Malayalam news during active media and preempts it without reconnecting the persistent Icecast encoder.
 - One-off timezone-aware programme windows and playlist selection.
 - Weekly recurring programme rules with local timezone, effective dates and overnight windows.
 - Bounded recurring occurrence expansion, overlap reports and recurring playlist selection in the next-play planner.
@@ -79,8 +80,8 @@ GitHub Actions runs engine and operations tests on Python 3.10–3.13.
 ## Known limitations and remaining work
 
 - The playout runtime is implemented but still requires real-host Icecast and independent listener validation; no public stream endpoint or website integration is configured.
-- The website repository currently contains only its README; no Part 1 website source is available to preserve or integrate.
-- Recurring programme planning and the Operator Studio remain control/planning features; scheduling-to-playout behaviour requires target-host validation.
+- The public website source is present in the separate RF983-Radio repository. Live website-to-engine integration still depends on deployed API/stream URLs, CORS configuration, and target-host validation.
+- Scheduled programme playlist changes take effect at media-item boundaries; due Malayalam news can preempt active media within the bounded schedule polling interval. Exact timing and target-host behaviour still require live validation.
 - Schedule conflict reports are advisory; operators must resolve overlapping programmes.
 - No media decoder/codec validation; extension and file checks do not prove a file can play.
 - No crossfade, loudness normalization, operator skip/pause controls or distributed single-publisher enforcement. Dynamic Icecast metadata requires host-configured admin credentials and validation against the actual server. PCM silence and clipping monitoring are local decoded-PCM diagnostics, not external listener measurements; they do not normalise gain or repair clipped source audio. Publisher restart backoff is process-local and still needs real-host failure testing.

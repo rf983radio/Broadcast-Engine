@@ -100,6 +100,15 @@ def _terminate(process):
         process.wait()
 
 
+def should_preempt_for_news(current_decision, due_items) -> bool:
+    """Return true when newly due Malayalam news should interrupt current media."""
+    next_news = next((item for item in due_items if item.kind == "news"), None)
+    return bool(
+        next_news is not None
+        and (current_decision.kind != "news" or current_decision.item_id != next_news.id)
+    )
+
+
 def run(store: AutomationStore, playlist_id: str, source_url: str,
         fallback_path: str | None = None, cooldown_tracks: int = 5,
         retry_seconds: float = 5.0, status_path: str | Path | None = None) -> None:
@@ -170,6 +179,8 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
 
             decoder = None
             started_recorded = False
+            preempted = False
+            last_schedule_check = time.monotonic()
             artist = ""
             language = "ml" if decision.kind == "news" else None
             if decision.kind == "music":
@@ -231,8 +242,26 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                     if not started_recorded and decision.kind == "music":
                         store.record_play(decision.item_id)
                         started_recorded = True
+                    # Check the schedule once per second while decoding. A news
+                    # bulletin may preempt music without reconnecting the encoder.
+                    now_monotonic = time.monotonic()
+                    if now_monotonic - last_schedule_check >= 1.0:
+                        last_schedule_check = now_monotonic
+                        due_now = store.due_items(
+                            __import__("datetime").datetime.now().astimezone()
+                        )
+                        if should_preempt_for_news(decision, due_now):
+                            preempted = True
+                            print(
+                                f"Preempting {decision.kind} for scheduled Malayalam news",
+                                file=sys.stderr,
+                            )
+                            _terminate(decoder)
+                            break
                 code = decoder.wait()
-                if code != 0:
+                if preempted:
+                    restart_policy.reset()
+                elif code != 0:
                     if status:
                         status.update("recovering", **current,
                                       error="media_decode_failed",
