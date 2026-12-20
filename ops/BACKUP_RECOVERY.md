@@ -1,0 +1,42 @@
+# RF983 RADIO — Backup and recovery
+
+The backup bundle covers both persistent stores used by the current control/automation implementation:
+- `state.json`: legacy control API state and now-playing/operator records.
+- `automation.sqlite3`: track catalogue, playlists, programmes, Malayalam news and play history.
+
+## Create a backup
+
+Stop is not required for creation: SQLite's online backup API snapshots the database consistently while the application is running. The JSON state is read as a single file; its writer uses an atomic replace. Configure paths explicitly:
+
+```sh
+python3 ops/backup_bundle.py \
+  --state /var/lib/rf983/state.json \
+  --database /var/lib/rf983/automation.sqlite3 \
+  --destination /var/backups/rf983 --keep 14
+```
+
+Bundles contain a manifest with SHA-256 digests and byte sizes. Files are written to a temporary file and atomically renamed into place; bundle permissions are 0600. Retention applies only to files named `rf983-backup-*.zip` in the destination directory.
+
+## Verify and restore
+
+**Stop the RF983 service before restoring.** Restore verifies the exact archive member set, JSON structure, SHA-256 digests and SQLite `quick_check` before touching target files.
+
+```sh
+sudo systemctl stop rf983-control
+python3 ops/restore_bundle.py /var/backups/rf983/rf983-backup-YYYYMMDDTHHMMSSffffffZ.zip \
+  --state /var/lib/rf983/state.json \
+  --database /var/lib/rf983/automation.sqlite3
+sudo systemctl start rf983-control
+python3 ops/control_api_check.py
+```
+
+The restore stages both files and atomically replaces each target. The two replacements are not a single filesystem transaction: keep the service stopped throughout restore. Preserve an off-host copy of backups; a backup on the same VM does not protect against account or disk loss.
+
+## Scope and limitations
+
+- This is a local backup/restore utility, not off-site replication or a managed backup service.
+- SHA-256 detects accidental corruption/tampering only when the manifest and archive are stored securely; it is not a digital signature.
+- Media files are not copied. Back up the configured media directory separately and preserve the relative paths referenced by SQLite.
+- The tool does not back up secrets or environment files. Store those separately in a secure secret manager or offline encrypted location.
+- Restore requires the engine to be stopped to avoid replacing a database that is open by the service.
+- Passing backup tests does not prove cloud deployment, audio continuity, or 24/7 broadcast readiness.
