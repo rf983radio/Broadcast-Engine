@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -76,7 +77,8 @@ def _count(value: Any, label: str) -> int:
 
 def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
                       max_age_hours: float = 24, min_soak_seconds: float = 300,
-                      min_listeners: int = 2, min_audio_seconds: float = 20) -> dict:
+                      min_listeners: int = 2, min_audio_seconds: float = 20,
+                      max_silence_seconds: float = 3.0) -> dict:
     """Return a redacted go/no-go report; no source payloads or URLs are copied."""
     if not isinstance(evidence, dict) or any(key not in evidence for key in _REQUIRED_EVIDENCE):
         raise ValueError("all six evidence reports (host, monitor, soak, listeners, media, audio) are required")
@@ -97,6 +99,9 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
     min_audio_seconds = _finite_number(min_audio_seconds, "min_audio_seconds", positive=True)
     if min_audio_seconds > 3600:
         raise ValueError("min_audio_seconds cannot exceed 3600 (one hour)")
+    max_silence_seconds = _finite_number(max_silence_seconds, "max_silence_seconds", positive=True)
+    if not 0.5 <= max_silence_seconds <= 120:
+        raise ValueError("max_silence_seconds must be between 0.5 and 120")
     if isinstance(min_listeners, bool) or not isinstance(min_listeners, int) or not 2 <= min_listeners <= 100:
         raise ValueError("min_listeners must be an integer from two to 100")
     max_age = timedelta(hours=max_age_hours)
@@ -171,15 +176,31 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
         _fresh(audio.get("checked_at"), "public audio decode", current, max_age)
         requested = _finite_number(audio.get("duration_requested_seconds"), "audio requested duration", positive=True)
         decoded = _finite_number(audio.get("duration_decoded_seconds"), "audio decoded duration")
+        silence_total = _finite_number(audio.get("silence_seconds"), "audio silence_seconds")
+        longest_silence = _finite_number(audio.get("max_silence_seconds"), "audio max_silence_seconds")
+        reported_limit = _finite_number(audio.get("silence_limit_seconds"), "audio silence_limit_seconds", positive=True)
+        silence_intervals = _count(audio.get("silence_intervals"), "audio silence_intervals")
+        silence_ok = (
+            audio.get("silence_checked") is True
+            and 0 <= silence_total <= requested
+            and 0 <= longest_silence <= requested
+            and longest_silence <= silence_total
+            and (silence_intervals > 0 or silence_total == 0)
+            and (silence_intervals == 0 or silence_total > 0)
+            and reported_limit <= max_silence_seconds
+            and longest_silence <= min(reported_limit, max_silence_seconds)
+        )
         audio_ok = (
             audio.get("ok") is True
             and audio.get("audio_decoded") is True
             and min_audio_seconds <= requested <= 3600
             and decoded >= requested * 0.90
+            and silence_ok
         )
         add("public_audio_decode", audio_ok,
-            f"{decoded:.1f}/{requested:.1f} seconds decoded" if audio_ok
-            else "fresh FFmpeg audio decode evidence is missing, failed, or below the required sample duration")
+            f"{decoded:.1f}/{requested:.1f} seconds decoded; longest silence {longest_silence:.1f}s"
+            if audio_ok else
+            "fresh FFmpeg decode or continuous-silence evidence is missing, failed, or outside the required limits")
     except (TypeError, ValueError, OverflowError):
         add("public_audio_decode", False, "public audio decode evidence is invalid")
 
@@ -192,7 +213,8 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
         "thresholds": {"max_evidence_age_hours": max_age_hours,
                        "minimum_stream_soak_seconds": min_soak_seconds,
                        "minimum_concurrent_listeners": min_listeners,
-                       "minimum_decoded_audio_seconds": min_audio_seconds},
+                       "minimum_decoded_audio_seconds": min_audio_seconds,
+                       "maximum_continuous_silence_seconds": max_silence_seconds},
         "checks": results,
         "limitations": [
             "A listener smoke test is not a capacity certification.",
@@ -211,6 +233,8 @@ def main() -> int:
     parser.add_argument("--media-report", required=True)
     parser.add_argument("--audio-report", required=True, help="fresh report from ops/audio_stream_probe.py")
     parser.add_argument("--min-audio-seconds", type=float, default=20)
+    parser.add_argument("--max-silence-seconds", type=float,
+                        default=float(os.environ.get("RF983_WATCHDOG_MAX_SILENCE_SECONDS", "3")))
     parser.add_argument("--max-age-hours", type=float, default=24)
     parser.add_argument("--min-soak-seconds", type=float, default=300)
     parser.add_argument("--min-listeners", type=int, default=2)
@@ -228,7 +252,8 @@ def main() -> int:
         result = evaluate_evidence(evidence, max_age_hours=args.max_age_hours,
                                    min_soak_seconds=args.min_soak_seconds,
                                    min_listeners=args.min_listeners,
-                                   min_audio_seconds=args.min_audio_seconds)
+                                   min_audio_seconds=args.min_audio_seconds,
+                                   max_silence_seconds=args.max_silence_seconds)
     except (OSError, ValueError, json.JSONDecodeError, OverflowError) as exc:
         print(f"NO_GO: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2

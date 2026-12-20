@@ -15,7 +15,7 @@ python3 ops/media_audit.py "$RF983_MEDIA_ROOT" --json-out /var/tmp/rf983-media.j
 python3 ops/audio_stream_probe.py --url "$STREAM_URL" --duration 30 --timeout 50 --report /var/tmp/rf983-audio.json
 ```
 
-The monitor, host acceptance and FFmpeg audio decode reports must be fresh and timezone-aware. The default maximum evidence age is 24 hours. The default continuous stream soak is six minutes and the listener smoke test requires at least two successful concurrent connections. The media library must contain at least one supported audio file and every audited file must decode successfully. The public listener must also decode at least 90% of a 30-second FFmpeg sample; the gate default requires a requested sample of at least 20 seconds.
+The monitor, host acceptance and FFmpeg audio decode reports must be fresh and timezone-aware. The default maximum evidence age is 24 hours. The default continuous stream soak is six minutes and the listener smoke test requires at least two successful concurrent connections. The media library must contain at least one supported audio file and every audited file must decode successfully. The public listener must also decode at least 90% of a 30-second FFmpeg sample; the gate default requires a requested sample of at least 20 seconds. The probe runs FFmpeg `silencedetect` at -50 dB with a 0.5-second detection window. The default release limit is no more than 3 seconds of continuous silence, including silence that continues to the end of the sample. The probe report must explicitly contain silence metrics; older decode-only reports fail closed.
 
 ## Make the release decision
 
@@ -28,6 +28,7 @@ python3 ops/production_gate.py \
   --media-report /var/tmp/rf983-media.json \
   --audio-report /var/tmp/rf983-audio.json \
   --min-audio-seconds 20 \
+  --max-silence-seconds 3 \
   --report /var/tmp/rf983-release-decision.json
 ```
 
@@ -43,10 +44,11 @@ Never fabricate reports or reuse old evidence. Run the checks on the actual targ
 
 The release gate rejects malformed evidence rather than trying to repair it:
 
-- All five evidence documents must be JSON objects and must be present.
+- All six evidence documents must be JSON objects and must be present.
 - Host evidence must contain exactly one `public_stream` check; missing or duplicate checks fail.
 - Every evidence timestamp must include a timezone, must not be more than 60 seconds in the future, and must be within the configured age.
-- Thresholds must be finite and positive. Evidence age is capped at 30 days, stream soak at seven days, and concurrent listener sample size at 100.
+- Thresholds must be finite and within supported bounds. Evidence age is capped at 30 days, stream soak at seven days, concurrent listener sample size at 100, and continuous silence at 0.5–120 seconds.
+- Public audio evidence must include a successful decode, an explicit silence-check marker, internally consistent silence totals, and a longest silence no greater than both the probe-reported and release-gate limits.
 - Listener/media counts must be non-negative integers (booleans are not counts); listener successes must equal attempts, and media pass/fail totals must be internally consistent.
 - Source reports are not copied into the decision report. URLs, paths and raw report details stay out of the redacted decision.
 

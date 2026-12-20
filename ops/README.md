@@ -10,7 +10,7 @@ Operator API security controls and deployment caveats are documented in [Operato
 
 ## Final production release gate
 
-See [Production release gate](PRODUCTION-RELEASE-GATE.md). A GO decision requires fresh independent FFmpeg audio-decode evidence from the actual public listener in addition to host, monitor, stream-soak, concurrent-listener and full media-library checks.
+See [Production release gate](PRODUCTION-RELEASE-GATE.md). A GO decision requires fresh independent FFmpeg audio-decode and continuous-silence evidence from the actual public listener in addition to host, monitor, stream-soak, concurrent-listener and full media-library checks.
 
 ## Part 9 — schedule-accurate playout
 
@@ -54,8 +54,11 @@ STREAM_URL="https://your-real-listener-url" \
 ```
 
 The probe requires FFmpeg, one HTTP(S) listener connection and a decoded
-timeline reaching at least 90% of the requested duration. It does not record
-the URL in its report. See [Audio stream validation](AUDIO_STREAM_VALIDATION.md).
+timeline reaching at least 90% of the requested duration. It also detects
+continuous silence at -50 dB with a 0.5-second window; more than three seconds
+of continuous silence fails by default, including trailing silence at sample
+end. Set `RF983_WATCHDOG_MAX_SILENCE_SECONDS` or pass
+`--max-silence-seconds` to change the limit. It does not record the URL in its report. See [Audio stream validation](AUDIO_STREAM_VALIDATION.md).
 
 ## Continuous stream soak check
 

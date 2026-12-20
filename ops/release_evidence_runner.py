@@ -81,7 +81,7 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
       ("soak",[py,str(OPS/"stream_soak_test.py"),"--duration",str(soak_seconds),"--report",str(files["soak"])],min(command_timeout,soak_seconds+45)),
       ("listeners",[py,str(OPS/"listener_load_test.py"),"--listeners",str(listeners),"--report",str(files["listeners"])],min(command_timeout,120)),
       ("media",[py,str(OPS/"media_audit.py"),str(media_root),"--json-out",str(files["media"])],command_timeout),
-      ("audio",[py,str(OPS/"audio_stream_probe.py"),"--duration",str(audio_seconds),"--timeout",str(audio_seconds+15),"--report",str(files["audio"])],min(command_timeout,audio_seconds+30))]
+      ("audio",[py,str(OPS/"audio_stream_probe.py"),"--duration",str(audio_seconds),"--timeout",str(audio_seconds+15),"--max-silence-seconds",child_env.get("RF983_WATCHDOG_MAX_SILENCE_SECONDS","3"),"--report",str(files["audio"])],min(command_timeout,audio_seconds+30))]
     for name,command,timeout in commands:
         try: code=_run(command,child_env,timeout)
         except subprocess.TimeoutExpired: code=124
@@ -104,7 +104,7 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
       "--soak-report",str(files["soak"]),"--listener-report",str(files["listeners"]),
       "--media-report",str(files["media"]),"--audio-report",str(files["audio"]),
       "--min-soak-seconds",str(soak_seconds),"--min-listeners",str(listeners),
-      "--min-audio-seconds",str(audio_seconds),"--report",str(files["decision"])]
+      "--min-audio-seconds",str(audio_seconds),"--max-silence-seconds",child_env.get("RF983_WATCHDOG_MAX_SILENCE_SECONDS","3"),"--report",str(files["decision"])]
     try: gate_code=_run(gate,child_env,120)
     except subprocess.TimeoutExpired: gate_code=124
     try: decision=_load_json(files["decision"])

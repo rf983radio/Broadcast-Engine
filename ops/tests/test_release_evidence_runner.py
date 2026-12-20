@@ -45,6 +45,10 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                 result=run_release_checks(stream_url="https://radio.example/stream",media_root=media,output_dir=output,env={"PATH":os.environ.get("PATH","")})
             self.assertTrue(result["ok"]); self.assertEqual(call.call_count,7)
             self.assertEqual(len(result["steps"]),6); self.assertTrue(Path(result["decision_report"]).is_file())
+            audio_call=next(call.args[0] for call in call.call_args_list if Path(call.args[0][1]).name=="audio_stream_probe.py")
+            gate_call=next(call.args[0] for call in call.call_args_list if Path(call.args[0][1]).name=="production_gate.py")
+            self.assertEqual(audio_call[audio_call.index("--max-silence-seconds")+1],"3")
+            self.assertEqual(gate_call[gate_call.index("--max-silence-seconds")+1],"3")
     def test_nonzero_producer_forces_failed_evidence(self):
         with tempfile.TemporaryDirectory() as root:
             media=Path(root)/"media"; media.mkdir(); output=Path(root)/"evidence"
