@@ -21,6 +21,7 @@ from recovery import RestartPolicy, classify_failure
 from audio_monitor import SilenceMonitor, AudioQualityMonitor
 from icecast_metadata import update_icecast_metadata
 from playout_control import consume_command, command_paths
+from systemd_notify import SystemdWatchdog
 
 SAMPLE_RATE = 44100
 CHANNELS = 2
@@ -90,6 +91,14 @@ class ProcessLock:
             self.handle.close()
 
 
+def _watchdog_sleep(seconds: float, watchdog: SystemdWatchdog) -> None:
+    """Sleep in short slices so a healthy supervisor keeps systemd informed."""
+    deadline = time.monotonic() + max(0.0, seconds)
+    while RUNNING and time.monotonic() < deadline:
+        watchdog.ping()
+        time.sleep(min(1.0, max(0.0, deadline - time.monotonic())))
+
+
 def _terminate(process):
     if process is None or process.poll() is not None:
         return
@@ -129,8 +138,13 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
     restart_count = 0
     current = {}
     restart_policy = RestartPolicy(initial_seconds=retry_seconds, maximum_seconds=60.0)
+    watchdog = SystemdWatchdog(interval=10.0)
     if status:
         status.update("starting", restart_count=restart_count)
+    # READY means the local supervisor initialized, not that Icecast is reachable.
+    # Keep retrying an unavailable source without tripping systemd start timeout.
+    watchdog.ready()
+    watchdog.ping(force=True)
     try:
         while RUNNING:
             if encoder is None or encoder.poll() is not None:
@@ -145,6 +159,7 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                     time.sleep(1)
                     if encoder.poll() is not None:
                         raise RuntimeError("publisher exited during startup")
+                    watchdog.ping(force=True)
                 except (OSError, RuntimeError) as exc:
                     restart_count += 1
                     if status:
@@ -155,8 +170,9 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                     print(f"Publisher startup failed; retrying in {delay:.1f}s", file=sys.stderr)
                     _terminate(encoder)
                     encoder = None
-                    time.sleep(delay)
+                    _watchdog_sleep(delay, watchdog)
                     continue
+            watchdog.ping()
             decision = store.next_decision(
                 playlist_id, __import__("datetime").datetime.now().astimezone(),
                 fallback_path=fallback_path, cooldown_tracks=cooldown_tracks,
@@ -164,7 +180,7 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
             if decision is None:
                 if status:
                     status.update("idle", restart_count=restart_count)
-                time.sleep(retry_seconds)
+                _watchdog_sleep(retry_seconds, watchdog)
                 continue
             try:
                 media = store.resolve_media(decision.media_path)
@@ -175,6 +191,7 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                                   error=f"media_{type(exc).__name__}",
                                   restart_count=restart_count)
                 print(f"Skipping unavailable media item {decision.item_id}: {type(exc).__name__}", file=sys.stderr)
+                watchdog.ping()
                 time.sleep(0.2)
                 continue
 
@@ -228,6 +245,7 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                     stderr=subprocess.DEVNULL, bufsize=0,
                 )
                 while RUNNING:
+                    watchdog.ping()
                     if encoder.poll() is not None:
                         raise RuntimeError("persistent stream publisher stopped")
                     chunk = decoder.stdout.read(CHUNK_BYTES)
@@ -291,7 +309,7 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                 encoder = None
                 delay = restart_policy.next_delay()
                 print(f"Publisher recovery scheduled in {delay:.1f}s ({reason})", file=sys.stderr)
-                time.sleep(delay)
+                _watchdog_sleep(delay, watchdog)
             finally:
                 _terminate(decoder)
     finally:

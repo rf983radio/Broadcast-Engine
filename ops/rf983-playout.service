@@ -6,7 +6,10 @@ After=network-online.target
 RequiresMountsFor=/var/lib/rf983
 
 [Service]
-Type=simple
+Type=notify
+NotifyAccess=main
+WatchdogSec=30s
+TimeoutStartSec=90s
 User=rf983
 Group=rf983
 WorkingDirectory=/opt/rf983/Broadcast-Engine

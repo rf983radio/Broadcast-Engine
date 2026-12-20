@@ -191,3 +191,40 @@ separately from sustained silence. These diagnostics are measured before the
 persistent encoder, not from a decoded public listener stream. They do not
 normalise loudness, repair clipped source audio, inspect true-peak inter-sample
 overs, or guarantee what listeners receive.
+
+## Systemd playout watchdog and stalled-loop recovery
+
+The playout service uses systemd's native notification protocol without adding
+Python packages or hosted services. The runtime sends `READY=1` after its local supervisor has initialized,
+independent of whether Icecast is currently reachable. It then sends a
+rate-limited watchdog heartbeat while the scheduler, publisher retry loop, idle
+loop and media handoff are making progress. This keeps a temporarily unavailable
+Icecast source in the bounded retry path instead of repeatedly failing systemd
+startup. The unit requires `Type=notify`, `NotifyAccess=main` and
+`WatchdogSec=30s`; a blocked local playout loop therefore stops heartbeating
+and systemd terminates/restarts the stalled service. The existing in-process
+publisher retry policy remains responsible for ordinary process exit and
+connection startup failures, with systemd's existing start-rate limit as the
+outer loop guard.
+
+This is local process-liveness supervision, not proof of public listener audio.
+A remote listener-only probe failure does not send a restart command to playout;
+the independent public-stream watchdog remains diagnostic. If the encoder pipe
+or local media handoff itself blocks long enough to stop the heartbeat, systemd
+may restart the local service. A healthy heartbeat only means the playout supervisor is progressing, not that
+the public mount is reachable or audible.
+
+After installing an updated checkout on the RF983 host, reload and restart the
+unit during a planned maintenance window:
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl restart rf983-playout.service
+sudo systemctl status rf983-playout.service --no-pager
+sudo journalctl -u rf983-playout.service -n 100 --no-pager
+```
+
+The static and effective systemd audits now fail closed if the notify type,
+notification access or 30-second watchdog is missing or overridden. These
+checks are configuration evidence only; complete the public audio release gate
+separately.
