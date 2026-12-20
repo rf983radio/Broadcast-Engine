@@ -80,7 +80,7 @@ def dispatch(method: str, raw_path: str, body: dict | None = None):
             )
             return 201, {"id": news_id, "language": "ml"}
         parts = [unquote(part) for part in path.split("/") if part]
-        if len(parts) == 4 and parts[:2] == ["api", "v2"] and method == "PUT":
+        if len(parts) == 4 and parts[:2] == ["api", "v2"] and method in {"PUT", "PATCH"}:
             resource, item_id = parts[2], parts[3]
             handlers = {"tracks": update_track, "playlists": update_playlist,
                         "programmes": update_programme, "news": update_news}
