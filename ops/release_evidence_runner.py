@@ -136,8 +136,15 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
     try: decision=_load_json(files["decision"])
     except (OSError,ValueError,json.JSONDecodeError):
         decision=_failed_report("production_gate",gate_code); _write_json(files["decision"],decision); gate_code=2
-    return {"ok":gate_code==0 and decision.get("decision")=="GO","gate_exit_code":gate_code,
-      "steps":steps,"decision_report":str(files["decision"]),"evidence_directory":str(run_dir),
+    if gate_code==0 and not _valid_go_report(decision):
+        decision=_failed_report("production_gate",gate_code)
+        _write_json(files["decision"],decision)
+        gate_code=2
+    manifest=_artifact_manifest(run_dir,files,gate_code=gate_code,decision=decision,steps=steps)
+    _write_json(files["manifest"],manifest)
+    return {"ok":gate_code==0 and _valid_go_report(decision),"gate_exit_code":gate_code,
+      "steps":steps,"decision_report":str(files["decision"]),
+      "integrity_manifest":str(files["manifest"]),"evidence_directory":str(run_dir),
       "note":"Evidence files are private local artifacts; review them on the RF983 host."}
 
 def main()->int:
