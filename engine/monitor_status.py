@@ -57,8 +57,10 @@ def read_report(path: str | Path | None = None, *, now: datetime | None = None,
                 if isinstance(item.get("last_seen"), str): event["last_seen"] = item["last_seen"][:64]
                 if isinstance(item.get("occurrences"), int): event["occurrences"] = max(1, min(item["occurrences"], 1_000_000))
                 history.append(event)
+    configuration = raw.get("configuration", {})
+    if not isinstance(configuration, dict): configuration = {}
     return {"available": True, "state": state, "ok": healthy and not stale,
             "checked_at": stamp, "age_seconds": age, "stale": stale,
             "checks": checks, "history": history[-100:],
-            "configuration": {key: bool(value) for key, value in raw.get("configuration", {}).items()
+            "configuration": {key: bool(value) for key, value in configuration.items()
                               if key in {"control_endpoint_configured", "public_stream_configured", "runtime_status_configured"}}}
