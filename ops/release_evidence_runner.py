@@ -87,7 +87,15 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
         except subprocess.TimeoutExpired: code=124
         try:
             report=_load_json(files[name])
-            if code!=0: report["ok"]=False
+            if code!=0:
+                report["ok"]=False
+                if name=="monitor":
+                    report["checks"]=[{"name":"runner_exit","ok":False,"detail":"monitor process failed"}]
+                elif name=="media":
+                    total=report.get("total")
+                    if isinstance(total,int) and not isinstance(total,bool) and total>0:
+                        report["passed"]=0
+                        report["failed"]=total
             _write_json(files[name],report)
         except (OSError,ValueError,json.JSONDecodeError): _write_json(files[name],_failed_report(name,code))
         steps.append({"name":name,"exit_code":code})
