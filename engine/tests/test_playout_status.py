@@ -56,6 +56,25 @@ class RuntimeStatusTests(unittest.TestCase):
             path.write_text(json.dumps(value), encoding="utf-8")
             self.assertTrue(RuntimeStatus.read(path, stale_after_seconds=10)["stale"])
 
+    def test_future_timestamp_and_oversized_status_fail_closed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "status.json"
+            future = datetime.now(timezone.utc) + timedelta(minutes=5)
+            path.write_text(json.dumps({
+                "state": "playing", "updated_at": future.isoformat()
+            }), encoding="utf-8")
+            result = RuntimeStatus.read(path)
+            self.assertEqual(result["state"], "unknown")
+            self.assertTrue(result["stale"])
+            path.write_text(" " * 128, encoding="utf-8")
+            result = RuntimeStatus.read(path, max_bytes=64)
+            self.assertEqual(result["state"], "unknown")
+            self.assertTrue(result["stale"])
+            path.write_text(json.dumps({"state": "playing", "updated_at": 123}), encoding="utf-8")
+            result = RuntimeStatus.read(path)
+            self.assertEqual(result["state"], "unknown")
+            self.assertTrue(result["stale"])
+
     def test_invalid_state_and_restart_count_rejected(self):
         with tempfile.TemporaryDirectory() as folder:
             status = RuntimeStatus(Path(folder) / "status.json")

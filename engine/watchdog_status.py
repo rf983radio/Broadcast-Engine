@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -36,16 +37,40 @@ def _safe_detail(value: Any) -> str:
     return value[:160]
 
 
-def read_status(path: Path = STATUS_FILE) -> dict[str, Any]:
+def read_status(path: Path = STATUS_FILE, *, now: datetime | None = None,
+                max_age: int | None = None) -> dict[str, Any]:
     value = _safe_object(path, 64_000)
     if value is None or value.get("state") not in STATES:
         return {"configured": path.exists(), "available": False, "state": "unknown",
                 "message": "Watchdog status is not available or is invalid."}
+    stamp = value.get("last_checked_at") or value.get("updated_at")
+    try:
+        if not isinstance(stamp, str) or len(stamp) > 64:
+            raise ValueError("watchdog timestamp is missing")
+        checked = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        if checked.tzinfo is None:
+            raise ValueError("watchdog timestamp must include a timezone")
+        current = now or datetime.now(timezone.utc)
+        if current.tzinfo is None:
+            raise ValueError("current time must include a timezone")
+        age_limit = max_age if max_age is not None else int(os.environ.get("RF983_WATCHDOG_STATUS_MAX_AGE", "120"))
+        if age_limit < 1:
+            raise ValueError("watchdog age limit must be positive")
+        age = (current.astimezone(timezone.utc) - checked.astimezone(timezone.utc)).total_seconds()
+        if age < -60:
+            raise ValueError("watchdog timestamp is in the future")
+        stale = age > age_limit
+    except (TypeError, ValueError, OverflowError):
+        return {"configured": True, "available": False, "state": "unknown",
+                "message": "Watchdog timestamp or freshness is invalid."}
     result = {key: value[key] for key in STATUS_FIELDS if key in value}
-    result.update({"configured": True, "available": True})
+    result.update({"configured": True, "available": True, "stale": stale,
+                   "age_seconds": round(max(0.0, age), 1)})
     probe = result.get("last_probe")
     result["last_probe"] = ({k: probe[k] for k in ("ok", "decoded_seconds", "elapsed_seconds", "audio_decoded")
                              if k in probe} if isinstance(probe, dict) else {})
+    if stale:
+        result["message"] = "Watchdog status is stale."
     return result
 
 

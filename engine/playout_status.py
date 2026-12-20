@@ -82,18 +82,30 @@ class RuntimeStatus:
         return value
 
     @staticmethod
-    def read(path: str | Path, stale_after_seconds: int = 30) -> dict:
-        if stale_after_seconds < 1:
-            raise ValueError("stale_after_seconds must be positive")
+    def read(path: str | Path, stale_after_seconds: int = 30, *,
+             now: datetime | None = None, max_bytes: int = 64_000) -> dict:
+        if stale_after_seconds < 1 or max_bytes < 1:
+            raise ValueError("stale_after_seconds and max_bytes must be positive")
         target = Path(path)
         try:
+            if target.stat().st_size > max_bytes:
+                raise ValueError("runtime status exceeds the safe read limit")
             value = json.loads(target.read_text(encoding="utf-8"))
             if not isinstance(value, dict) or value.get("state") not in STATES:
                 raise ValueError("invalid runtime status")
-            updated = datetime.fromisoformat(value["updated_at"])
+            stamp = value.get("updated_at")
+            if not isinstance(stamp, str) or len(stamp) > 64:
+                raise ValueError("runtime status timestamp is missing or invalid")
+            updated = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
             if updated.tzinfo is None:
                 raise ValueError("runtime status timestamp must be timezone-aware")
-            age = max(0.0, (datetime.now(timezone.utc) - updated.astimezone(timezone.utc)).total_seconds())
+            current = now or datetime.now(timezone.utc)
+            if current.tzinfo is None:
+                raise ValueError("now must be timezone-aware")
+            age = (current.astimezone(timezone.utc) - updated.astimezone(timezone.utc)).total_seconds()
+            if age < -60:
+                raise ValueError("runtime status timestamp is in the future")
+            age = max(0.0, age)
             return {**value, "stale": age > stale_after_seconds, "age_seconds": round(age, 1)}
         except FileNotFoundError:
             return {"state": "offline", "stale": True, "age_seconds": None}

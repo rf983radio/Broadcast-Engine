@@ -14,9 +14,10 @@ CHECKS = {
 def read_report(path: str | Path | None = None, *, now: datetime | None = None,
                 max_age: int | None = None) -> dict[str, Any]:
     target = Path(path or os.environ.get("RF983_MONITOR_REPORT_FILE", DEFAULT_PATH))
-    age_limit = max_age if max_age is not None else int(os.environ.get("RF983_MONITOR_REPORT_MAX_AGE", "120"))
     try:
-        if age_limit < 1: age_limit = 120
+        age_limit = max_age if max_age is not None else int(os.environ.get("RF983_MONITOR_REPORT_MAX_AGE", "120"))
+        if age_limit < 1:
+            return {"available": False, "state": "unavailable", "message": "Monitor report age limit is invalid.", "checks": [], "history": []}
         if target.stat().st_size > 256_000:
             return {"available": False, "state": "unavailable", "message": "Monitor report exceeds the safe read limit.", "checks": [], "history": []}
         raw = json.loads(target.read_text(encoding="utf-8"))
@@ -33,9 +34,15 @@ def read_report(path: str | Path | None = None, *, now: datetime | None = None,
         except ValueError: pass
     if parsed is None:
         return {"available": False, "state": "unavailable", "message": "Monitor report timestamp is invalid.", "checks": [], "history": []}
-    if parsed.tzinfo is None: parsed = parsed.replace(tzinfo=timezone.utc)
+    if parsed.tzinfo is None:
+        return {"available": False, "state": "unavailable", "message": "Monitor report timestamp must include a timezone.", "checks": [], "history": []}
     current = now or datetime.now(timezone.utc)
-    age = max(0, int((current - parsed.astimezone(timezone.utc)).total_seconds()))
+    if current.tzinfo is None:
+        return {"available": False, "state": "unavailable", "message": "Current time must include a timezone.", "checks": [], "history": []}
+    raw_age = (current.astimezone(timezone.utc) - parsed.astimezone(timezone.utc)).total_seconds()
+    if raw_age < -60:
+        return {"available": False, "state": "unavailable", "message": "Monitor report timestamp is in the future.", "checks": [], "history": []}
+    age = max(0, int(raw_age))
     checks = []
     for item in raw["checks"]:
         if not isinstance(item, dict) or item.get("name") not in CHECKS: continue

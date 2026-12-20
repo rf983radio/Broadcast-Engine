@@ -26,6 +26,17 @@ class MonitorReportTests(unittest.TestCase):
         self.assertFalse(read_report(self.path)["available"])
         self.path.write_text('{"checks":[]}')
         self.assertFalse(read_report(self.path)["available"])
+    def test_future_and_timezone_naive_timestamps_are_unavailable(self):
+        data=self.sample()
+        data["checked_at"]="2026-12-20T10:10:00+00:00"
+        self.path.write_text(json.dumps(data))
+        future=read_report(self.path,now=datetime(2026,12,20,10,0,tzinfo=timezone.utc))
+        self.assertFalse(future["available"])
+        data["checked_at"]="2026-12-20T10:00:00"
+        self.path.write_text(json.dumps(data))
+        naive=read_report(self.path,now=datetime(2026,12,20,10,0,tzinfo=timezone.utc))
+        self.assertFalse(naive["available"])
+
     def test_history_is_bounded_and_bad_rows_skipped(self):
         data=self.sample(); data["history"]=[{"event":"unknown","status":"healthy","at":"x"}]+data["history"]*150
         self.path.write_text(json.dumps(data))
