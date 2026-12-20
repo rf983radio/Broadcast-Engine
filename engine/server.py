@@ -158,7 +158,8 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 from automation_api import STORE, RECURRING
                 from public_api import dispatch_public
-                status, payload = dispatch_public("GET", self.path, STORE, RECURRING)
+                status_path = Path(os.environ.get("RF983_PLAYOUT_STATUS_FILE", str(DATA_DIR / "playout-status.json")))
+                status, payload = dispatch_public("GET", self.path, STORE, RECURRING, status_path)
                 self._send(status, payload)
             except Exception:
                 self._send(500, {"error": "public information service unavailable"})
