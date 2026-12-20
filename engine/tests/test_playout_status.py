@@ -16,7 +16,8 @@ class RuntimeStatusTests(unittest.TestCase):
             path = Path(folder) / "status.json"
             value = RuntimeStatus(path).update(
                 "playing", item_id="track-1", title="Test Song",
-                kind="music", restart_count=2,
+                kind="music", restart_count=2, audio_level_dbfs=-18.5,
+                silence_seconds=0.0, audio_warning=False,
             )
             self.assertEqual(value["state"], "playing")
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
@@ -25,6 +26,8 @@ class RuntimeStatusTests(unittest.TestCase):
             self.assertNotIn("icecast://", raw)
             read = RuntimeStatus.read(path)
             self.assertEqual(read["item_id"], "track-1")
+            self.assertEqual(read["audio_level_dbfs"], -18.5)
+            self.assertFalse(read["audio_warning"])
             self.assertFalse(read["stale"])
 
     def test_missing_and_corrupt_status_fail_closed(self):
