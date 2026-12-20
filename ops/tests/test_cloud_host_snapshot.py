@@ -18,6 +18,7 @@ class CloudHostSnapshotTests(unittest.TestCase):
             "MemTotal: 100000 kB\nMemAvailable: 20000 kB\n", encoding="utf-8"
         )
         (root / "loadavg").write_text("0.10 0.20 0.30 1/100 123\n", encoding="utf-8")
+        (root / "stat").write_text("cpu 10 2 3 40 5 6 7 8 0 0\n", encoding="utf-8")
         (root / "net" / "dev").write_text(
             "Inter-| Receive | Transmit\n"
             " face |bytes packets errs drop fifo frame compressed multicast|"
@@ -76,6 +77,7 @@ class CloudHostSnapshotTests(unittest.TestCase):
             )
         self.assertEqual(snapshot["schema_version"], 1)
         self.assertEqual(snapshot["cpu"]["load_1m_5m_15m"], [0.1, 0.2, 0.3])
+        self.assertEqual(snapshot["cpu"]["counters"]["time_counters"], [10, 2, 3, 40, 5, 6, 7, 8, 0, 0])
         self.assertEqual(snapshot["services"]["nginx.service"], "active")
         self.assertEqual(calls[0][0], "systemctl")
         self.assertIn("memory_usage_high", snapshot["warnings"])
