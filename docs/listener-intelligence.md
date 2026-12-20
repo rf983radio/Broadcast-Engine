@@ -32,7 +32,7 @@ python3 ops/listener_intelligence.py
 python3 ops/listener_intelligence.py --summary --hours 24
 ```
 
-Install `ops/rf983-listener-sample.service` and `ops/rf983-listener-sample.timer` to collect once per minute. Review the unit files and ensure the protected environment file is readable by the service account.
+Install the optional units explicitly (the general host bootstrap does not enable or install this opt-in collector):\n\n```sh\nsudo install -o root -g root -m 0644 ops/rf983-listener-sample.service /etc/systemd/system/\nsudo install -o root -g root -m 0644 ops/rf983-listener-sample.timer /etc/systemd/system/\nsudo systemctl daemon-reload\nsudo systemctl enable --now rf983-listener-sample.timer\n```\n\nReview the unit files and ensure the protected environment file is readable by the service account. The timer runs once per minute and the service is not installed/enabled by the general host bootstrap.
 
 Authenticated operator API:
 
