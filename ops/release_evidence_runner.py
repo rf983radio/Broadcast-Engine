@@ -44,14 +44,28 @@ def _failed_report(name:str,code:int|None=None)->dict:
     return {"ok":False,"generated_at":datetime.now(timezone.utc).isoformat(),
             "checks":[{"name":name,"ok":False,"detail":detail}]}
 
+_REQUIRED_GO_CHECKS = {
+    "host_acceptance",
+    "independent_monitor",
+    "continuous_stream_soak",
+    "concurrent_listener_smoke",
+    "media_decode_audit",
+    "public_audio_decode",
+}
+
+
 def _valid_go_report(report:dict)->bool:
-    """Accept only a complete, successful production-gate decision."""
+    """Accept GO only when every required production gate check is present and true."""
     checks=report.get("checks")
-    return (report.get("schema_version")==2 and report.get("decision")=="GO"
-        and report.get("ok") is True and isinstance(checks,list) and bool(checks)
-        and all(isinstance(item,dict) and isinstance(item.get("name"),str)
-            and item["name"] and item.get("ok") is True for item in checks)
-        and len({item["name"] for item in checks})==len(checks))
+    if not (report.get("schema_version")==2 and report.get("decision")=="GO"
+            and report.get("ok") is True and isinstance(checks,list)
+            and len(checks)==len(_REQUIRED_GO_CHECKS)):
+        return False
+    if not all(isinstance(item,dict) and isinstance(item.get("name"),str)
+               and item.get("ok") is True for item in checks):
+        return False
+    names=[item["name"] for item in checks]
+    return len(set(names))==len(names) and set(names)==_REQUIRED_GO_CHECKS
 
 def _artifact_manifest(files:dict,*,gate_code:int,decision:dict,steps:list)->dict:
     artifacts=[]
