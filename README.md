@@ -36,6 +36,10 @@ The repository contains a dependency-free operator control API, SQLite automatio
 - Public listener verification is reported separately from local playout; the website can distinguish engine-active from independently decoded listener audio.
 - Optional dynamic Icecast listener metadata updates at item transitions.
 
+## Privacy-first listener intelligence
+
+See [Privacy-first listener intelligence](docs/listener-intelligence.md). The local collector reads only the aggregate listener count for the configured Icecast mount, persists timestamp/count pairs in a local SQLite database, enforces bounded retention, and exposes an operator-authenticated summary API at `/api/v2/listeners/summary`. It does not store listener IP addresses, identities, user agents, cookies, referrers or per-listener histories. The collector is opt-in and requires a loopback-only Icecast stats endpoint; no third-party analytics or hosted service is used.
+
 ## Public website integration
 
 See [Public live status API](docs/public-live-status-api.md) for the exact-origin CORS allowlist. Only the unauthenticated public live-status and public-feed GET routes are browser-readable; operator routes remain outside browser CORS. Set `RF983_PUBLIC_WEB_ORIGINS` to the actual deployed website origins. This does not configure a public stream URL or deploy the website/API.
@@ -107,7 +111,7 @@ GitHub Actions runs engine and operations tests on Python 3.10–3.13.
 - Schedule conflict reports are advisory; operators must resolve overlapping programmes.
 - The optional FFprobe preflight validates audio-stream structure when installed, but the normal catalogue still performs filesystem checks only. It does not prove that content is the intended language or that the file will play correctly through the live encoder.
 - No crossfade, loudness normalization, operator pause/resume controls or distributed single-publisher enforcement. Operator skip is available, but still needs real-host workflow validation. Dynamic Icecast metadata requires host-configured admin credentials and validation against the actual server. PCM silence and clipping monitoring are local decoded-PCM diagnostics, not external listener measurements; they do not normalise gain or repair clipped source audio. Publisher restart backoff is process-local and still needs real-host failure testing.
-- Health and incident history are recorded on authenticated health polls; there is no background alerting or listener-side stream decoder.
+- Health and incident history are recorded on authenticated health polls; there is no background alerting or listener-side stream decoder. Aggregate listener intelligence is an opt-in local Icecast counter sampler, not unique-listener analytics or a capacity certificate.
 - News language is an operator-supplied `ml` label; audio-language verification is not implemented.
 - SQLite is intended for one local engine process; multi-process concurrency and backup/restore need operational testing.
 - The API uses a shared bearer token, not a full session system. HTTPS, secret rotation, browser-session protections and security review are required before network exposure. The built-in operator rate limiter is process-local; configure equivalent limits at the reverse proxy or edge, especially when requests arrive through a shared proxy address.
