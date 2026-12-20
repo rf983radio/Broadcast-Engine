@@ -28,6 +28,10 @@ The repository contains a dependency-free operator control API, SQLite automatio
 - Current track, artist, language and programme metadata in runtime status and a public read-only now-playing API.
 - Optional dynamic Icecast listener metadata updates at item transitions.
 
+## Public website integration
+
+See [Public live status API](docs/public-live-status-api.md) for the exact-origin CORS allowlist. Only the unauthenticated public live-status and public-feed GET routes are browser-readable; operator routes remain outside browser CORS. Set `RF983_PUBLIC_WEB_ORIGINS` to the actual deployed website origins. This does not configure a public stream URL or deploy the website/API.
+
 ## Run the control API locally
 
 Python 3.11+ is recommended. No third-party packages are required.
