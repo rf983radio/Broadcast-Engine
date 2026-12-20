@@ -2,10 +2,10 @@ import json,os,stat,sys,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from release_evidence_runner import _private_directory,_write_json,run_release_checks
+from release_evidence_runner import _private_directory,_write_json,_valid_go_report,run_release_checks
 
 class ReleaseEvidenceRunnerTests(unittest.TestCase):
-    def test_rejects_non_http_listener(self):
+    def test_go_report_must_be_complete_and_successful(self):\n        valid={"schema_version":2,"decision":"GO","ok":True,"checks":[{"name":"host","ok":True}]}\n        self.assertTrue(_valid_go_report(valid))\n        self.assertFalse(_valid_go_report({"decision":"GO"}))\n        self.assertFalse(_valid_go_report({**valid,"checks":[{"name":"host","ok":False}]}))\n\n    def test_rejects_non_http_listener(self):
         with tempfile.TemporaryDirectory() as root:
             media=Path(root)/"media"; media.mkdir()
             with self.assertRaises(ValueError): run_release_checks(stream_url="icecast://localhost/live",media_root=media,output_dir=Path(root)/"out")
@@ -39,13 +39,13 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                     flag="--json-out" if "--json-out" in command else "--report"
                     _write_json(Path(command[command.index(flag)+1]),{"ok":True}); return 0
                 if name=="production_gate.py":
-                    _write_json(Path(command[command.index("--report")+1]),{"decision":"GO"}); return 0
+                    _write_json(Path(command[command.index("--report")+1]),{"schema_version":2,"decision":"GO","ok":True,"generated_at":"2026-12-20T00:00:00+00:00","checks":[{"name":"host","ok":True}]}); return 0
                 raise AssertionError(name)
             with patch("release_evidence_runner._run",side_effect=fake) as call:
                 result=run_release_checks(stream_url="https://radio.example/stream",media_root=media,output_dir=output,env={"PATH":os.environ.get("PATH","")})
             self.assertTrue(result["ok"]); self.assertEqual(call.call_count,7)
-            self.assertEqual(len(result["steps"]),6); self.assertTrue(Path(result["decision_report"]).is_file())
-    def test_nonzero_producer_forces_failed_evidence(self):
+            self.assertEqual(len(result["steps"]),6); self.assertTrue(Path(result["decision_report"]).is_file())\n            manifest=json.loads(Path(result["integrity_manifest"]).read_text())\n            self.assertEqual(manifest["decision"],"GO"); self.assertEqual(len(manifest["artifacts"]),7)\n            self.assertTrue(all(len(item["sha256"])==64 and item["bytes"]>0 for item in manifest["artifacts"]))
+    def test_zero_exit_with_malformed_go_report_is_rejected(self):\n        with tempfile.TemporaryDirectory() as root:\n            media=Path(root)/"media"; media.mkdir(); output=Path(root)/"evidence"\n            def fake(command,env,timeout,stdout=None):\n                name=Path(command[1]).name\n                if name=="host_acceptance.py": stdout.write(json.dumps({"ok":True,"checks":[]})); return 0\n                flag="--json-out" if "--json-out" in command else "--report"\n                if name=="production_gate.py":\n                    _write_json(Path(command[command.index("--report")+1]),{"decision":"GO"}); return 0\n                _write_json(Path(command[command.index(flag)+1]),{"ok":True}); return 0\n            with patch("release_evidence_runner._run",side_effect=fake):\n                result=run_release_checks(stream_url="https://radio.example/stream",media_root=media,output_dir=output,env={"PATH":os.environ.get("PATH","")})\n            self.assertFalse(result["ok"]); self.assertEqual(result["gate_exit_code"],2)\n\n    def test_nonzero_producer_forces_failed_evidence(self):
         with tempfile.TemporaryDirectory() as root:
             media=Path(root)/"media"; media.mkdir(); output=Path(root)/"evidence"
             def fake(command,env,timeout,stdout=None):
@@ -54,7 +54,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                 if name=="production_gate.py":
                     host=Path(command[command.index("--host-report")+1])
                     self.assertFalse(json.loads(host.read_text())["ok"])
-                    _write_json(Path(command[command.index("--report")+1]),{"decision":"NO_GO"}); return 1
+                    _write_json(Path(command[command.index("--report")+1]),{"schema_version":2,"decision":"NO_GO","ok":False,"checks":[{"name":"host","ok":False}]}); return 1
                 flag="--json-out" if "--json-out" in command else "--report"
                 _write_json(Path(command[command.index(flag)+1]),{"ok":True}); return 0
             with patch("release_evidence_runner._run",side_effect=fake):
