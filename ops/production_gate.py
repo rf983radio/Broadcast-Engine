@@ -148,6 +148,23 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
     except (TypeError, ValueError, OverflowError):
         add("public_audio_decode", False, "public audio decode evidence is invalid")
 
+    audio = evidence["audio"]
+    try:
+        _fresh(audio.get("checked_at"), "public audio decode", current, max_age)
+        requested = _finite_number(audio.get("duration_requested_seconds"), "audio requested duration", positive=True)
+        decoded = _finite_number(audio.get("duration_decoded_seconds"), "audio decoded duration")
+        audio_ok = (
+            audio.get("ok") is True
+            and audio.get("audio_decoded") is True
+            and min_audio_seconds <= requested <= 3600
+            and decoded >= requested * 0.90
+        )
+        add("public_audio_decode", audio_ok,
+            f"{decoded:.1f}/{requested:.1f} seconds decoded" if audio_ok
+            else "fresh FFmpeg audio decode evidence is missing, failed, or below the required sample duration")
+    except (TypeError, ValueError, OverflowError):
+        add("public_audio_decode", False, "public audio decode evidence is invalid")
+
     ok = all(item["ok"] for item in results)
     return {
         "schema_version": 2,
@@ -176,6 +193,8 @@ def main() -> int:
     parser.add_argument("--media-report", required=True)
     parser.add_argument("--audio-report", required=True, help="fresh report from ops/audio_stream_probe.py")
     parser.add_argument("--min-audio-seconds", type=float, default=20)
+    parser.add_argument("--audio-report", required=True, help="fresh report from ops/audio_stream_probe.py")
+    parser.add_argument("--min-audio-seconds", type=float, default=20)
     parser.add_argument("--max-age-hours", type=float, default=24)
     parser.add_argument("--min-soak-seconds", type=float, default=300)
     parser.add_argument("--min-listeners", type=int, default=2)
@@ -188,6 +207,7 @@ def main() -> int:
             "soak": _load(args.soak_report),
             "listeners": _load(args.listener_report),
             "media": _load(args.media_report),
+            "audio": _load(args.audio_report),
             "audio": _load(args.audio_report),
         }
         result = evaluate_evidence(evidence, max_age_hours=args.max_age_hours,
