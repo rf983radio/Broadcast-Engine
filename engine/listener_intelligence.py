@@ -93,7 +93,12 @@ def fetch_listener_count(status_url: str, mount: str, *, timeout: float = 4.0) -
 class ListenerStore:
     """Local SQLite store containing only aggregate listener-count samples."""
 
-    def __init__(self, database: str | Path | None = None, retention_days: int = DEFAULT_RETENTION_DAYS):
+    def __init__(self, database: str | Path | None = None, retention_days: int | None = None):
+        if retention_days is None:
+            try:
+                retention_days = int(os.environ.get("RF983_LISTENER_RETENTION_DAYS", str(DEFAULT_RETENTION_DAYS)))
+            except ValueError:
+                raise ValueError("RF983_LISTENER_RETENTION_DAYS must be an integer") from None
         if isinstance(retention_days, bool) or not isinstance(retention_days, int) or not 1 <= retention_days <= MAX_RETENTION_DAYS:
             raise ValueError("retention_days must be between 1 and 365")
         self.database = Path(database or os.environ.get("RF983_LISTENER_DB", DEFAULT_DB))
@@ -148,7 +153,7 @@ class ListenerStore:
 
 
 def collect_once(*, status_url: str | None = None, mount: str | None = None,
-                 database: str | Path | None = None, retention_days: int = DEFAULT_RETENTION_DAYS) -> dict[str, Any]:
+                 database: str | Path | None = None, retention_days: int | None = None) -> dict[str, Any]:
     url = status_url or os.environ.get("RF983_ICECAST_STATS_URL", "")
     target_mount = mount or os.environ.get("RF983_ICECAST_MOUNT", "/rf983.mp3")
     if not url:
