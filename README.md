@@ -2,7 +2,7 @@
 
 ## Part 2 development status
 
-The repository contains a dependency-free operator control API and SQLite automation domain. It is **not yet a functioning audio broadcast engine**: it does not create, encode, relay, or host an audio stream.
+The repository contains a dependency-free operator control API, SQLite automation domain and an FFmpeg/Icecast continuous playout runtime. The runtime can publish when a real Icecast source and valid media library are configured; this repository does not provision the Icecast server, credentials, cloud host or public listener endpoint.
 
 ## Implemented
 
@@ -86,4 +86,4 @@ GitHub Actions runs engine and operations tests on Python 3.10–3.13.
 - The stream soak and listener tools check byte delivery only; they do not decode audio or certify capacity.
 - systemd units, timer behaviour, backup restore and stream tests still require validation on the actual target host.
 
-Passing domain/API/operations tests is not proof of a live broadcast or 24/7 reliability. Cloud deployment and production launch remain gated by the missing website and audio pipeline.
+Passing domain/API/operations tests is not proof of an actual Icecast handshake, listener audio, gapless transitions or 24/7 reliability. Cloud deployment and production launch remain gated by target-host validation and website integration.
