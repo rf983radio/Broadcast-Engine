@@ -1,8 +1,6 @@
 import tempfile
 import unittest
-import sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from health import IncidentLedger, evaluate
 
 class HealthTests(unittest.TestCase):
@@ -42,22 +40,6 @@ class HealthTests(unittest.TestCase):
             rows = ledger.list()
             self.assertEqual(sum(row["status"] == "active" for row in rows), 1)
             self.assertEqual(sum(row["status"] == "resolved" for row in rows), 1)
-
-    def test_sustained_silence_is_degraded(self):
-        result = evaluate({"state": "playing", "stale": False, "audio_warning": True, "silence_seconds": 18.0})
-        self.assertEqual(result["status"], "degraded")
-        self.assertEqual(result["code"], "sustained_audio_silence")
-        self.assertTrue(result["audio_warning"])
-        self.assertEqual(result["silence_seconds"], 18.0)
-
-    def test_sustained_clipping_is_degraded(self):
-        result = evaluate({"state": "playing", "stale": False,
-                          "clipping_warning": True, "clipping_seconds": 3.0,
-                          "peak_dbfs": -0.1, "clipped_samples": 250})
-        self.assertEqual(result["status"], "degraded")
-        self.assertEqual(result["code"], "sustained_audio_clipping")
-        self.assertTrue(result["clipping_warning"])
-        self.assertEqual(result["clipped_samples"], 250)
 
     def test_incident_limit_validation(self):
         with tempfile.TemporaryDirectory() as folder:

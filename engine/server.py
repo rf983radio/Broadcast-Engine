@@ -154,55 +154,10 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 self._send(404, {"error": "operator studio is unavailable"})
             return
-        if path.startswith("/api/public/"):
-            try:
-                from automation_api import STORE, RECURRING
-                from public_api import dispatch_public
-                status_path = Path(os.environ.get("RF983_PLAYOUT_STATUS_FILE", str(DATA_DIR / "playout-status.json")))
-                status, payload = dispatch_public("GET", self.path, STORE, RECURRING, status_path)
-                self._send(status, payload)
-            except Exception:
-                self._send(500, {"error": "public information service unavailable"})
-            return
         if path.startswith("/api/v2/"):
             if not self._require_operator():
                 return
             try:
-                if path == "/api/v2/diagnostics":
-                    from automation_api import STORE
-                    from diagnostics import build_report
-                    self._send(200, build_report(STORE))
-                    return
-                if path == "/api/v2/watchdog/status":
-                    from watchdog_status import read_status
-                    self._send(200, read_status())
-                    return
-                if path == "/api/v2/watchdog/events":
-                    from watchdog_status import read_events
-                    from urllib.parse import parse_qs
-                    raw_limit = parse_qs(urlparse(self.path).query).get("limit", ["20"])[0]
-                    try:
-                        limit = int(raw_limit)
-                    except ValueError:
-                        self._send(400, {"error": "limit must be an integer"})
-                        return
-                    self._send(200, read_events(limit=limit))
-                    return
-                if path == "/api/v2/monitor/status":
-                    from monitor_status import read_report
-                    self._send(200, read_report())
-                    return
-                if path == "/api/v2/monitor/history":
-                    from monitor_status import read_report
-                    from urllib.parse import parse_qs
-                    raw_limit = parse_qs(urlparse(self.path).query).get("limit", ["20"])[0]
-                    try: limit = int(raw_limit)
-                    except ValueError:
-                        self._send(400, {"error": "limit must be an integer"})
-                        return
-                    report = read_report()
-                    self._send(200, {"available": report["available"], "items": report.get("history", [])[-max(1, min(limit, 100)):]})
-                    return
                 from automation_api import dispatch
                 status, payload = dispatch("GET", self.path)
                 self._send(status, payload)
@@ -227,19 +182,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/live":
                 self._send(200, public_live)
             elif path == "/api/now-playing":
-                now = RuntimeStatus.read(status_path)
-                active = not now.get("stale") and now.get("state") == "playing"
-                self._send(200, {
-                    "status": "playing" if active else "offline",
-                    "title": now.get("title") if active else None,
-                    "artist": now.get("artist") if active else None,
-                    "kind": now.get("kind") if active else None,
-                    "language": now.get("language") if active else None,
-                    "programme": now.get("programme") if active else None,
-                    "started_at": now.get("started_at") if active else None,
-                    "updated_at": now.get("updated_at"),
-                    "stale": not active,
-                })
+                self._send(200, dict(_STATE["now_playing"]))
             elif path == "/api/playlists":
                 self._send(200, {"items": _STATE["playlists"]})
             elif path == "/api/programmes":

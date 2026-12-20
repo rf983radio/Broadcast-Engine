@@ -26,13 +26,7 @@ class RuntimeStatus:
 
     def update(self, state: str, *, item_id: str | None = None,
                title: str | None = None, kind: str | None = None,
-               artist: str | None = None, language: str | None = None,
-               programme: str | None = None, started_at: str | None = None,
-               error: str | None = None, restart_count: int = 0,
-               audio_level_dbfs: float | None = None, silence_seconds: float = 0.0,
-               audio_warning: bool = False, peak_dbfs: float | None = None,
-               clipped_samples: int = 0, clipping_ratio: float = 0.0,
-               clipping_seconds: float = 0.0, clipping_warning: bool = False) -> dict:
+               error: str | None = None, restart_count: int = 0) -> dict:
         if state not in STATES:
             raise ValueError("unsupported playout state")
         if restart_count < 0:
@@ -44,20 +38,8 @@ class RuntimeStatus:
             "item_id": item_id,
             "title": title,
             "kind": kind,
-            "artist": artist,
-            "language": language,
-            "programme": programme,
-            "started_at": started_at,
             "error": error,
             "restart_count": restart_count,
-            "audio_level_dbfs": audio_level_dbfs,
-            "silence_seconds": max(0.0, float(silence_seconds)),
-            "audio_warning": bool(audio_warning),
-            "peak_dbfs": peak_dbfs,
-            "clipped_samples": max(0, int(clipped_samples)),
-            "clipping_ratio": max(0.0, float(clipping_ratio)),
-            "clipping_seconds": max(0.0, float(clipping_seconds)),
-            "clipping_warning": bool(clipping_warning),
         }
         self.path.parent.mkdir(parents=True, exist_ok=True)
         fd, temporary = tempfile.mkstemp(prefix=f".{self.path.name}.", dir=self.path.parent)

@@ -13,7 +13,6 @@ from automation_admin import (_audit, delete_resource, list_audit, list_news, li
 from recurring import RecurringScheduleStore
 from playout_status import RuntimeStatus
 from health import IncidentLedger, evaluate
-from stream_probe import probe_stream
 
 ROOT = Path(__file__).resolve().parent
 STORE = AutomationStore(
@@ -33,11 +32,6 @@ def dispatch(method: str, raw_path: str, body: dict | None = None):
         return None
     body = body or {}
     try:
-        if method == "GET" and path == "/api/v2/stream/probe":
-            stream_url = os.environ.get("RF983_PUBLIC_STREAM_URL", "")
-            if not stream_url:
-                return 503, {"ok": False, "message": "RF983_PUBLIC_STREAM_URL is not configured"}
-            return 200, probe_stream(stream_url)
         if method == "GET" and path == "/api/v2/playout/status":
             status_path = os.environ.get("RF983_PLAYOUT_STATUS_FILE", str(ROOT / "data" / "playout-status.json"))
             return 200, RuntimeStatus.read(status_path)

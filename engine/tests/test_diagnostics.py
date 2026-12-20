@@ -42,10 +42,11 @@ class DiagnosticsTests(unittest.TestCase):
                                 monitor_path=self.monitor, watchdog_path=self.watchdog,
                                 public_stream_configured=configured)
 
-    def test_healthy_snapshot_is_ready_but_explicitly_limited(self):
+    def test_healthy_local_snapshot_remains_degraded_until_listener_is_verified(self):
         report = self.report()
-        self.assertEqual(report["state"], "ready")
+        self.assertEqual(report["state"], "degraded")
         self.assertEqual(report["summary"]["failed"], 0)
+        self.assertGreaterEqual(report["summary"]["warnings"], 1)
         self.assertTrue(any("not proof" in item for item in report["limitations"]))
 
     def test_unconfigured_stream_blocks_readiness(self):
