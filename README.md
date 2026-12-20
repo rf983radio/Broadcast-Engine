@@ -78,8 +78,8 @@ GitHub Actions runs engine and operations tests on Python 3.10–3.13.
 - Recurring programme planning and the Operator Studio remain control/planning features; scheduling-to-playout behaviour requires target-host validation.
 - Schedule conflict reports are advisory; operators must resolve overlapping programmes.
 - No media decoder/codec validation; extension and file checks do not prove a file can play.
-- No crossfade, loudness normalization, dynamic ICY metadata updates, operator skip/pause controls or distributed single-publisher enforcement. Publisher restart backoff is process-local and still needs real-host failure testing.
-- Health and incident history are recorded on authenticated health polls; there is no background alerting or listener-side silence detector.
+- No crossfade, loudness normalization, dynamic ICY metadata updates, operator skip/pause controls or distributed single-publisher enforcement. PCM silence monitoring is a local diagnostic, not an external listener measurement. Publisher restart backoff is process-local and still needs real-host failure testing.
+- Health and incident history are recorded on authenticated health polls; there is no background alerting or listener-side stream decoder.
 - News language is an operator-supplied `ml` label; audio-language verification is not implemented.
 - SQLite is intended for one local engine process; multi-process concurrency and backup/restore need operational testing.
 - The API uses a shared bearer token, not a full session system. HTTPS, secret rotation, rate limiting, browser-session protections and security review are required before network exposure.
