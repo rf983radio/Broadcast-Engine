@@ -26,6 +26,8 @@ class EngineApiTests(unittest.TestCase):
         os.environ["RF983_PLAYOUT_STATUS_FILE"] = str(Path(cls.tmp.name) / "playout-status.json")
         os.environ["RF983_HEALTH_DB"] = str(Path(cls.tmp.name) / "health.sqlite3")
         os.environ["RF983_PUBLIC_STREAM_URL"] = ""
+        os.environ["RF983_PUBLIC_WEB_ORIGINS"] = "https://radio.example.test,https://www.radio.example.test"
+        os.environ["RF983_CORS_ORIGIN"] = ""
         os.environ["RF983_MONITOR_REPORT_FILE"] = str(Path(cls.tmp.name) / "monitor-report.json")
         os.environ["RF983_WATCHDOG_STATUS_FILE"] = str(Path(cls.tmp.name) / "watchdog-status.json")
         os.environ["RF983_WATCHDOG_EVENTS_FILE"] = str(Path(cls.tmp.name) / "watchdog-events.jsonl")
@@ -135,6 +137,53 @@ class EngineApiTests(unittest.TestCase):
         self.assertEqual(health_code, 200)
         self.assertEqual(health["audio_pipeline"], "connected")
         self.assertEqual(health["live_status"], "playing")
+
+    def test_public_cors_is_exact_origin_allowlisted_and_read_only(self):
+        allowed = Request(self.base + "/api/live", headers={"Origin": "https://radio.example.test"})
+        with urlopen(allowed) as response:
+            self.assertEqual(response.headers.get("Access-Control-Allow-Origin"), "https://radio.example.test")
+            self.assertIn("Origin", response.headers.get("Vary", ""))
+
+        denied = Request(self.base + "/api/live", headers={"Origin": "https://attacker.example"})
+        with urlopen(denied) as response:
+            self.assertIsNone(response.headers.get("Access-Control-Allow-Origin"))
+
+        public_feed = Request(self.base + "/api/public/now-playing",
+                              headers={"Origin": "https://www.radio.example.test"})
+        with urlopen(public_feed) as response:
+            self.assertEqual(response.headers.get("Access-Control-Allow-Origin"),
+                             "https://www.radio.example.test")
+
+        operator = Request(self.base + "/api/v2/playout/status",
+                           headers={"Origin": "https://radio.example.test",
+                                    "Authorization": "Bearer test-token"})
+        with urlopen(operator) as response:
+            self.assertIsNone(response.headers.get("Access-Control-Allow-Origin"))
+
+    def test_cors_preflight_allows_only_public_get_routes(self):
+        allowed = Request(self.base + "/api/live",
+                          headers={"Origin": "https://radio.example.test",
+                                   "Access-Control-Request-Method": "GET"},
+                          method="OPTIONS")
+        with urlopen(allowed) as response:
+            self.assertEqual(response.status, 204)
+            self.assertEqual(response.headers.get("Access-Control-Allow-Methods"), "GET, OPTIONS")
+            self.assertEqual(response.headers.get("Access-Control-Allow-Headers"), "Accept")
+
+        denied = Request(self.base + "/api/v2/playout/commands",
+                         headers={"Origin": "https://radio.example.test",
+                                  "Access-Control-Request-Method": "POST"},
+                         method="OPTIONS")
+        with self.assertRaises(HTTPError) as error:
+            urlopen(denied)
+        self.assertEqual(error.exception.code, 403)
+
+        unlisted = Request(self.base + "/api/public/news",
+                           headers={"Origin": "https://attacker.example"},
+                           method="OPTIONS")
+        with self.assertRaises(HTTPError) as error:
+            urlopen(unlisted)
+        self.assertEqual(error.exception.code, 403)
 
     def test_public_stream_probe_requires_operator_auth_and_configuration(self):
         self.assertEqual(self.request("/api/v2/stream/probe", auth=False)[0], 401)
