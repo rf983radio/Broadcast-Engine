@@ -2,7 +2,75 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>RF983 RADIO — Operator Studio</title>
 <style>
+:root{color-scheme:dark;--bg:#0b0e0b;--panel:#151a14;--panel-2:#1b2118;--line:rgba(239,244,225,.13);--muted:#a4aa9a;--text:#f4f5ed;--accent:#d8f477;--accent-deep:#a9c94d;--danger:#ff8585;--warn:#f0c66e;--display:"Space Grotesk",system-ui,sans-serif;--body:"DM Sans",system-ui,sans-serif;--radius:16px}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:100px}
+body{margin:0;background:radial-gradient(ellipse at 88% 0%,rgba(115,139,53,.12),transparent 34%),var(--bg);color:var(--text);font:14px/1.55 var(--body);-webkit-font-smoothing:antialiased}
+body:before{content:"";position:fixed;inset:0;pointer-events:none;opacity:.025;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.6'/%3E%3C/svg%3E")}
+::selection{background:var(--accent);color:var(--bg)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+a{color:inherit}
+header{position:sticky;top:0;z-index:20;min-height:82px;padding:14px clamp(18px,4vw,64px);border-bottom:1px solid var(--line);background:rgba(11,14,11,.9);backdrop-filter:blur(18px);display:flex;align-items:center;justify-content:space-between;gap:20px}
+header>div:first-child{display:flex;align-items:center;gap:15px}
+.brand{display:flex;align-items:center;gap:10px;font:700 17px var(--display);letter-spacing:-.04em}
+.brand span{color:var(--accent)}
+.brand:before{content:"";width:5px;height:24px;border-radius:6px;background:var(--accent);box-shadow:7px -5px 0 -1px var(--accent),14px 2px 0 -1px var(--accent);margin-right:10px}
+.sub,.muted{color:var(--muted);font-size:12px}
+header .sub{letter-spacing:.03em}
+main{width:min(1480px,100%);margin:auto;padding:26px clamp(16px,3vw,44px) 64px}
+.connect,.panel,.metric,.livebar{background:linear-gradient(145deg,rgba(25,32,22,.98),rgba(18,23,17,.98));border:1px solid var(--line);border-radius:var(--radius);box-shadow:0 12px 34px rgba(0,0,0,.12)}
+.connect{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto auto;gap:12px;align-items:end;padding:18px}
+label{display:block;color:#c4cbb8;font-size:11px;font-weight:650;letter-spacing:.045em;margin-bottom:7px}
+input,button{font:inherit;border-radius:9px;border:1px solid rgba(239,244,225,.16);padding:11px 13px;background:#0d120c;color:var(--text);width:100%;min-height:42px}
+input{transition:border-color .18s,box-shadow .18s}
+input:focus{border-color:rgba(216,244,119,.7);outline:0;box-shadow:0 0 0 3px rgba(216,244,119,.1)}
+input::placeholder{color:#727b69}
+button{cursor:pointer;background:#252d20;font-weight:700;transition:transform .18s,background .18s,border-color .18s,color .18s}
+button:hover:not(:disabled){transform:translateY(-1px);border-color:rgba(216,244,119,.55);background:#303a26}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.primary{background:var(--accent);color:#10140c;border-color:var(--accent);box-shadow:0 6px 18px rgba(216,244,119,.12)}
+button.primary:hover:not(:disabled){background:#e5ff9a}
+button.danger{color:var(--danger);background:rgba(255,133,133,.07);border-color:rgba(255,133,133,.2)}
+.status{font-size:12px;color:var(--muted);min-height:18px;margin:10px 2px 14px}
+.error{color:var(--danger)!important}.warn{color:var(--warn)!important}
+.livebar{display:grid;grid-template-columns:auto minmax(190px,.8fr) minmax(0,2fr);align-items:center;gap:16px;padding:20px;margin:14px 0 18px}
+.livebar strong{font:700 11px var(--display);letter-spacing:.12em;color:var(--accent)}
+.livebar .live-title{font:600 clamp(17px,2vw,23px)/1.2 var(--display);letter-spacing:-.04em;margin-top:5px}
+.livebar .live-meta{font-size:11px;color:var(--muted);line-height:1.8}
+.live-dot{width:10px;height:10px;border-radius:50%;background:var(--warn);display:inline-block;box-shadow:0 0 0 5px rgba(240,198,110,.1)}
+.live-dot.on{background:var(--accent);box-shadow:0 0 0 5px rgba(216,244,119,.1)}
+.section{margin-top:16px}
+.panel{min-width:0;padding:20px;margin-bottom:14px}
+.panel h2{font:600 17px var(--display);letter-spacing:-.035em;margin:0 0 12px}
+.panel h2:before{content:"";display:inline-block;width:5px;height:15px;border-radius:4px;background:var(--accent);margin-right:10px;vertical-align:-2px}
+.panel>.sub{line-height:1.7}
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:18px 0}
+.metric{padding:17px 18px;min-width:0}
+.metric strong{display:block;font:600 29px var(--display);letter-spacing:-.05em;color:var(--accent)}
+.metric span{display:block;color:var(--muted);font-size:11px;margin-top:4px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+.scroll{overflow:auto;border:1px solid rgba(239,244,225,.09);border-radius:10px}
+table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:12px}
+th,td{text-align:left;padding:11px 12px;border-bottom:1px solid rgba(239,244,225,.09)}
+th{color:#b9c2aa;background:rgba(255,255,255,.025);font-size:10px;letter-spacing:.08em;text-transform:uppercase}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:hover{background:rgba(216,244,119,.035)}
+td b{font-weight:650;color:#f1f4e9}
+.forms{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.wide,.full{grid-column:1/-1}
+.section{padding-top:17px;border-top:1px solid rgba(239,244,225,.09)}
+.actions{display:flex;gap:6px;align-items:center}
+.actions button{width:auto;min-height:32px;padding:6px 10px;font-size:11px}
+.pill{display:inline-block;border-radius:30px;padding:3px 9px;background:rgba(216,244,119,.12);color:var(--accent);font-size:10px;font-weight:700;letter-spacing:.04em}
+#diagnosticsChecks table{white-space:normal}
+#diagnosticsChecks td:last-child{min-width:240px;line-height:1.6}
+#diagnosticsSummary,#monitorSummary,#watchdogSummary,#healthSummary{padding:10px 12px;border-radius:9px;background:rgba(255,255,255,.025)}
+@media(max-width:900px){.connect{grid-template-columns:1fr 1fr}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.grid{grid-template-columns:1fr}.livebar{grid-template-columns:auto 1fr}.livebar .live-meta{grid-column:2}}
+@media(max-width:560px){header{align-items:flex-start;flex-direction:column;gap:5px;padding:13px 18px}header>div:first-child{align-items:flex-start;flex-direction:column;gap:3px}.brand:before{display:none}main{padding:18px 12px 40px}.connect,.forms{grid-template-columns:1fr}.connect>*{grid-column:1/-1}.metrics{gap:8px}.metric{padding:13px}.metric strong{font-size:24px}.panel{padding:14px}.livebar{padding:15px;gap:12px}.livebar .live-meta{font-size:10px}.actions{flex-wrap:wrap}th,td{padding:9px 10px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{transition-duration:.01ms!important;animation-duration:.01ms!important}}
 
+
+/* RF983 Operator Studio visual refresh, layered over current main styles. */
 :root{color-scheme:dark;--bg:#0b0e0b;--panel:#151a14;--panel-raised:#1b2118;--line:rgba(239,244,225,.13);--muted:#a4aa9a;--text:#f4f5ed;--accent:#d8f477;--accent-deep:#a9c94d;--danger:#ff8585;--warn:#f1c66d;--display:ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth;scroll-padding-top:24px}
@@ -53,7 +121,6 @@ tbody tr:last-child td{border-bottom:0}tbody tr:hover td{background:rgba(216,244
 @media(max-width:900px){.connect{grid-template-columns:1fr 1fr}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.grid{grid-template-columns:1fr}.livebar{grid-template-columns:auto 1fr}.livebar .live-meta{grid-column:2}}
 @media(max-width:560px){header{position:relative}.connect,.forms{grid-template-columns:1fr}.connect>*{grid-column:1/-1}.metrics{gap:8px}.metric{padding:13px}.metric strong{font-size:24px}.panel{padding:14px}.livebar{padding:14px;gap:11px}.livebar .live-meta{font-size:10px}main{padding-left:12px;padding-right:12px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{transition:none!important;animation:none!important}}
-
 </style></head><body>
 <header><div><div class="brand"><span>RF983</span> RADIO / OPERATOR STUDIO</div><div class="sub">Local control panel · single-station automation</div></div><div class="sub">Part 2 · Operator tools</div></header>
 <main>
