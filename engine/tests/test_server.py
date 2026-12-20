@@ -75,7 +75,7 @@ class EngineApiTests(unittest.TestCase):
         events.write_text(json.dumps({
             "event": "state_changed", "from": "healthy", "to": "degraded",
             "at": stamp, "reason": "listener timeout at https://secret.example/private",
-        }) + "\\n", encoding="utf-8")
+        }) + "\n", encoding="utf-8")
         code, report = self.request("/api/v2/incident-timeline?limit=10")
         self.assertEqual(code, 200)
         self.assertEqual(report["schema_version"], 1)
