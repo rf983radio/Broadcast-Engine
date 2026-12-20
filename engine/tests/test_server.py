@@ -54,6 +54,8 @@ class EngineApiTests(unittest.TestCase):
             page = response.read().decode("utf-8")
             self.assertEqual(response.status, 200)
             self.assertIn("OPERATOR STUDIO", page)
+            self.assertIn("livebar", page)
+            self.assertIn("/api/v2/playout/status", page)
             self.assertIn("Content-Security-Policy", response.headers)
             self.assertEqual(response.headers.get("Cache-Control"), "no-store")
 
