@@ -126,6 +126,8 @@ station can run continuously.
 
 ## Recovery and release evidence
 
+The host installs a daily state-backup timer and a separate weekly media-backup timer. Media archives are written to RF983-controlled local storage and verified with per-file SHA-256 checksums. They are separate from the JSON/SQLite state bundle and are not off-host disaster recovery. See [Backup and recovery](BACKUP_RECOVERY.md) for safe verification and restore steps.
+
 Use the local daily state-backup timer and weekly media-backup timer described
 in [Backup and recovery](BACKUP_RECOVERY.md). The media archive is stored on
 RF983-controlled local storage and is separate from the JSON/SQLite bundle;

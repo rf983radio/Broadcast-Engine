@@ -55,7 +55,7 @@ All operator routes require `Authorization: Bearer <token>`. Keep the service bo
 
 ## Operator API protection
 
-See [Operator API protection](docs/operator-api-protection.md) for the process-local request rate limit, strict JSON request-body validation and security response headers. This is an additional guardrail, not a substitute for HTTPS, a trusted reverse proxy, firewall rules or external edge rate limiting.
+See [Operator API protection](docs/operator-api-protection.md) for the process-local request rate limit, strict JSON request-body validation and security response headers. This is an additional guardrail, not a substitute for HTTPS, a trusted reverse proxy, firewall rules or equivalent request limits in the self-hosted Nginx reverse proxy.
 
 ## Automation core
 

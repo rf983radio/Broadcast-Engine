@@ -48,6 +48,8 @@ def _media_files(source: Path) -> tuple[Path, list[Path]]:
                 raise ValueError(f"non-directory entry in media tree: {path.relative_to(root)}")
         for name in names:
             path = current_path / name
+            if path.is_symlink():
+                raise ValueError(f"symbolic links are not allowed in media: {path.relative_to(root)}")
             info = path.lstat()
             if not stat.S_ISREG(info.st_mode):
                 raise ValueError(f"only regular media files can be backed up: {path.relative_to(root)}")
