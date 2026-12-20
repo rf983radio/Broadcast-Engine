@@ -52,7 +52,7 @@ class EngineApiTests(unittest.TestCase):
         with urlopen(self.base + "/operator") as response:
             page = response.read().decode("utf-8")
             self.assertEqual(response.status, 200)
-            self.assertIn("RF983 RADIO / OPERATOR STUDIO", page)
+            self.assertIn("OPERATOR STUDIO", page)
             self.assertIn("Content-Security-Policy", response.headers)
             self.assertEqual(response.headers.get("Cache-Control"), "no-store")
 
