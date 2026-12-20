@@ -30,7 +30,7 @@ class BackupStatusTests(unittest.TestCase):
         return path
 
     def test_fresh_state_and_media_backups_are_reported_without_paths(self):
-        self.write(self.state, "state-20261220T110000Z.json")
+        self.write(self.state, "rf983-backup-20261220T110000000000Z.zip")
         self.write(self.media, "rf983-media-20261220T110000000000Z.tar")
         result = read_backup_status(state_dir=self.state, media_dir=self.media, now=self.now)
         self.assertEqual(result["state"], "healthy")
@@ -45,14 +45,14 @@ class BackupStatusTests(unittest.TestCase):
         self.assertEqual([item["status"] for item in result["items"]], ["missing", "missing"])
 
     def test_stale_backup_is_reported(self):
-        self.write(self.state, "state-20261218T000000Z.json", age_hours=48)
+        self.write(self.state, "rf983-backup-20261218T000000000000Z.zip", age_hours=48)
         result = read_backup_status(state_dir=self.state, media_dir=self.media, now=self.now)
         self.assertEqual(result["items"][0]["status"], "stale")
         self.assertEqual(result["items"][1]["status"], "missing")
 
     def test_newest_backup_is_selected_by_file_timestamp(self):
-        self.write(self.state, "state-20261219T000000Z.json", age_hours=24)
-        self.write(self.state, "state-20261220T110000Z.json", age_hours=1)
+        self.write(self.state, "rf983-backup-20261219T000000000000Z.zip", age_hours=24)
+        self.write(self.state, "rf983-backup-20261220T110000000000Z.zip", age_hours=1)
         result = read_backup_status(state_dir=self.state, media_dir=self.media, now=self.now)
         self.assertEqual(result["items"][0]["age_seconds"], 3600)
 
@@ -63,7 +63,7 @@ class BackupStatusTests(unittest.TestCase):
         self.assertEqual(result["items"][0]["status"], "invalid")
 
     def test_future_backup_timestamp_is_rejected(self):
-        path = self.state / "state-20261220T130000Z.json"
+        path = self.state / "rf983-backup-20261220T130000000000Z.zip"
         path.write_bytes(b"future")
         future = (self.now + timedelta(hours=1)).timestamp()
         import os
