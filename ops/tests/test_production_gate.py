@@ -20,9 +20,9 @@ class ProductionGateTests(unittest.TestCase):
                 {"name": "control_api", "ok": True},
                 {"name": "public_stream", "ok": True},
             ]},
-            "soak": {"ok": True, "duration_seconds": 360, "bytes_received": 100000},
-            "listeners": {"ok": True, "attempted_listeners": 5, "successful_listeners": 5},
-            "media": {"total": 12, "passed": 12, "failed": 0},
+            "soak": {"generated_at": stamp, "ok": True, "duration_seconds": 360, "bytes_received": 100000},
+            "listeners": {"generated_at": stamp, "ok": True, "attempted_listeners": 5, "successful_listeners": 5},
+            "media": {"generated_at": stamp, "total": 12, "passed": 12, "failed": 0},
         }
 
     def evaluate(self, **kwargs):
@@ -50,6 +50,14 @@ class ProductionGateTests(unittest.TestCase):
         self.assertFalse(self.evaluate()["checks"][0]["ok"])
         self.evidence["host"]["generated_at"] = "2026-12-20T12:00:00"
         self.assertFalse(self.evaluate()["checks"][0]["ok"])
+
+    def test_stale_soak_listener_and_media_reports_fail(self):
+        for key in ("soak", "listeners", "media"):
+            self.evidence[key]["generated_at"] = "2026-12-18T12:00:00+00:00"
+            result = self.evaluate()
+            index = {"soak": 2, "listeners": 3, "media": 4}[key]
+            self.assertFalse(result["checks"][index]["ok"])
+            self.evidence[key]["generated_at"] = self.now.isoformat()
 
     def test_short_soak_and_partial_listener_sample_fail(self):
         self.evidence["soak"]["duration_seconds"] = 30
