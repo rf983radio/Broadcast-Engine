@@ -23,3 +23,32 @@ This is a local process status, not an Icecast admin/stream probe. It confirms
 that the playout process reports feeding the encoder, not that remote listeners
 can hear audio. The public player must still check the actual stream URL for
 playback and handle browser autoplay restrictions.
+
+
+## Browser access from the public website
+
+Set `RF983_PUBLIC_WEB_ORIGINS` on the control API host to a comma-separated
+allowlist of exact website origins, for example:
+
+```sh
+RF983_PUBLIC_WEB_ORIGINS=https://radio.example.org,https://www.radio.example.org
+```
+
+Use the actual deployed website origins (scheme and hostname, plus a
+non-default port if used); do not include URL paths and do not use a wildcard.
+The older single-origin `RF983_CORS_ORIGIN` setting remains a compatibility
+fallback only when `RF983_PUBLIC_WEB_ORIGINS` is unset.
+
+CORS headers are emitted only for allowlisted origins on the unauthenticated
+read-only `GET /api/live` and `GET /api/public/*` routes. Preflight requests
+are accepted only for those routes and permit GET with the Accept header.
+Operator routes, mutation endpoints, the Operator Studio and other API paths
+do not receive browser CORS permission. An unlisted origin receives no
+`Access-Control-Allow-Origin` header.
+
+CORS is a browser policy, not authentication or network isolation. Keep the
+operator API bound to loopback behind a reviewed deployment boundary; never
+put the operator token or Icecast source credentials in the public website.
+The website's `config.js` must contain only the public listener URL and the
+public API base URL. The public player still requires a real, separately
+validated listener URL before it can play audio.
