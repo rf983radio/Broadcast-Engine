@@ -37,7 +37,11 @@ class DiagnosticsTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def report(self, configured=True):
-        with patch("diagnostics.read_status", return_value={"available": True, "state": "healthy"}):
+        def watchdog_status(path):
+            if Path(path).is_file():
+                return {"available": True, "state": "healthy"}
+            return {"available": False, "state": "unavailable"}
+        with patch("diagnostics.read_status", side_effect=watchdog_status):
             return build_report(self.store, runtime_path=self.runtime,
                                 monitor_path=self.monitor, watchdog_path=self.watchdog,
                                 public_stream_configured=configured)
