@@ -143,8 +143,8 @@ class RecurringScheduleStore:
         if cursor.rowcount == 0:
             raise AutomationError("recurring programme not found")
 
-    def occurrences(self, start_at: str, end_at: str, max_days: int = 93) -> list[dict]:
-        start=parse_time(start_at).astimezone(ZoneInfo("UTC"))
+    def occurrences(self, start_at: str, end_at: str, max_days: int = 93,\n                    max_occurrences: int = 5000) -> list[dict]:
+        if isinstance(max_occurrences, bool) or not isinstance(max_occurrences, int) or not 1 <= max_occurrences <= 10000:\n            raise AutomationError("max_occurrences must be between 1 and 10000")\n        start=parse_time(start_at).astimezone(ZoneInfo("UTC"))
         end=parse_time(end_at).astimezone(ZoneInfo("UTC"))
         if end <= start:
             raise AutomationError("range end must be after range start")

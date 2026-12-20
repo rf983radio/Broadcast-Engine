@@ -62,7 +62,7 @@ def analyze_schedule(store, recurring, start_value: str, end_value: str) -> dict
                 "language": "ml",
             })
 
-    for item in recurring.occurrences(start.isoformat(), end.isoformat()):
+    for item in recurring.occurrences(start.isoformat(), end.isoformat(), max_occurrences=MAX_ENTRIES):
         item_start, item_end = _utc(item["start_at"]), _utc(item["end_at"])
         local_day = item["start_at"][:10]
         entries.append({

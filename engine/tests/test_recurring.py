@@ -67,5 +67,21 @@ class RecurringScheduleTests(unittest.TestCase):
             self.store.occurrences("2026-01-01T00:00:00+00:00","2026-06-01T00:00:00+00:00")
 
 
+    def test_occurrence_expansion_has_a_hard_result_limit(self):
+        for index in range(3):
+            self.store.create(
+                "Weekly " + str(index), 6, "08:00", "09:00", "Asia/Kolkata",
+                "2026-01-01", "2027-12-31")
+        with self.assertRaises(AutomationError):
+            self.store.occurrences(
+                "2026-12-01T00:00:00+00:00",
+                "2026-12-31T00:00:00+00:00",
+                max_occurrences=2)
+        with self.assertRaises(AutomationError):
+            self.store.occurrences(
+                "2026-12-01T00:00:00+00:00",
+                "2026-12-31T00:00:00+00:00",
+                max_occurrences=0)
+
 if __name__=="__main__":
     unittest.main()
