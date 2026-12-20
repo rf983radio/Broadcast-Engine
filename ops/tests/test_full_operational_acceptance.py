@@ -148,7 +148,7 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
     def test_newest_backup_ignores_symlink_archives(self):
         link = self.state / "rf983-backup-20261220T130000000000Z.zip"
         link.symlink_to(next(self.state.iterdir()))
-        selected = _newest(self.state, __import__("re").compile(r"^rf983-backup-\\d{8}T\\d{12}Z\\.zip$"))
+        selected = _newest(self.state, STATE_NAME)
         self.assertEqual(selected.name, "rf983-backup-20261220T120000000000Z.zip")
 
 
