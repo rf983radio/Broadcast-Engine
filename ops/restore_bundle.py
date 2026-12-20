@@ -51,10 +51,14 @@ def verify_bundle(bundle: Path, work: Path) -> tuple[Path, Path]:
         raise ValueError("restored state must be a JSON object")
     for name, path in (("state.json", state), ("automation.sqlite3", database)):
         metadata = files[name]
-        if not isinstance(metadata, dict) or metadata.get("bytes") != path.stat().st_size:
-            raise ValueError(f"size mismatch: {name}")
+        if not isinstance(metadata, dict):
+            raise ValueError(f"invalid manifest metadata: {name}")
+        # Verify content before size so changed-length tampering is reported
+        # consistently as an integrity failure.
         if _digest(path) != metadata.get("sha256"):
             raise ValueError(f"checksum mismatch: {name}")
+        if metadata.get("bytes") != path.stat().st_size:
+            raise ValueError(f"size mismatch: {name}")
 
     db = sqlite3.connect(f"file:{database.resolve()}?mode=ro", uri=True)
     try:
