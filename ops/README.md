@@ -163,3 +163,19 @@ python3 ops/self_hosted_preflight.py --json
 The current preflight checks Python 3.10+, FFmpeg/ffprobe/systemctl/Icecast binaries, the FFmpeg MP3 encoder, loopback-only control bind, operator-token length, a credentialed private/local Icecast source URL, a configured default playlist, persistent data/media/database/backup directory access, and the local Icecast systemd service state. It does not print source credentials or make external network requests.
 
 A passing preflight is only a local prerequisite check. It does not verify public routing, TLS, actual decoded listener audio, schedule transitions, listener capacity, backup restoration or continuous uptime. Complete the production release gate against the real public listener before launch.
+
+## Self-hosted media backup
+
+The host bootstrap installs a weekly `rf983-media-backup.timer` and its
+oneshot service. It stores a SHA-256-verified, uncompressed archive on the
+RF983-controlled host. Use the CLI to create, verify or restore an archive:
+
+```sh
+python3 ops/media_backup.py create --keep 4
+python3 ops/media_backup.py verify /var/backups/rf983/media/FILE.tar
+python3 ops/media_backup.py restore /var/backups/rf983/media/FILE.tar --destination /var/lib/rf983/media-restored
+```
+
+Restore refuses to overwrite an existing directory. Validate the restored
+library, then perform a maintenance-window cutover. This is local protection,
+not off-host disaster recovery.

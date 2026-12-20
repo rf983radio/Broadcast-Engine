@@ -40,9 +40,9 @@ sudo python3 ops/host_bootstrap.py --prepare-host
 ```
 
 The helper creates the dedicated `rf983` system account if missing, prepares
-persistent state/media/backup/log directories, copies the example environment
+persistent state/media/backup/log directories (including a dedicated media-backup directory), copies the example environment
 to `/etc/rf983/rf983.env` only if it does not already exist, installs the
-existing six systemd unit/timer files and runs `systemctl daemon-reload`.
+existing eight systemd unit/timer files and runs `systemctl daemon-reload`.
 
 ## Mandatory manual configuration
 

@@ -126,9 +126,12 @@ station can run continuously.
 
 ## Recovery and release evidence
 
-Use the local backup timer and verify-only restore workflow in
-[Backup and recovery](BACKUP_RECOVERY.md). Media files need their own backup
-plan; the current state bundle does not contain the media library.
+The host installs a daily state-backup timer and a separate weekly media-backup timer. Media archives are written to RF983-controlled local storage and verified with per-file SHA-256 checksums. They are separate from the JSON/SQLite state bundle and are not off-host disaster recovery. See [Backup and recovery](BACKUP_RECOVERY.md) for safe verification and restore steps.
+
+Use the local daily state-backup timer and weekly media-backup timer described
+in [Backup and recovery](BACKUP_RECOVERY.md). The media archive is stored on
+RF983-controlled local storage and is separate from the JSON/SQLite bundle;
+it is not off-host disaster recovery.
 
 Before launch, run the actual host acceptance, independent monitor, stream
 soak, concurrent-listener test, media decode audit and public FFmpeg audio

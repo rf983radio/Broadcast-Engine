@@ -37,6 +37,6 @@ The restore stages both files and atomically replaces each target. The two repla
 - This is a local backup/restore utility, not off-site replication or a managed backup service.
 - SHA-256 detects accidental corruption/tampering only when the manifest and archive are stored securely; it is not a digital signature.
 - Media files are not copied. Back up the configured media directory separately and preserve the relative paths referenced by SQLite.
-- The tool does not back up secrets or environment files. Store those separately in a secure secret manager or offline encrypted location.
+- The tools do not back up secrets or environment files. Keep the populated environment file root-owned with restrictive permissions and retain an encrypted recovery copy on RF983-controlled offline storage; no hosted secret-manager account is required.
 - Restore requires the engine to be stopped to avoid replacing a database that is open by the service.
 - Passing backup tests does not prove cloud deployment, audio continuity, or 24/7 broadcast readiness.

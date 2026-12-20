@@ -55,7 +55,7 @@ All operator routes require `Authorization: Bearer <token>`. Keep the service bo
 
 ## Operator API protection
 
-See [Operator API protection](docs/operator-api-protection.md) for the process-local request rate limit, strict JSON request-body validation and security response headers. This is an additional guardrail, not a substitute for HTTPS, a trusted reverse proxy, firewall rules or external edge rate limiting.
+See [Operator API protection](docs/operator-api-protection.md) for the process-local request rate limit, strict JSON request-body validation and security response headers. This is an additional guardrail, not a substitute for HTTPS, a trusted reverse proxy, firewall rules or equivalent request limits in the self-hosted Nginx reverse proxy.
 
 ## Automation core
 
@@ -84,7 +84,7 @@ See [Part 3 Operations Runbook](ops/PART3-OPERATIONS.md) for:
 - Daily systemd backup timer and hardened one-shot service.
 - A bounded, single-connection stream soak-test utility for use after a real listener URL exists.
 
-These are host-readiness tools, not an audio broadcaster or a completed cloud deployment. Backup bundles do not include media files; media needs a separately approved, rights-aware storage and backup plan.
+These are host-readiness tools, not an audio broadcaster or a completed cloud deployment. Media backup is handled separately by the weekly local archive; it does not replace a separately controlled off-host disaster-recovery plan.
 
 Run `python3 ops/media_preflight.py /var/lib/rf983/media` before enabling a new media batch. The optional FFprobe check detects supported files that do not contain a plausible audio stream; see [Media Integrity Preflight](docs/media-integrity-preflight.md). It does not verify language, rights, audio quality or public listener playback.
 
@@ -111,7 +111,7 @@ GitHub Actions runs engine and operations tests on Python 3.10–3.13.
 - News language is an operator-supplied `ml` label; audio-language verification is not implemented.
 - SQLite is intended for one local engine process; multi-process concurrency and backup/restore need operational testing.
 - The API uses a shared bearer token, not a full session system. HTTPS, secret rotation, browser-session protections and security review are required before network exposure. The built-in operator rate limiter is process-local; configure equivalent limits at the reverse proxy or edge, especially when requests arrive through a shared proxy address.
-- Backup bundles do not include media files or off-host recovery.
+- The JSON/SQLite state bundle is separate from the weekly SHA-256-verified media archive. Both remain on the RF983-controlled host and do not provide off-host disaster recovery.
 - The stream probe checks a bounded sample for HTTP delivery and basic container framing; it does not decode audio or certify capacity. The operations soak and listener tools check byte delivery only.
 - systemd units, timer behaviour, backup restore and stream tests still require validation on the actual target host.
 

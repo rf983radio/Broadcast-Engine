@@ -27,11 +27,14 @@ UNIT_NAMES = (
     "rf983-watchdog.service",
     "rf983-backup.service",
     "rf983-backup.timer",
+    "rf983-media-backup.service",
+    "rf983-media-backup.timer",
 )
 DIRECTORIES = (
     ("/var/lib/rf983", "0750"),
     ("/var/lib/rf983/media", "0750"),
     ("/var/backups/rf983", "0700"),
+    ("/var/backups/rf983/media", "0700"),
     ("/var/log/rf983", "0750"),
 )
 
