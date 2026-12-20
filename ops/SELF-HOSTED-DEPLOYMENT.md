@@ -150,3 +150,20 @@ This document describes the target self-hosted topology and its checks. It
 does not provision a server, configure a public DNS name, install Icecast,
 configure TLS, open a firewall, or prove public audio delivery. Those steps
 must be completed and tested on the RF983-controlled host.
+
+
+## Icecast configuration audit
+
+Before enabling RF983 playout, run the [local Icecast configuration audit](ICECAST-CONFIG-AUDIT.md):
+
+```sh
+sudo -u rf983 sh -c 'set -a; . /etc/rf983/rf983.env; set +a; python3 ops/icecast_config_audit.py'
+python3 ops/icecast_config_audit.py --json
+```
+
+The audit checks the Icecast XML, safe file permissions, hostname, distinct
+strong source/admin passwords, configured listener port, separation from
+control API port 8783, the explicit public `/rf983.mp3` mount, and that the
+publisher URL uses the same mount, port and source password. It is read-only
+and never prints secret values. It does not test public routing, TLS or decoded
+audio; use the production release evidence runner for those live checks.
