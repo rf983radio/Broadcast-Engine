@@ -1,4 +1,3 @@
-import os
 import sys
 import tempfile
 import unittest
@@ -29,8 +28,7 @@ class DeploymentPreflightTests(unittest.TestCase):
 
     def test_valid_private_configuration_passes(self):
         with tempfile.TemporaryDirectory() as temp:
-            env = self.valid_environment(Path(temp))
-            self.assertEqual(validate_environment(env), [])
+            self.assertEqual(validate_environment(self.valid_environment(Path(temp))), [])
 
     def test_public_bind_is_rejected(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -47,8 +45,9 @@ class DeploymentPreflightTests(unittest.TestCase):
     def test_database_outside_persistent_data_directory_is_rejected(self):
         with tempfile.TemporaryDirectory() as temp:
             env = self.valid_environment(Path(temp))
-            env["RF983_AUTOMATION_DB"] = str(Path(temp) / "app" / "db.sqlite3")
-            (Path(temp) / "app").mkdir()
+            outside = Path(temp) / "app"
+            outside.mkdir()
+            env["RF983_AUTOMATION_DB"] = str(outside / "db.sqlite3")
             self.assertTrue(any("AUTOMATION_DB" in x for x in validate_environment(env)))
 
     def test_invalid_port_is_rejected(self):
