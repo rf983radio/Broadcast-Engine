@@ -59,7 +59,7 @@ Start the server and open `http://127.0.0.1:8783/operator` for the local Operato
 
 ## Self-hosted infrastructure policy
 
-RF983 RADIO is designed for servers RF983 owns or directly administers. The target stack uses host-installed Linux/systemd, FFmpeg, Icecast and local SQLite; it must not depend on managed radio, database, monitoring or cloud-platform accounts. See [Self-hosted deployment](ops/SELF-HOSTED-DEPLOYMENT.md) and run `python3 ops/self_hosted_preflight.py` on the configured host. This local check is not proof of public reachability or zero-cost hosting.
+RF983 RADIO is designed for servers RF983 owns or directly administers. The target stack uses host-installed Linux/systemd, FFmpeg, Icecast and local SQLite; it must not depend on managed radio, database, monitoring or cloud-platform accounts. See [Self-hosted deployment](ops/SELF-HOSTED-DEPLOYMENT.md), [Host bootstrap](ops/HOST-BOOTSTRAP.md), and run `python3 ops/self_hosted_preflight.py` on the configured host. This local check is not proof of public reachability or zero-cost hosting.
 
 ## Part 3 operations kit
 
