@@ -14,7 +14,13 @@ priority remains in force: scheduled Malayalam news, programme playlist, then
 the default playlist and optional fallback. Media is resolved beneath the
 configured media root. Decode failures are skipped; output failures trigger a
 bounded-delay publisher restart. A Linux advisory lock prevents a second local
-publisher from starting against the same lock file.
+publisher from starting against the same lock file. The runtime also publishes
+an atomic, permission-restricted status document with lifecycle state, current
+item metadata, last update time and publisher restart count. It refreshes the
+heartbeat during long tracks and never stores the Icecast URL or credentials.
+The operator-authenticated control API exposes it at
+`GET /api/v2/playout/status`; missing/corrupt status is reported as offline or
+unknown, and old heartbeats are marked stale.
 
 ## Configuration
 
@@ -33,6 +39,7 @@ Optional:
 - `RF983_MEDIA_ROOT`: default `engine/media`.
 - `RF983_FALLBACK_PATH`: relative path under the media root.
 - `RF983_PLAYOUT_LOCK`: default `RF983_DATA_DIR/playout.lock`.
+- `RF983_PLAYOUT_STATUS_FILE`: default `RF983_DATA_DIR/playout-status.json`.
 
 Start from the repository root:
 
@@ -76,7 +83,9 @@ Run:
 python -m unittest discover -s engine/tests -v
 ```
 
-A successful unit test run validates command construction and URL validation.
+A successful unit test run validates command construction, URL validation,
+atomic status writes, stale-heartbeat detection and authenticated status API
+access.
 It does not prove an actual Icecast handshake, gapless audio, metadata updates,
 listener capacity, long-duration stability, or 24/7 readiness. Before launch,
 test with a local Icecast instance and real media, then monitor the public
