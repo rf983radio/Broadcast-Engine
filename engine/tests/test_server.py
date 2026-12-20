@@ -115,5 +115,29 @@ class EngineApiTests(unittest.TestCase):
         self.assertEqual(self.request("/api/v2/programmes")[0], 200)
         self.assertEqual(self.request("/api/v2/news")[0], 200)
 
+    def test_v2_operator_crud_and_audit(self):
+        status, created = self.request("/api/v2/tracks", "POST", {
+            "title": "CRUD Track", "artist": "RF983", "language": "ml",
+            "category": "film", "path": "fixture.mp3", "duration_seconds": 200
+        })
+        self.assertEqual(status, 201)
+        track_id = created["item"]["id"]
+        status, updated = self.request(
+            "/api/v2/tracks/" + track_id, "PUT", {"title": "Renamed Track", "enabled": False}
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(updated["item"]["title"], "Renamed Track")
+        self.assertFalse(updated["item"]["enabled"])
+        self.assertEqual(self.request("/api/v2/audit")[0], 200)
+        status, deleted = self.request("/api/v2/tracks/" + track_id, "DELETE")
+        self.assertEqual(status, 200)
+        self.assertTrue(deleted["deleted"])
+
+    def test_v2_put_and_delete_require_operator_auth(self):
+        status, _ = self.request("/api/v2/tracks/not-real", "PUT", {"title": "x"}, auth=False)
+        self.assertEqual(status, 401)
+        status, _ = self.request("/api/v2/tracks/not-real", "DELETE", auth=False)
+        self.assertEqual(status, 401)
+
 if __name__ == "__main__":
     unittest.main()
