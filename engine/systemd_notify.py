@@ -50,8 +50,8 @@ class SystemdWatchdog:
                 self.enabled = False
 
     def ready(self) -> bool:
-        """Tell systemd startup completed after the publisher is confirmed alive."""
-        return _notify("READY=1\nSTATUS=RF983 publisher connected", self.environ)
+        """Tell systemd the local supervisor initialized; this is not stream readiness."""
+        return _notify("READY=1\nSTATUS=RF983 playout supervisor running", self.environ)
 
     def ping(self, *, force: bool = False) -> bool:
         """Send a watchdog heartbeat at most once per interval."""
