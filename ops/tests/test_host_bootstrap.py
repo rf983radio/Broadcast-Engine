@@ -1,5 +1,9 @@
+import sys
 import unittest
+from pathlib import Path
 from unittest.mock import Mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from host_bootstrap import DIRECTORIES, REPO_PATH, UNIT_NAMES, build_plan, execute_plan, package_commands
 
@@ -65,9 +69,19 @@ class HostBootstrapTests(unittest.TestCase):
             result.returncode = 0
             return result
         execute_plan([["getent", "passwd", "rf983"],
-                      ["useradd", "--system", "rf983"]], run=runner,
-                     exists=lambda _: True)
-        self.assertEqual([c[0] for c in calls], ["getent", "getent"])
+                      ["useradd", "--system", "rf983"]], run=runner)
+        self.assertEqual([c[0] for c in calls], ["getent"])
+
+    def test_missing_service_account_is_created(self):
+        calls = []
+        def runner(command, **kwargs):
+            calls.append(command)
+            result = Mock()
+            result.returncode = 2 if command[0] == "getent" else 0
+            return result
+        execute_plan([["getent", "passwd", "rf983"],
+                      ["useradd", "--system", "rf983"]], run=runner)
+        self.assertEqual([c[0] for c in calls], ["getent", "useradd"])
 
 if __name__ == "__main__":
     unittest.main()
