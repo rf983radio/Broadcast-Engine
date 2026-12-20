@@ -13,6 +13,11 @@ python3 ops/stream_healthcheck.py
 
 Optional timeout: `STREAM_CHECK_TIMEOUT` (default 10 seconds).
 
+Exit codes:
+- `0`: HTTP success and at least one response byte received.
+- `1`: request failed, non-success HTTP status, or empty response.
+- `2`: `STREAM_URL` is missing.
+
 ## Continuous stream soak check
 
 After a real public listener URL exists, use one long-lived connection:
@@ -30,3 +35,35 @@ See [Part 3 Operations Runbook](PART3-OPERATIONS.md) for deployment preflight,
 systemd startup, integrity-checked backup, verify-only restore and the daily
 backup timer. See [Backup and recovery](BACKUP_RECOVERY.md) for bundle format,
 verification and recovery limitations.
+
+Create a backup with `python3 ops/backup_bundle.py`; restore with
+`python3 ops/restore_bundle.py <bundle.zip>` after stopping the service.
+Run the deployment checks using the documented environment in the runbook.
+
+## Media audit and deployment preflight
+
+See [Media audit and deployment preflight](MEDIA_AND_PREFLIGHT.md) for the
+FFmpeg-backed media decode audit and deployment prerequisite checker.
+
+Install FFmpeg and ffprobe, then run:
+
+```sh
+python3 ops/media_audit.py /var/lib/rf983/media --timeout 180 --json-out media-audit.json
+python3 ops/preflight.py
+python3 ops/preflight.py --require-stream
+```
+
+The media audit probes each supported file and performs a full FFmpeg decode
+pass. It reports codec, sample rate, channels, duration and pass/fail totals.
+It does not check copyright, language, loudness or editorial quality.
+
+The preflight checks Python, FFmpeg/ffprobe, data/media directory access,
+SQLite integrity, operator-token length, API bind exposure and stream-source
+configuration. Source credentials are not printed. The source URL check is
+configuration-only; it does not connect to Icecast or prove that a mount can
+accept audio. `--require-stream` makes missing/invalid source configuration
+a hard failure.
+
+Neither utility proves live playback, continuous service, schedule transitions,
+listener capacity or 24/7 uptime. Keep source credentials and operator tokens
+in protected environment files; never commit them.
