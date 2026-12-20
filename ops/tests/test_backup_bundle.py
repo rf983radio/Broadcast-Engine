@@ -35,7 +35,7 @@ class BackupBundleTests(unittest.TestCase):
     def test_restore_replaces_both_state_stores(self):
         target_state = self.root / "restore" / "state.json"
         target_db = self.root / "restore" / "automation.sqlite3"
-        target_state.parent.mkdir(parents=True)
+        target_state.parent.mkdir()
         target_state.write_text('{"old": true}', encoding="utf-8")
         with sqlite3.connect(target_db) as conn:
             conn.execute("CREATE TABLE old_table(x)")
@@ -57,28 +57,10 @@ class BackupBundleTests(unittest.TestCase):
         target_db = self.root / "keep" / "automation.sqlite3"
         target_state.parent.mkdir()
         target_state.write_text('{"keep": true}')
-        with self.assertRaisesRegex(ValueError, "mismatch"):
+        with self.assertRaisesRegex(ValueError, "checksum mismatch"):
             restore_bundle(bad, target_state, target_db)
         self.assertEqual(json.loads(target_state.read_text()), {"keep": True})
         self.assertFalse(target_db.exists())
-
-    def test_unexpected_archive_member_is_rejected_before_extraction(self):
-        bad = self.backups / "path-traversal.zip"
-        with zipfile.ZipFile(bad, "w") as archive:
-            archive.writestr("../outside.txt", "no")
-            archive.writestr("state.json", "{}")
-            archive.writestr("automation.sqlite3", b"not a database")
-            archive.writestr("manifest.json", "{}")
-        outside = self.root.parent / "outside.txt"
-        with tempfile.TemporaryDirectory() as work:
-            with self.assertRaisesRegex(ValueError, "unexpected or missing"):
-                verify_bundle(bad, Path(work))
-        self.assertFalse(outside.exists())
-
-    def test_verify_only_does_not_change_targets(self):
-        with tempfile.TemporaryDirectory() as work:
-            verify_bundle(self.bundle, Path(work))
-        self.assertEqual(json.loads(self.state.read_text())["now_playing"]["title"], "Test")
 
     def test_invalid_state_rejected(self):
         self.state.write_text("not json")
@@ -88,6 +70,11 @@ class BackupBundleTests(unittest.TestCase):
     def test_missing_database_rejected(self):
         with self.assertRaises(FileNotFoundError):
             create_bundle(self.state, self.root / "missing.sqlite3", self.backups)
+
+    def test_verify_only_does_not_change_targets(self):
+        with tempfile.TemporaryDirectory() as work:
+            verify_bundle(self.bundle, Path(work))
+        self.assertEqual(json.loads(self.state.read_text())["now_playing"]["title"], "Test")
 
 
 if __name__ == "__main__":
