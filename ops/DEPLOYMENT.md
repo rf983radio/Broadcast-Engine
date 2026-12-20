@@ -20,7 +20,7 @@ See [the infrastructure blueprint](docs/self-hosted-infrastructure.md) for the t
 
 ## Persistent environment contract
 
-Copy rf983.env.example to /etc/rf983/rf983.env, set a locally generated operator token, configure the real Icecast source URL, and set RF983_PUBLIC_STREAM_URL to the public RF983 listener mount. Both independent monitoring services use this shared setting. Keep the populated file root-owned as root:rf983 with mode 0640, matching the bootstrap installer; only root and the dedicated service group may read it. Important paths:
+Copy rf983.env.example to /etc/rf983/rf983.env, set a locally generated operator token, configure the real Icecast source URL, and set RF983_PUBLIC_STREAM_URL to the public Nginx listener route `/stream` (which proxies to the private Icecast mount `/rf983.mp3`). Both independent monitoring services use this shared setting. Keep the populated file root-owned as root:rf983 with mode 0640, matching the bootstrap installer; only root and the dedicated service group may read it. Important paths:
 
 - RF983_STATE_FILE=/var/lib/rf983/state.json
 - RF983_AUTOMATION_DB=/var/lib/rf983/automation.sqlite3
@@ -29,7 +29,7 @@ Copy rf983.env.example to /etc/rf983/rf983.env, set a locally generated operator
 - RF983_MEDIA_BACKUP_DIR=/var/backups/rf983/media
 - RF983_PLAYOUT_STATUS_FILE=/var/lib/rf983/playout-status.json
 - RF983_RUNTIME_STATUS_FILE=/var/lib/rf983/runtime-status.json
-- RF983_PUBLIC_STREAM_URL=https://YOUR-RF983-HOST/rf983.mp3
+- RF983_PUBLIC_STREAM_URL=https://YOUR-RF983-HOST/stream
 
 Generate the operator token on the host with python3 -c 'import secrets; print(secrets.token_urlsafe(48))'. Never put tokens, Icecast passwords, TLS keys or credential-bearing URLs in Git, chat, issue comments or logs.
 
