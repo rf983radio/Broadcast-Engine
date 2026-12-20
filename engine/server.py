@@ -168,6 +168,21 @@ class Handler(BaseHTTPRequestHandler):
             if not self._require_operator():
                 return
             try:
+                if path == "/api/v2/monitor/status":
+                    from monitor_status import read_report
+                    self._send(200, read_report())
+                    return
+                if path == "/api/v2/monitor/history":
+                    from monitor_status import read_report
+                    from urllib.parse import parse_qs
+                    raw_limit = parse_qs(urlparse(self.path).query).get("limit", ["20"])[0]
+                    try: limit = int(raw_limit)
+                    except ValueError:
+                        self._send(400, {"error": "limit must be an integer"})
+                        return
+                    report = read_report()
+                    self._send(200, {"available": report["available"], "items": report.get("history", [])[-max(1, min(limit, 100)):]})
+                    return
                 from automation_api import dispatch
                 status, payload = dispatch("GET", self.path)
                 self._send(status, payload)

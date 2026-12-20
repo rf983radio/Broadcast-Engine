@@ -26,6 +26,7 @@ class EngineApiTests(unittest.TestCase):
         os.environ["RF983_PLAYOUT_STATUS_FILE"] = str(Path(cls.tmp.name) / "playout-status.json")
         os.environ["RF983_HEALTH_DB"] = str(Path(cls.tmp.name) / "health.sqlite3")
         os.environ["RF983_PUBLIC_STREAM_URL"] = ""
+        os.environ["RF983_MONITOR_REPORT_FILE"] = str(Path(cls.tmp.name) / "monitor-report.json")
         import server
         cls.server_module = server
         cls.httpd = server.ThreadingHTTPServer(("127.0.0.1", 18783), server.Handler)
@@ -58,6 +59,8 @@ class EngineApiTests(unittest.TestCase):
             self.assertIn("OPERATOR STUDIO", page)
             self.assertIn("livebar", page)
             self.assertIn("/api/v2/playout/status", page)
+            self.assertIn("Independent broadcast monitor", page)
+            self.assertIn("/api/v2/monitor/status", page)
             self.assertIn("Content-Security-Policy", response.headers)
             self.assertEqual(response.headers.get("Cache-Control"), "no-store")
 
@@ -232,6 +235,13 @@ class EngineApiTests(unittest.TestCase):
         self.assertEqual(status, 401)
         status, _ = self.request("/api/v2/tracks/not-real", "DELETE", auth=False)
         self.assertEqual(status, 401)
+
+    def test_monitor_api_requires_auth_and_returns_unavailable(self):
+        self.assertEqual(self.request("/api/v2/monitor/status", auth=False)[0], 401)
+        status, payload = self.request("/api/v2/monitor/status")
+        self.assertEqual(status, 200)
+        self.assertFalse(payload["available"])
+        self.assertEqual(self.request("/api/v2/monitor/history?limit=20")[0], 200)
 
 if __name__ == "__main__":
     unittest.main()
