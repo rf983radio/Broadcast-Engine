@@ -81,6 +81,12 @@ class ProductionGateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             evaluate_evidence(missing, now=self.now)
 
+    def test_malformed_audio_evidence_fails_explicitly(self):
+        malformed = dict(self.evidence)
+        malformed["audio"] = []
+        with self.assertRaises(ValueError):
+            evaluate_evidence(malformed, now=self.now)
+
     def test_audio_decode_must_be_successful_and_long_enough(self):
         self.evidence["audio"]["audio_decoded"] = False
         self.assertFalse(self.evaluate()["checks"][5]["ok"])
