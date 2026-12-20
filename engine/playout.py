@@ -139,9 +139,12 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
     current = {}
     restart_policy = RestartPolicy(initial_seconds=retry_seconds, maximum_seconds=60.0)
     watchdog = SystemdWatchdog(interval=10.0)
-    ready_sent = False
     if status:
         status.update("starting", restart_count=restart_count)
+    # READY means the local supervisor initialized, not that Icecast is reachable.
+    # Keep retrying an unavailable source without tripping systemd start timeout.
+    watchdog.ready()
+    watchdog.ping(force=True)
     try:
         while RUNNING:
             if encoder is None or encoder.poll() is not None:
@@ -156,9 +159,6 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                     time.sleep(1)
                     if encoder.poll() is not None:
                         raise RuntimeError("publisher exited during startup")
-                    if not ready_sent:
-                        watchdog.ready()
-                        ready_sent = True
                     watchdog.ping(force=True)
                 except (OSError, RuntimeError) as exc:
                     restart_count += 1
