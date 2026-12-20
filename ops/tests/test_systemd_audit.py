@@ -86,6 +86,28 @@ class SystemdAuditTests(unittest.TestCase):
             self.assertTrue(any(x["name"] == "backup_timer_persistent" and not x["ok"]
                                 for x in report["checks"]))
 
+    def test_backup_one_shot_service_does_not_require_restart_policy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.fixture_units(root)
+            path = root / "rf983-backup.service"
+            path.write_text(path.read_text().replace("Restart=no\\n", ""))
+            report = audit_units(root)
+            self.assertTrue(report["ready"], report["checks"])
+
+    def test_backup_cannot_write_outside_backup_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.fixture_units(root)
+            path = root / "rf983-backup.service"
+            path.write_text(path.read_text().replace(
+                "ReadWritePaths=/var/backups/rf983",
+                "ReadWritePaths=/var/backups/rf983 /var/lib/rf983"))
+            report = audit_units(root)
+            self.assertFalse(report["ready"])
+            self.assertTrue(any(x["name"] == "backup_destination_write_only" and not x["ok"]
+                                for x in report["checks"]))
+
     def test_wrong_backup_target_fails(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
