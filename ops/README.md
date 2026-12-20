@@ -35,3 +35,11 @@ A successful result is not proof of broadcast readiness.
 
 The actual stream URL must be supplied by the completed audio pipeline before
 this check can be run against production.
+
+## Backup and recovery
+
+See [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md) for the coordinated JSON + SQLite
+backup bundle, checksum verification, restore procedure and operational limits.
+
+Create a backup with `python3 ops/backup_bundle.py`; restore with
+`python3 ops/restore_bundle.py <bundle.zip>` after stopping the service.
