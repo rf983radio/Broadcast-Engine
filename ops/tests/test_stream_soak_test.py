@@ -6,13 +6,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from stream_soak_test import measure_stream
 
 
-class Headers(dict):
-    pass
-
-
 class FakeResponse:
     status = 200
-    headers = Headers({"Content-Type": "audio/mpeg"})
+    headers = {"Content-Type": "audio/mpeg"}
 
     def __init__(self):
         self.reads = 0
