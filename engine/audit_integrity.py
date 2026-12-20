@@ -42,36 +42,45 @@ def ensure_audit_chain(store) -> None:
                     previous = digest
             db.execute("INSERT INTO operator_audit_chain_meta VALUES(1,1)")
 
+def append_audit_in_transaction(db, *, action: str, resource: str, resource_id: str,
+                                 details: dict[str, Any], at: str | None = None) -> int:
+    """Append an audit event using the caller's active SQLite transaction."""
+    timestamp = at or datetime.now(timezone.utc).isoformat()
+    details_json = json.dumps(details, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    audit_count = db.execute("SELECT COUNT(*) FROM operator_audit").fetchone()[0]
+    chain_count = db.execute("SELECT COUNT(*) FROM operator_audit_chain").fetchone()[0]
+    previous = GENESIS
+    rows = db.execute("""SELECT a.*,c.previous_hash,c.entry_hash
+        FROM operator_audit a LEFT JOIN operator_audit_chain c ON c.audit_id=a.id
+        ORDER BY a.id""").fetchall()
+    for row in rows:
+        if row["entry_hash"] is None or row["previous_hash"] != previous:
+            raise RuntimeError("operator audit chain is invalid; refusing to append")
+        expected = _digest(row, previous)
+        if not hmac.compare_digest(expected, row["entry_hash"]):
+            raise RuntimeError("operator audit chain is invalid; refusing to append")
+        previous = row["entry_hash"]
+    if audit_count != chain_count:
+        raise RuntimeError("operator audit chain is incomplete; refusing to append")
+    cursor = db.execute("INSERT INTO operator_audit(at,action,resource,resource_id,details_json) VALUES(?,?,?,?,?)",
+        (timestamp, action, resource, resource_id, details_json))
+    audit_id = cursor.lastrowid
+    row = db.execute("SELECT * FROM operator_audit WHERE id=?", (audit_id,)).fetchone()
+    digest = _digest(row, previous)
+    db.execute("INSERT INTO operator_audit_chain VALUES(?,?,?)", (audit_id, previous, digest))
+    return int(audit_id)
+
+
 def append_audit(store, *, action: str, resource: str, resource_id: str,
                  details: dict[str, Any], at: str | None = None) -> int:
     """Append an event and its hash link atomically."""
     ensure_audit_chain(store)
-    timestamp = at or datetime.now(timezone.utc).isoformat()
-    details_json = json.dumps(details, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     with store._connect() as db:
         db.execute("BEGIN IMMEDIATE")
-        audit_count = db.execute("SELECT COUNT(*) FROM operator_audit").fetchone()[0]
-        chain_count = db.execute("SELECT COUNT(*) FROM operator_audit_chain").fetchone()[0]
-        previous = GENESIS
-        rows = db.execute("""SELECT a.*,c.previous_hash,c.entry_hash
-            FROM operator_audit a LEFT JOIN operator_audit_chain c ON c.audit_id=a.id
-            ORDER BY a.id""").fetchall()
-        for row in rows:
-            if row["entry_hash"] is None or row["previous_hash"] != previous:
-                raise RuntimeError("operator audit chain is invalid; refusing to append")
-            expected = _digest(row, previous)
-            if not hmac.compare_digest(expected, row["entry_hash"]):
-                raise RuntimeError("operator audit chain is invalid; refusing to append")
-            previous = row["entry_hash"]
-        if audit_count != chain_count:
-            raise RuntimeError("operator audit chain is incomplete; refusing to append")
-        cursor = db.execute("INSERT INTO operator_audit(at,action,resource,resource_id,details_json) VALUES(?,?,?,?,?)",
-            (timestamp, action, resource, resource_id, details_json))
-        audit_id = cursor.lastrowid
-        row = db.execute("SELECT * FROM operator_audit WHERE id=?", (audit_id,)).fetchone()
-        digest = _digest(row, previous)
-        db.execute("INSERT INTO operator_audit_chain VALUES(?,?,?)", (audit_id, previous, digest))
-        return int(audit_id)
+        return append_audit_in_transaction(
+            db, action=action, resource=resource, resource_id=resource_id,
+            details=details, at=at,
+        )
 
 def verify_audit_chain(store) -> dict[str, Any]:
     """Verify every event, predecessor link and absence of missing chain rows."""
