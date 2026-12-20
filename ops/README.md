@@ -191,15 +191,4 @@ Run `python3 ops/systemd_audit.py` before enabling RF983 services. The read-only
 
 ## Unified deployment readiness report
 
-Run `python3 ops/readiness_report.py` after host preparation and before enabling RF983 services. It combines environment-file permission/parsing checks, control environment and filesystem validation, host prerequisite checks and the installed systemd unit audit into one fail-closed report. Use `--json` for machine-readable output. See [Unified readiness report](READINESS-REPORT.md). The command is read-only and does not certify public audio or uptime.
-
-
-## Part 15 — local Icecast configuration audit
-
-Before enabling playout, run `python3 ops/icecast_config_audit.py`. This
-read-only check compares the local Icecast XML with
-`RF983_ICECAST_SOURCE_URL`: strong distinct source/admin passwords, protected
-config permissions, listener port, private control API port separation,
-explicit public `/rf983.mp3` mount, and exact publisher password agreement.
-It never prints credentials or changes the service. See
-[Icecast configuration audit](ICECAST-CONFIG-AUDIT.md).
+Run `python3 ops/readiness_report.py` after host preparation and before enabling RF983 services. It combines environment-file permission/parsing checks, control environment and filesystem validation, host prerequisite checks and the installed systemd unit audit into one fail-closed report. After activation, add `--require-running` to verify that the control, playout, monitor and watchdog services and both backup timers are active and enabled. Use `--json` for machine-readable output. See [Unified readiness report](READINESS-REPORT.md). Both modes are read-only and neither certifies public audio or uptime. The report also audits the local Icecast XML and verifies the protected configuration, strong distinct credentials, listener/control-port separation, public `/rf983.mp3` mount and publisher credential agreement. Override the XML path with `--icecast-config` when required. The Icecast check is local configuration evidence only; it does not prove public reachability or decoded listener audio.
