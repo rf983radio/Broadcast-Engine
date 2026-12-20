@@ -65,8 +65,8 @@ account is required by this topology.
 
 ## Configure the host
 
-Follow [Part 3 Operations Runbook](PART3-OPERATIONS.md) to create the service
-account and persistent directories, then configure
+Follow [Host bootstrap](HOST-BOOTSTRAP.md) to preview and prepare the service
+account, persistent directories and systemd unit installation. Then configure
 `/etc/rf983/rf983.env` from `ops/rf983.env.example`. Generate the operator
 token locally on the host:
 
