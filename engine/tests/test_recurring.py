@@ -38,6 +38,12 @@ class RecurringScheduleTests(unittest.TestCase):
         self.assertEqual(len(items),1)
         self.assertEqual(items[0]["end_at"],"2026-12-22T01:00:00+05:30")
 
+    def test_previous_day_overnight_rule_is_visible_after_midnight(self):
+        self.create(weekday=6,start_time="23:00",end_time="01:00")
+        items=self.store.occurrences("2026-12-20T23:30:00+05:30","2026-12-21T00:30:00+05:30")
+        self.assertEqual(len(items),1)
+        self.assertEqual(items[0]["end_at"],"2026-12-21T01:00:00+05:30")
+
     def test_overlapping_rules_are_reported(self):
         self.create()
         self.create(title="Second show",start_time="09:00",end_time="10:00")
