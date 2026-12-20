@@ -48,6 +48,42 @@ The correct next deployment gate is:
 
 No provider is committed. No trial credits or paid resources are acceptable. If a provider cannot meet the requirements at ₹0, record a blocker rather than silently selecting a paid plan.
 
+
+## Zero-cost provider research (checked 20 December 2026)
+
+### Website candidate: Cloudflare Pages Free
+
+Cloudflare's current Pages documentation states that static asset requests are free and unlimited on Free and paid plans. The documented Free limits include 500 builds per month, one concurrent build, up to 20,000 files per site, and a 25 MiB maximum individual asset size. This makes Pages a reasonable candidate for a genuinely static website once the website repository contains the finished buildable site. Do not route player audio or large media files through a Pages Function.
+
+Official references:
+- https://developers.cloudflare.com/pages/platform/limits/
+- https://developers.cloudflare.com/pages/functions/pricing/
+
+### Broadcast host candidate: OCI Always Free
+
+Oracle's current Always Free resource page documents:
+- Up to 2 OCPUs and 12 GB memory total for Ampere A1 Flex, within monthly free OCPU/memory-hour allocations.
+- 200 GB total block-volume storage, including boot volumes.
+- 10 TB/month outbound data transfer.
+- Resources must be Always Free eligible and compute instances must be created in the tenancy home region.
+- A1 capacity may be unavailable in a chosen availability domain/region.
+- Oracle may reclaim idle Always Free compute instances based on its published 7-day utilization criteria.
+
+This makes OCI a candidate, not a confirmed guarantee. The user's actual tenancy eligibility, home region, capacity, and billing/resource limits must be checked before provisioning. Do not upgrade to a paid account or select paid resources to work around capacity shortages.
+
+Official references:
+- https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm
+- https://www.oracle.com/cloud/free/faq/
+
+### Egress sanity check (not a capacity promise)
+
+At a constant 128 kbit/s audio bitrate, one listener consumes approximately 41.5 GB over 30 days (decimal units, before protocol overhead). A theoretical 10 TB/month egress allowance would therefore represent roughly 241 average listeners if every byte were available for audio alone. Real capacity will be lower after protocol overhead and other outbound traffic, and may be constrained by network throughput, CPU, concurrent socket handling, and provider policies. This arithmetic is only a planning bound; it is not a tested listener capacity.
+
+## Provider decision
+
+Provisional topology: Cloudflare Pages Free for static website assets, plus one OCI Always Free Linux VM for the eventual single audio pipeline and private control service. This is the most plausible zero-budget candidate found in this review, but it is **not approved for deployment** until Part 1/Part 2 blockers are cleared and the user's OCI tenancy confirms Always Free capacity in its home region. No account has been accessed and no infrastructure has been provisioned.
+
+
 ## Deployment prerequisites
 
 | Prerequisite | Current evidence | Status |
@@ -115,6 +151,7 @@ Do not call RF983 RADIO cloud-deployed or production-ready until all of the foll
 |---|---|
 | Repository baseline refreshed | Complete |
 | Candidate topology documented | Complete — provisional |
+| Provider research | Complete — candidate only; account eligibility not verified |
 | CI for existing engine tests | Implemented in this branch; pending GitHub Actions run |
 | Website hosting | Blocked on website source |
 | Audio host and stream deployment | Blocked on Part 2 audio pipeline |
