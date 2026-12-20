@@ -381,5 +381,25 @@ class EngineApiTests(unittest.TestCase):
         self.assertFalse(payload["available"])
         self.assertEqual(self.request("/api/v2/monitor/history?limit=20")[0], 200)
 
+    def test_audit_integrity_endpoint_requires_auth_and_reports_chain(self):
+        self.assertEqual(self.request("/api/v2/audit/verify", auth=False)[0], 401)
+        code, report = self.request("/api/v2/audit/verify")
+        self.assertEqual(code, 200)
+        self.assertTrue(report["valid"])
+        self.assertGreaterEqual(report["entries"], 0)
+
+    def test_create_routes_are_recorded_in_operator_audit(self):
+        media = Path(os.environ["RF983_MEDIA_ROOT"]) / "audit-fixture.mp3"
+        media.write_bytes(b"unique-audit-fixture")
+        code, track = self.request("/api/v2/tracks", "POST", {
+            "title": "Audited Track", "artist": "RF983", "language": "en",
+            "category": "pop", "path": "audit-fixture.mp3", "duration_seconds": 180
+        })
+        self.assertEqual(code, 201)
+        code, report = self.request("/api/v2/audit")
+        self.assertEqual(code, 200)
+        self.assertTrue(any(x["action"] == "create" and x["resource"] == "track"
+                            and x["resource_id"] == track["item"]["id"] for x in report["items"]))
+
 if __name__ == "__main__":
     unittest.main()

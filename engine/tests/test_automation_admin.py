@@ -6,6 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from automation import AutomationError, AutomationStore
+from audit_integrity import verify_audit_chain
 from automation_admin import (
     delete_resource, list_audit, list_playlists, update_news,
     update_playlist, update_programme, update_track,
@@ -100,6 +101,29 @@ class AutomationAdminTests(unittest.TestCase):
                 "2026-12-20T10:00:00+05:30"
             )
 
+
+    def test_audit_chain_verifies_and_detects_tampering(self):
+        from automation_admin import _audit
+        _audit(self.store, "test", "track", self.track_id, {"fields": ["title"]})
+        report = verify_audit_chain(self.store)
+        self.assertTrue(report["valid"])
+        self.assertEqual(report["entries"], 1)
+        with self.store._connect() as db:
+            db.execute("UPDATE operator_audit SET details_json='{}' WHERE id=1")
+        damaged = verify_audit_chain(self.store)
+        self.assertFalse(damaged["valid"])
+        self.assertEqual(damaged["first_invalid_id"], 1)
+
+    def test_legacy_audit_rows_are_backfilled_once(self):
+        from automation_admin import _audit
+        _audit(self.store, "legacy", "track", self.track_id, {"fields": ["artist"]})
+        with self.store._connect() as db:
+            db.execute("DROP TABLE operator_audit_chain")
+            db.execute("INSERT INTO operator_audit(at,action,resource,resource_id,details_json) VALUES(?,?,?,?,?)",
+                       ("2026-12-20T00:00:00+00:00", "legacy", "track", self.track_id, "{}"))
+        report = verify_audit_chain(self.store)
+        self.assertTrue(report["valid"])
+        self.assertEqual(report["entries"], 2)
 
 if __name__ == "__main__":
     unittest.main()

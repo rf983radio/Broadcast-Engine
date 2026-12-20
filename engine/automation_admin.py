@@ -5,16 +5,15 @@ from datetime import datetime, timezone
 from typing import Any
 
 from automation import AutomationError, AutomationStore, NEWS_LANGUAGE, parse_time
+from audit_integrity import append_audit
 
 
 def _audit(store: AutomationStore, action: str, resource: str, resource_id: str,
            details: dict[str, Any] | None = None) -> None:
-    with store._connect() as db:
-        db.execute(
-            "INSERT INTO operator_audit(at,action,resource,resource_id,details_json) VALUES(?,?,?,?,?)",
-            (datetime.now(timezone.utc).isoformat(), action, resource, resource_id,
-             __import__("json").dumps(details or {}, ensure_ascii=False, sort_keys=True)),
-        )
+    append_audit(
+        store, action=action, resource=resource, resource_id=resource_id,
+        details=details or {}, at=datetime.now(timezone.utc).isoformat(),
+    )
 
 
 def list_playlists(store: AutomationStore) -> list[dict[str, Any]]:

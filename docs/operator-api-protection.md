@@ -21,3 +21,24 @@ JSON responses include Cache-Control: no-store, X-Content-Type-Options: nosniff,
 ## Deployment requirements that remain
 
 These controls do not replace HTTPS, firewalling, a properly configured reverse proxy, secret rotation, operator-token protection, browser-session protections, or a security review. Keep the API bound to localhost unless it is deployed behind a secured TLS-terminating proxy. Never expose the operator token in public website configuration or browser-side source.
+
+
+## Tamper-evident operator audit chain
+
+Operator mutations recorded through the versioned API are stored in the local SQLite
+audit table and linked by a SHA-256 hash chain. Each entry commits to its event ID,
+UTC timestamp, action, resource, resource ID, canonical details JSON and previous
+entry hash. The append and chain record are written in one SQLite transaction.
+Legacy audit rows are chained in ID order the first time the verifier is used.
+
+The authenticated `GET /api/v2/audit/verify` endpoint checks the full chain and
+returns the event count, head hash and first invalid event ID (if any). Operator
+Studio displays this verification state beside the recent audit history. A failed
+verification is an integrity incident: preserve the database and investigate before
+continuing routine operator changes.
+
+This is tamper-evident, not immutable storage or signed provenance. A host administrator
+who can rewrite the SQLite database and application code can also rewrite the chain.
+Protect the host, keep the local database inside the service-owned data directory,
+and include it in the existing verified backup process. The chain does not record
+secrets or request bodies; event details contain field names only.
