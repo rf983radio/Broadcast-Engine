@@ -100,6 +100,9 @@ class EngineApiTests(unittest.TestCase):
         self.assertEqual(payload["item_id"], "public-track-1")
         self.assertFalse(payload["stale"])
         self.assertNotIn("error", payload)
+        legacy_now = self.request("/api/now-playing")[1]
+        self.assertEqual(legacy_now["title"], "Public Test Song")
+        self.assertEqual(legacy_now["artist"], "RF983 Artist")
         public_code, public_now = self.request("/api/public/now-playing")
         self.assertEqual(public_code, 200)
         self.assertEqual(public_now["title"], "Public Test Song")
