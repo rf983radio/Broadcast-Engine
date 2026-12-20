@@ -2,7 +2,7 @@
 
 ## Scope and current service boundary
 
-This runbook hardens the existing Linux-host control-plane deployment. The current `engine/server.py` still reports `audio_pipeline=not_connected`; it does not publish audio. These controls improve deployment safety and data recoverability, but they do not create a live radio stream.
+This runbook covers the self-hosted control plane and the separate continuous playout service. `engine/server.py` serves the operator/public API; `engine/playout.py`, supervised by `rf983-playout.service`, is the process that decodes scheduled media and publishes the single Icecast source. The API reports the local playout heartbeat separately from independent public-listener verification. A fresh `playing` heartbeat confirms the local media handoff only; it does not prove that listeners can decode the public stream.
 
 ## Persistent data contract
 
@@ -48,7 +48,7 @@ sudo systemctl status rf983-control.service
 python3 ops/control_api_check.py
 ```
 
-The service runs the preflight automatically before starting. The control API check is not a stream check. `--require-audio` must fail until a real audio pipeline is implemented and the health contract is updated.
+The control service runs its preflight automatically before starting. Enable the playout, monitor and watchdog services only after their own configuration checks pass. The control API health response is not a listener-audio acceptance test; use the independent watchdog and the production release gate for public audio evidence.
 
 ## Scheduled integrity-checked backups
 
@@ -122,6 +122,22 @@ STREAM_URL='https://YOUR-REAL-LISTENER-URL' python3 ops/listener_load_test.py --
 ```
 
 The tool opens one short sample connection per worker and reports successful/failed connections, received bytes and response latency. The default is five and the hard limit is 100. Start conservatively; this is a connection smoke test, not a sustained capacity benchmark or audio decoder.
+
+## Post-start runtime readiness audit
+
+After enabling the control, playout, monitor and watchdog services plus both
+backup timers, run the live runtime audit:
+
+```sh
+sudo python3 ops/readiness_report.py --require-running
+sudo python3 ops/readiness_report.py --require-running --json
+```
+
+The optional runtime section verifies that all four long-running services and
+both backup timers are active and enabled. It is read-only: it never starts,
+stops, enables or restarts a unit. It is a point-in-time systemd state check,
+not proof of decoded public audio, continuous uptime or listener capacity.
+Run the production release gate separately against the real listener.
 
 ## Security and operational gates
 
