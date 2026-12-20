@@ -13,10 +13,12 @@ The repository contains a dependency-free operator control API and SQLite automa
 - Multilingual playlist metadata and recent-track cooldown rotation.
 - Malayalam-only news scheduling and news-over-programme priority.
 - One-off timezone-aware programme windows and playlist selection.
+- Weekly recurring programme rules with local timezone, effective dates and overnight windows.
+- Bounded recurring occurrence expansion, overlap reports and recurring playlist selection in the next-play planner.
 - Schedule reports with overlapping-programme warnings.
 - Validated create, update and delete operations for tracks, playlists, programmes and news.
 - Audit feed for operator mutations; deleting a playlist referenced by a programme is rejected.
-- Responsive local Operator Studio at `/operator`, with catalogue, playlist, programme and Malayalam-news controls, schedule conflict reports and audit history.
+- Responsive local Operator Studio at `/operator`, with catalogue, playlist, one-off programme, recurring programme and Malayalam-news controls, schedule conflict reports and audit history.
 - Dry-run next-play preview and media-library validation.
 - Unit tests and GitHub Actions checks.
 
@@ -50,7 +52,7 @@ python -m unittest discover -s engine/tests -v
 
 - No audio pipeline, public stream endpoint or website integration is implemented.
 - The website repository currently contains only its README; no Part 1 website source is available to preserve or integrate.
-- No recurring schedule rules or full user/session authentication yet; the Operator Studio uses the shared bearer token.
+- No full user/session authentication yet; the Operator Studio uses the shared bearer token.
 - Schedule conflict reports are advisory; operators must resolve overlapping programmes.
 - No media decoder/codec validation; extension and file checks do not prove a file can play.
 - No live playback, crossfade, automatic transitions, fallback handoff, stream recovery or exactly-one-output-process enforcement yet.
