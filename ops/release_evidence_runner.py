@@ -130,7 +130,7 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
       "--soak-report",str(files["soak"]),"--listener-report",str(files["listeners"]),
       "--media-report",str(files["media"]),"--audio-report",str(files["audio"]),
       "--min-soak-seconds",str(soak_seconds),"--min-listeners",str(listeners),
-      "--min-audio-seconds",str(audio_seconds),"--max-silence-seconds",child_env.get("RF983_WATCHDOG_MAX_SILENCE_SECONDS","3"),"--report",str(files["decision"])]
+      "--min-audio-seconds",str(audio_seconds),"--max-age-hours",str(min(720,max(24,audio_seconds/3600+1))),"--max-silence-seconds",child_env.get("RF983_WATCHDOG_MAX_SILENCE_SECONDS","3"),"--report",str(files["decision"])]
     try: gate_code=_run(gate,child_env,120)
     except subprocess.TimeoutExpired: gate_code=124
     try: decision=_load_json(files["decision"])
