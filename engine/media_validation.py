@@ -6,6 +6,7 @@ They do not certify editorial content, loudness, licensing, or live playout.
 from __future__ import annotations
 
 import json
+import math
 import shutil
 import subprocess
 from pathlib import Path
@@ -18,7 +19,7 @@ def inspect_media(path: str | Path, *, ffprobe: str = "ffprobe",
                   timeout: float = 8.0) -> dict[str, Any]:
     """Inspect one audio file without a shell and return a sanitized result."""
     media = Path(path)
-    if timeout <= 0 or timeout > 60:
+    if not math.isfinite(timeout) or timeout <= 0 or timeout > 60:
         raise ValueError("timeout must be greater than zero and at most 60 seconds")
     if media.suffix.lower() not in AUDIO_EXTENSIONS:
         return {"ok": False, "state": "unsupported", "reason": "unsupported_extension"}
@@ -62,7 +63,7 @@ def inspect_media(path: str | Path, *, ffprobe: str = "ffprobe",
         duration = float(payload.get("format", {}).get("duration", 0))
         if (not isinstance(codec, str) or not codec or sample_rate < 8000
                 or sample_rate > 384000 or channels < 1 or channels > 8
-                or duration <= 0):
+                or not math.isfinite(duration) or duration <= 0):
             return {"ok": False, "state": "invalid", "reason": "invalid_audio_properties"}
     except (ValueError, TypeError, AttributeError, json.JSONDecodeError):
         return {"ok": False, "state": "invalid", "reason": "invalid_probe_output"}
