@@ -4,18 +4,18 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from audio_stream_probe import probe_stream
+from audio_stream_probe import _silence_metrics, probe_stream
 
 
 class AudioStreamProbeTests(unittest.TestCase):
-    def runner_for(self, *, decoded=20_000_000, returncode=0):
+    def runner_for(self, *, decoded=20_000_000, returncode=0, stderr=""):
         def runner(command, **kwargs):
             self.command = command
             self.kwargs = kwargs
             return subprocess.CompletedProcess(
                 command, returncode,
                 stdout=f"out_time_us={decoded}\nprogress=end\n",
-                stderr="",
+                stderr=stderr,
             )
         return runner
 
@@ -31,6 +31,35 @@ class AudioStreamProbeTests(unittest.TestCase):
         self.assertIn("-map", self.command)
         self.assertIn("0:a:0", self.command)
         self.assertEqual(self.kwargs["timeout"], 50)
+        self.assertTrue(report["silence_checked"])
+        self.assertEqual(report["max_silence_seconds"], 0)
+        self.assertIn("silencedetect=noise=-50dB:d=0.5", self.command)
+
+    def test_continuous_silence_fails_even_when_audio_decodes(self):
+        runner = self.runner_for(stderr=(
+            "[silencedetect] silence_start: 1.000\\n"
+            "[silencedetect] silence_end: 5.000 | silence_duration: 4.000\\n"
+        ))
+        report = probe_stream(
+            "https://radio.example/live", 20, 45,
+            ffmpeg="ffmpeg", runner=runner,
+        )
+        self.assertTrue(report["audio_decoded"])
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["max_silence_seconds"], 4.0)
+        self.assertEqual(report["failure_reason"], "excessive_continuous_silence")
+
+    def test_trailing_silence_is_included(self):
+        report = _silence_metrics("silence_start: 17.000\\n", 20)
+        self.assertEqual(report["max_silence_seconds"], 3.0)
+        self.assertEqual(report["silence_seconds"], 3.0)
+
+    def test_custom_silence_limit_is_enforced(self):
+        with self.assertRaises(ValueError):
+            probe_stream(
+                "https://radio.example/live", 20, 45, ffmpeg="ffmpeg",
+                runner=self.runner_for(), max_silence_seconds=0.1,
+            )
 
     def test_report_and_command_do_not_echo_url_credentials(self):
         secret_url = "https://radio.example/live?access_token=secret"
