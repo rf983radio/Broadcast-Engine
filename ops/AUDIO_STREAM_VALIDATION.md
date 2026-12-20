@@ -8,6 +8,13 @@ stronger acceptance check than an HTTP status or byte-count test: it requires
 an audio stream to be present, the decoder to exit successfully, and the
 decoded timeline to reach at least 90% of the requested sample window.
 
+The probe also runs FFmpeg `silencedetect` at -50 dB with a 0.5-second
+detection window. More than three seconds of continuous silence fails the
+probe by default, including silence that continues to the end of the sample.
+Override the threshold with `--max-silence-seconds` or
+`RF983_WATCHDOG_MAX_SILENCE_SECONDS`. Silence metrics and the configured limit
+are included in the private report.
+
 It does not prove that every listener can connect, that the stream stays
 healthy after the sample, that metadata is correct, or that the service is
 ready for 24/7 operation.
@@ -28,12 +35,12 @@ STREAM_URL='https://YOUR-PUBLIC-LISTENER/mount' \
 
 The duration is bounded to 1–3600 seconds. Timeout must exceed the duration.
 The report contains the requested and decoded duration, elapsed time, decoder
-name and a single-connection count. It never records the stream URL. Report
-files are created with mode 0600 and atomically replaced.
+name, a single-connection count and silence metrics. It never records the
+stream URL. Report files are created with mode 0600 and atomically replaced.
 
 Exit codes:
-- `0`: FFmpeg decoded the required sample window.
-- `1`: invalid configuration, connection/decode failure, timeout or report error.
+- `0`: FFmpeg decoded the required sample window and continuous silence stayed within the configured limit.
+- `1`: invalid configuration, connection/decode failure, excessive continuous silence, timeout or report error.
 - `2`: no URL supplied.
 
 ## Acceptance sequence
