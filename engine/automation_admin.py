@@ -208,9 +208,17 @@ def list_audit(store: AutomationStore, limit: int = 50) -> list[dict[str, Any]]:
             (limit,),
         ).fetchall()
     import json
+
+    def safe_details(raw: str) -> dict[str, Any]:
+        try:
+            value = json.loads(raw)
+        except (TypeError, ValueError):
+            return {"integrity_error": "malformed_details_json"}
+        return value if isinstance(value, dict) else {"integrity_error": "details_not_object"}
+
     return [{"id": r["id"], "at": r["at"], "action": r["action"],
              "resource": r["resource"], "resource_id": r["resource_id"],
-             "details": json.loads(r["details_json"])} for r in rows]
+             "details": safe_details(r["details_json"])} for r in rows]
 
 
 def schedule_report(store: AutomationStore, start_value: str, end_value: str) -> dict[str, Any]:

@@ -109,10 +109,11 @@ class AutomationAdminTests(unittest.TestCase):
         self.assertTrue(report["valid"])
         self.assertEqual(report["entries"], 1)
         with self.store._connect() as db:
-            db.execute("UPDATE operator_audit SET details_json='{}' WHERE id=1")
+            db.execute("UPDATE operator_audit SET details_json='not-json' WHERE id=1")
         damaged = verify_audit_chain(self.store)
         self.assertFalse(damaged["valid"])
         self.assertEqual(damaged["first_invalid_id"], 1)
+        self.assertEqual(list_audit(self.store)[0]["details"]["integrity_error"], "malformed_details_json")
 
     def test_legacy_audit_rows_are_backfilled_once(self):
         from automation_admin import _audit
