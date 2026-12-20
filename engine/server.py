@@ -181,6 +181,12 @@ class Handler(BaseHTTPRequestHandler):
                                  "live_status": public_live["status"]})
             elif path == "/api/live":
                 self._send(200, public_live)
+            elif path == "/api/runtime-status":
+                from runtime_status import read_status
+                status_path = Path(os.environ.get(
+                    "RF983_RUNTIME_STATUS_FILE", str(DATA_DIR / "runtime-status.json")
+                ))
+                self._send(200, read_status(status_path))
             elif path == "/api/now-playing":
                 self._send(200, dict(_STATE["now_playing"]))
             elif path == "/api/playlists":
