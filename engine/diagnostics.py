@@ -86,9 +86,7 @@ def build_report(store: Any, *, runtime_path: str | Path | None = None,
         checks.append(_check("playout_runtime", "Local playout runtime", "warn",
                              f"Runtime is {runtime_state}; it is not currently confirmed playing."))
 
-    monitor = read_report(
-        monitor_path or os.environ.get("RF983_MONITOR_REPORT_FILE"),
-        max_age=int(os.environ.get("RF983_MONITOR_REPORT_MAX_AGE", "120")))
+    monitor = read_report(monitor_path or os.environ.get("RF983_MONITOR_REPORT_FILE"))
     if not monitor.get("available"):
         checks.append(_check("independent_monitor", "Independent host monitor", "fail",
                              monitor.get("message", "Monitor report unavailable.")))
@@ -105,9 +103,12 @@ def build_report(store: Any, *, runtime_path: str | Path | None = None,
     if not watchdog.get("available"):
         checks.append(_check("public_stream_watchdog", "Public audio decode watchdog", "warn",
                              "No valid independent public-stream watchdog report is available."))
+    elif watchdog.get("stale"):
+        checks.append(_check("public_stream_watchdog", "Public audio decode watchdog", "fail",
+                             "Independent watchdog status is stale; listener audio cannot be considered verified."))
     elif watchdog.get("state") == "healthy":
         checks.append(_check("public_stream_watchdog", "Public audio decode watchdog", "pass",
-                             "Latest sampled public-stream decode state is healthy."))
+                             "Fresh independent watchdog status reports healthy audio decoding."))
     else:
         checks.append(_check("public_stream_watchdog", "Public audio decode watchdog", "fail",
                              f"Watchdog state is {watchdog.get('state', 'unknown')}."))
