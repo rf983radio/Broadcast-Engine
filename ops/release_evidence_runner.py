@@ -93,7 +93,7 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
     _private_directory(output_dir)
     run_dir=output_dir/("run-"+datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ"))
     _private_directory(run_dir)
-    child_env=dict(os.environ if env is None else env); child_env["STREAM_URL"]=stream_url; child_env["RF983_PUBLIC_STREAM_URL"]=stream_url
+    child_env=dict(os.environ if env is None else env); child_env["STREAM_URL"]=stream_url; child_env["RF983_PUBLIC_STREAM_URL"]=stream_url; child_env["RF983_PUBLIC_STREAM_URL"]=stream_url
     py=sys.executable
     files={k:run_dir/(k+".json") for k in ("host","monitor","soak","listeners","media","audio","decision")}
     steps=[]
@@ -133,12 +133,15 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
         steps.append({"name":name,"exit_code":code})
     # Cover the soak and audio windows plus a one-hour safety margin.
     max_age_hours = min(720, max(24, math.ceil((soak_seconds + audio_seconds) / 3600 + 1)))
+    # Six producers may run sequentially; retain a full evidence window for their worst-case timeouts.
+    estimated_run_seconds = (6 * command_timeout) + 120
+    max_age_hours = min(720, max(24, (estimated_run_seconds + 3599) // 3600 + 1))
     gate=[py,str(OPS/"production_gate.py"),
       "--host-report",str(files["host"]),"--monitor-report",str(files["monitor"]),
       "--soak-report",str(files["soak"]),"--listener-report",str(files["listeners"]),
       "--media-report",str(files["media"]),"--audio-report",str(files["audio"]),
       "--min-soak-seconds",str(soak_seconds),"--min-listeners",str(listeners),
-      "--min-audio-seconds",str(audio_seconds),"--max-age-hours",str(min(720,max(24,math.ceil(audio_seconds/3600+1)))),"--max-silence-seconds",child_env.get("RF983_WATCHDOG_MAX_SILENCE_SECONDS","3"),"--report",str(files["decision"])]
+      "--min-audio-seconds",str(audio_seconds),"--max-age-hours",str(max_age_hours),"--max-silence-seconds",child_env.get("RF983_WATCHDOG_MAX_SILENCE_SECONDS","3"),"--report",str(files["decision"])]
     try: gate_code=_run(gate,child_env,120)
     except subprocess.TimeoutExpired: gate_code=124
     try: decision=_load_json(files["decision"])
