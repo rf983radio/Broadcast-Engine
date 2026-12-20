@@ -79,6 +79,8 @@ class EngineApiTests(unittest.TestCase):
             self.assertIn("/api/v2/watchdog/status", page)
             self.assertIn("Content-Security-Policy", response.headers)
             self.assertEqual(response.headers.get("Cache-Control"), "no-store")
+            self.assertEqual(response.headers.get("X-Content-Type-Options"), "nosniff")
+            self.assertEqual(response.headers.get("X-Frame-Options"), "DENY")
 
     def test_health_and_metadata(self):
         status, health = self.request("/health")
@@ -89,6 +91,30 @@ class EngineApiTests(unittest.TestCase):
     def test_operator_auth_required(self):
         status, _ = self.request("/api/playlists", "POST", {"name": "Test"}, auth=False)
         self.assertEqual(status, 401)
+
+    def test_operator_json_body_requires_json_content_type(self):
+        data = json.dumps({"name": "Rejected"}).encode()
+        req = Request(self.base + "/api/playlists", data=data, method="POST",
+                      headers={"Authorization": "Bearer test-token", "Content-Type": "text/plain"})
+        try:
+            urlopen(req)
+            self.fail("expected HTTP 400")
+        except HTTPError as exc:
+            self.assertEqual(exc.code, 400)
+            self.assertIn("application/json", json.loads(exc.read())["error"])
+
+    def test_operator_rate_limit_returns_retry_after(self):
+        from request_guard import RequestRateLimiter
+        original = self.server_module._OPERATOR_LIMITER
+        self.server_module._OPERATOR_LIMITER = RequestRateLimiter(limit=2, window_seconds=60)
+        try:
+            self.assertEqual(self.request("/api/v2/monitor/status")[0], 200)
+            self.assertEqual(self.request("/api/v2/monitor/status")[0], 200)
+            code, payload = self.request("/api/v2/monitor/status")
+            self.assertEqual(code, 429)
+            self.assertGreaterEqual(payload["retry_after"], 1)
+        finally:
+            self.server_module._OPERATOR_LIMITER = original
 
     def test_playlist_create_and_persist(self):
         status, result = self.request("/api/playlists", "POST", {"name": "World Mix", "track_ids": []})
