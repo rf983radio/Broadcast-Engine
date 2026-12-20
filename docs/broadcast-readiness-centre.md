@@ -18,4 +18,4 @@ The report returns `ready`, `degraded` or `blocked`, plus per-check `pass`, `war
 
 A configured public URL is deliberately only a warning: this endpoint does not connect to it. Use the separate stream probe and independent audio decode watchdog for listener-side checks. A healthy local playout status is not proof of listener playback. This snapshot does not test cloud uptime, listener capacity, long-duration stability or 24/7 operation.
 
-A missing/stale runtime or independent monitor blocks readiness. A missing watchdog is a warning, never a success. The report is an operator diagnostic aid, not a deployment approval or production certification.
+A missing/stale runtime or independent monitor blocks readiness. A missing watchdog is a warning, never a success; an invalid, future-dated or stale watchdog report blocks readiness. Runtime and monitor reports also reject future-dated timestamps, and local status readers enforce bounded file sizes. The report is an operator diagnostic aid, not a deployment approval or production certification.
