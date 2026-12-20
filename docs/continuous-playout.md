@@ -64,9 +64,9 @@ manager. The program does not print the source URL.
 - Item transitions are sequential PCM handoffs. This milestone does not
   implement crossfades, loudness normalization, metadata/ICY title updates,
   live microphone input, or operator skip/pause controls.
-- A corrupt/unreadable item is skipped. A failed Icecast publisher is restarted
-  after a delay. This is not yet a complete watchdog: repeated failures do not
-  currently use exponential backoff or a circuit breaker.
+- A corrupt/unreadable item is skipped. Publisher failures use bounded exponential
+  backoff with a 60-second ceiling. This is process-local recovery, not a
+  process supervisor or distributed failover.
 - The runtime currently writes music play history after the first PCM chunk is
   accepted by the encoder pipe. This is an output handoff acknowledgement, not
   proof that a remote listener heard the item. News and fallback items are not
@@ -105,3 +105,20 @@ the Python process itself, coordinate multiple hosts, or replace systemd (or
 another host process supervisor). The restart counter is cumulative for the
 current runtime process; the delay counter resets after successful publisher
 startup.
+
+
+## Operator health and incident history
+
+The authenticated control API exposes `GET /api/v2/health` and
+`GET /api/v2/incidents`. Health evaluation distinguishes a fresh active
+media handoff, transitional/idle states, and stale/offline/recovering states.
+The incident ledger stores a deduplicated SQLite history: repeated observations
+update the active incident count, a changed condition resolves the previous
+incident, and a healthy observation resolves the active incident.
+
+Health observations are request-driven: the ledger is evaluated when an
+operator or monitoring client polls `/api/v2/health`. This is not a background
+monitor, notification service, or proof that a remote listener can hear audio.
+The `playing` state confirms the local runtime is handing PCM to its encoder,
+not successful public delivery. Configure `RF983_HEALTH_DB` to move the
+incident database from its default `engine/data/health.sqlite3` location.
