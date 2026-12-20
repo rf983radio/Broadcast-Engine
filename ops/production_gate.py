@@ -154,8 +154,15 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
         total = _count(media.get("total"), "media total")
         passed = _count(media.get("passed"), "media passed")
         failed = _count(media.get("failed"), "media failed")
-        media_ok = total > 0 and passed == total and failed == 0
-        add("media_decode_audit", media_ok, f"{passed}/{total} media files decoded successfully" if media_ok else "media library is empty or one or more files failed decode audit")
+        counts_consistent = passed <= total and passed + failed == total
+        media_ok = total > 0 and counts_consistent and passed == total and failed == 0
+        add(
+            "media_decode_audit",
+            media_ok,
+            f"{passed}/{total} media files decoded successfully"
+            if media_ok
+            else "media library is empty, media counts are inconsistent, or one or more files failed decode audit",
+        )
     except (TypeError, ValueError, OverflowError):
         add("media_decode_audit", False, "media audit counts or timestamp are invalid")
 
