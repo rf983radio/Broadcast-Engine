@@ -18,6 +18,11 @@ class EngineApiTests(unittest.TestCase):
         os.environ["RF983_OPERATOR_TOKEN"] = "test-token"
         os.environ["RF983_HOST"] = "127.0.0.1"
         os.environ["RF983_PORT"] = "18783"
+        media = Path(cls.tmp.name) / "media"
+        media.mkdir()
+        (media / "fixture.mp3").write_bytes(b"fake-audio-fixture")
+        os.environ["RF983_MEDIA_ROOT"] = str(media)
+        os.environ["RF983_AUTOMATION_DB"] = str(Path(cls.tmp.name) / "automation.sqlite3")
         import server
         cls.server_module = server
         cls.httpd = server.ThreadingHTTPServer(("127.0.0.1", 18783), server.Handler)
@@ -62,6 +67,26 @@ class EngineApiTests(unittest.TestCase):
     def test_invalid_playlist_track_ids_rejected(self):
         status, _ = self.request("/api/playlists", "POST", {"name": "Bad", "track_ids": "not-list"})
         self.assertEqual(status, 400)
+
+    def test_v2_automation_routes_require_authentication(self):
+        status, _ = self.request("/api/v2/tracks", auth=False)
+        self.assertEqual(status, 401)
+
+    def test_v2_track_playlist_and_preview(self):
+        status, track = self.request("/api/v2/tracks", "POST", {
+            "title": "Fixture Song", "artist": "RF983 Test", "language": "en",
+            "category": "pop", "path": "fixture.mp3", "duration_seconds": 180
+        })
+        self.assertEqual(status, 201)
+        playlist_status, playlist = self.request("/api/v2/playlists", "POST", {
+            "name": "API Test Playlist", "track_ids": [track["item"]["id"]]
+        })
+        self.assertEqual(playlist_status, 201)
+        preview_status, preview = self.request(
+            "/api/v2/automation/next?playlist_id=" + playlist["id"] + "&cooldown_tracks=0"
+        )
+        self.assertEqual(preview_status, 200)
+        self.assertEqual(preview["decision"]["item_id"], track["item"]["id"])
 
     def test_news_is_marked_malayalam(self):
         status, result = self.request("/api/news", "POST", {
