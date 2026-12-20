@@ -10,8 +10,8 @@ from typing import Any
 from monitor_status import read_report
 from watchdog_status import read_events
 
-_SECRET = re.compile(r"(?i)(bearer\\s+)[^\\s,;]+|(token|password|secret|authorization)(\\s*[:=]\\s*)[^\\s,;]+")
-_URL = re.compile(r"https?://\\S+", re.IGNORECASE)
+_SECRET = re.compile(r"(?i)(bearer\s+)[^\s,;]+|(token|password|secret|authorization)(\s*[:=]\s*)[^\s,;]+")
+_URL = re.compile(r"https?://\S+", re.IGNORECASE)
 
 
 def _safe_text(value: Any, maximum: int = 180) -> str:
@@ -19,7 +19,7 @@ def _safe_text(value: Any, maximum: int = 180) -> str:
         return ""
     text = _URL.sub("[endpoint redacted]", value)
     text = _SECRET.sub(lambda m: (m.group(1) or "") + (m.group(2) or "") + (m.group(3) or "") + "[redacted]", text)
-    return "".join(ch for ch in text if ch >= " " or ch in "\\t")[:maximum]
+    return "".join(ch for ch in text if ch >= " " or ch in "\t")[:maximum]
 
 
 def _timestamp(value: Any) -> datetime | None:
