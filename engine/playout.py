@@ -145,7 +145,6 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                     encoder = None
                     time.sleep(delay)
                     continue
-                restart_policy.reset()
             decision = store.next_decision(
                 playlist_id, __import__("datetime").datetime.now().astimezone(),
                 fallback_path=fallback_path, cooldown_tracks=cooldown_tracks,
@@ -201,8 +200,10 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                                       restart_count=restart_count)
                     print(f"Media decode failed for item {decision.item_id}; skipping", file=sys.stderr)
                 elif decision.kind != "music":
+                    restart_policy.reset()
                     print(f"Completed {decision.kind}: {decision.title}", file=sys.stderr)
                 else:
+                    restart_policy.reset()
                     print(f"Completed music: {decision.title}", file=sys.stderr)
             except (BrokenPipeError, OSError, RuntimeError) as exc:
                 print(f"Playout output interrupted: {type(exc).__name__}", file=sys.stderr)
