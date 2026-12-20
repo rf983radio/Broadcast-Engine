@@ -5,12 +5,12 @@ import argparse,json,subprocess
 from typing import Callable
 UNIT_POLICY={
 "rf983-control.service":{"restart":"on-failure","rw":{"/var/lib/rf983"},"ro":set()},
-"rf983-playout.service":{"restart":"on-failure","rw":{"/var/lib/rf983"},"ro":{"/opt/rf983/Broadcast-Engine"}},
+"rf983-playout.service":{"restart":"on-failure","rw":{"/var/lib/rf983"},"ro":{"/opt/rf983/Broadcast-Engine"},"type":"notify","notify_access":"main","watchdog":"30s"},
 "rf983-monitor.service":{"restart":"always","rw":{"/var/lib/rf983"},"ro":{"/opt/rf983/Broadcast-Engine"}},
 "rf983-watchdog.service":{"restart":"always","rw":{"/var/lib/rf983","/var/log/rf983"},"ro":set()},
 "rf983-backup.service":{"restart":None,"rw":{"/var/backups/rf983"},"ro":{"/var/lib/rf983"}},
 "rf983-media-backup.service":{"restart":None,"rw":{"/var/backups/rf983/media"},"ro":{"/var/lib/rf983/media"}}}
-PROPERTIES=("LoadState","FragmentPath","NeedDaemonReload","User","Group","NoNewPrivileges","PrivateTmp","ProtectSystem","ProtectHome","UMask","Restart","ReadWritePaths","ReadOnlyPaths")
+PROPERTIES=("LoadState","FragmentPath","NeedDaemonReload","User","Group","NoNewPrivileges","PrivateTmp","ProtectSystem","ProtectHome","UMask","Restart","ReadWritePaths","ReadOnlyPaths","Type","NotifyAccess","WatchdogUSec")
 def parse_properties(output):
  result={}
  for line in output.splitlines():
@@ -35,6 +35,10 @@ def audit_effective_units(runner:Callable=subprocess.run,*,timeout:float=8.0,uni
   for key,wanted in expected.items():
    actual=values[key].lower() if key in {"LoadState","NeedDaemonReload","ProtectSystem","UMask"} else values[key]
    add(unit+"_"+key,actual==wanted,key+" matches RF983 policy" if actual==wanted else key+" violates RF983 policy")
+  if policy.get("type"):
+   for key,wanted in (("Type",policy["type"]),("NotifyAccess",policy["notify_access"]),("WatchdogUSec",policy["watchdog"])):
+    ok=values[key]==wanted
+    add(unit+"_"+key,ok,key+" matches RF983 watchdog policy" if ok else key+" violates RF983 watchdog policy")
   for key in ("NoNewPrivileges","PrivateTmp","ProtectHome"):
    ok=values[key].lower() in {"yes","true","1"}
    add(unit+"_"+key,ok,key+" enabled" if ok else key+" must be enabled")

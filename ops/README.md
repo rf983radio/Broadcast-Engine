@@ -208,3 +208,17 @@ Before public launch, run `python3 ops/edge_preflight.py --json`. This read-only
 ## Part 16 — effective systemd security audit
 
 The static unit audit cannot detect local systemd drop-in overrides. Run `python3 ops/effective_systemd_audit.py --json` on the RF983 host to inspect effective loaded properties for all six services, including identity, hardening, restart policy and exact writable/read-only path boundaries. The post-activation readiness command (`python3 ops/readiness_report.py --require-running --json`) includes this audit automatically. It is read-only and fails closed; see [Effective systemd security audit](EFFECTIVE-SYSTEMD-AUDIT.md).
+
+
+## Part 17 — systemd stalled-playout watchdog
+
+The continuous playout service is a systemd `Type=notify` unit with a
+30-second watchdog. The runtime reports readiness after its local supervisor initializes,
+even while Icecast is temporarily unavailable, and sends progress heartbeats
+during publisher retries, active playout, scheduling and idle waits. A blocked local loop is terminated and restarted by systemd;
+ordinary publisher failures continue to use the runtime's bounded retry policy.
+This does not restart playout for a listener-only watchdog failure and does not
+prove that public audio is healthy. After updating the host checkout, run
+`sudo systemctl daemon-reload`, restart `rf983-playout.service`, then inspect
+its status and journal. The static and effective systemd audits enforce the
+notify/watchdog configuration. See [continuous playout](../docs/continuous-playout.md).
