@@ -1,52 +1,69 @@
-# RF983 Radio stream health check
+# RF983 Radio operational checks
+
+## Point-in-time stream check
 
 This utility performs a lightweight HTTP check against the configured audio
-stream endpoint. It uses only the Python standard library.
-
-## Configure
-
-Linux/macOS:
+stream endpoint. It verifies a successful response and at least one byte; it
+does not decode audio or prove continuous operation.
 
 ```sh
-export STREAM_URL="https://your-stream-host.example/live"
+export STREAM_URL="https://your-real-listener-url"
 python3 ops/stream_healthcheck.py
 ```
 
-Windows PowerShell:
+Optional timeout: `STREAM_CHECK_TIMEOUT` (default 10 seconds).
 
-```powershell
-$env:STREAM_URL = "https://your-stream-host.example/live"
-python ops/stream_healthcheck.py
-```
-
-Optional timeout in seconds: set `STREAM_CHECK_TIMEOUT` (default: `10`).
-
-## Exit codes
-
+Exit codes:
 - `0`: HTTP success and at least one response byte received.
 - `1`: request failed, non-success HTTP status, or empty response.
 - `2`: `STREAM_URL` is missing.
 
-## Limitations
+## Continuous stream soak check
 
-This is a point-in-time endpoint check. It does not verify audio decoding,
-programme scheduling, metadata correctness, listener capacity, or 24/7 uptime.
-A successful result is not proof of broadcast readiness.
+After a real public listener URL exists, use one long-lived connection:
 
-The actual stream URL must be supplied by the completed audio pipeline before
-this check can be run against production.
+```sh
+STREAM_URL="https://your-real-listener-url" python3 ops/stream_soak_test.py --duration 3600 --timeout 15 --report /tmp/rf983-soak.json
+```
 
-## Backup and recovery
+The report includes elapsed time, bytes received, average transfer rate and
+connection count. It does not decode audio or test concurrent listeners.
 
-See [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md) for the coordinated JSON + SQLite
-backup bundle, checksum verification, restore procedure and operational limits.
+## Host and recovery checks
+
+See [Part 3 Operations Runbook](PART3-OPERATIONS.md) for deployment preflight,
+systemd startup, integrity-checked backup, verify-only restore and the daily
+backup timer. See [Backup and recovery](BACKUP_RECOVERY.md) for bundle format,
+verification and recovery limitations.
 
 Create a backup with `python3 ops/backup_bundle.py`; restore with
 `python3 ops/restore_bundle.py <bundle.zip>` after stopping the service.
+Run the deployment checks using the documented environment in the runbook.
 
 ## Media audit and deployment preflight
 
-See [MEDIA_AND_PREFLIGHT.md](MEDIA_AND_PREFLIGHT.md) for the FFmpeg-backed
-media decode audit and the deployment prerequisite checker. Run
-`python3 ops/preflight.py` before deployment and
-`python3 ops/media_audit.py /path/to/media` to inspect the media library.
+See [Media audit and deployment preflight](MEDIA_AND_PREFLIGHT.md) for the
+FFmpeg-backed media decode audit and deployment prerequisite checker.
+
+Install FFmpeg and ffprobe, then run:
+
+```sh
+python3 ops/media_audit.py /var/lib/rf983/media --timeout 180 --json-out media-audit.json
+python3 ops/preflight.py
+python3 ops/preflight.py --require-stream
+```
+
+The media audit probes each supported file and performs a full FFmpeg decode
+pass. It reports codec, sample rate, channels, duration and pass/fail totals.
+It does not check copyright, language, loudness or editorial quality.
+
+The preflight checks Python, FFmpeg/ffprobe, data/media directory access,
+SQLite integrity, operator-token length, API bind exposure and stream-source
+configuration. Source credentials are not printed. The source URL check is
+configuration-only; it does not connect to Icecast or prove that a mount can
+accept audio. `--require-stream` makes missing/invalid source configuration
+a hard failure.
+
+Neither utility proves live playback, continuous service, schedule transitions,
+listener capacity or 24/7 uptime. Keep source credentials and operator tokens
+in protected environment files; never commit them.
