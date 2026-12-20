@@ -184,3 +184,8 @@ not off-host disaster recovery.
 ## Part 13 — isolated backup recovery rehearsal
 
 Before relying on a state/database backup, run `python3 ops/backup_recovery_drill.py /path/to/rf983-backup.zip`. The drill invokes the existing restore verifier using temporary targets, then checks restored JSON, SQLite integrity and owner-only permissions. Add `--json` for a machine-readable report. It does not replace live files or contact external services. See [Backup and recovery](BACKUP_RECOVERY.md) for its scope and limitations.
+
+
+## Systemd deployment audit
+
+Run `python3 ops/systemd_audit.py` before enabling RF983 services. The read-only, fail-closed audit checks the six installed service/timer files for the dedicated service identity, systemd isolation, restart policy, bounded writable paths and persistent backup timer. Use `--json` for machine-readable output. See [Systemd deployment audit](SYSTEMD-AUDIT.md). It does not inspect a running host or certify public audio/uptime.
