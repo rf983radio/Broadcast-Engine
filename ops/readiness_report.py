@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""Combine RF983 local deployment checks into one redacted readiness report.
+
+This command is read-only: it does not start services, edit configuration,
+open ports, or contact external services.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import stat
+import sys
+from pathlib import Path
+from typing import Callable, Mapping
+
+from deployment_preflight import validate_environment
+from self_hosted_preflight import run_preflight
+from systemd_audit import audit_units
+
+_ENV_KEY = re.compile(r"^[A-Z][A-Z0-9_]*$")
+
+
+def load_environment_file(path: str | Path) -> tuple[dict[str, str], list[dict]]:
+    """Read simple KEY=value entries without shell evaluation or secret output."""
+    file_path = Path(path)
+    values: dict[str, str] = {}
+    checks: list[dict] = []
+    try:
+        metadata = file_path.stat()
+        if not stat.S_ISREG(metadata.st_mode):
+            raise OSError("not a regular file")
+        mode_ok = not (stat.S_IMODE(metadata.st_mode) & 0o027)
+        checks.append({
+            "name": "environment_file_permissions",
+            "ok": mode_ok,
+            "detail": "environment file has no group-write or world permissions"
+            if mode_ok else "environment file must not be group-writable or world-accessible",
+        })
+        content = file_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        return {}, [{
+            "name": "environment_file_readable",
+            "ok": False,
+            "detail": f"environment file is missing or unreadable ({type(exc).__name__})",
+        }]
+
+    for number, raw in enumerate(content.splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if "=" not in line:
+            checks.append({"name": f"environment_line_{number}", "ok": False,
+                           "detail": "line must use KEY=value format"})
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        if not _ENV_KEY.fullmatch(key):
+            checks.append({"name": f"environment_line_{number}", "ok": False,
+                           "detail": "environment variable name is invalid"})
+            continue
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+            value = value[1:-1]
+        values[key] = value
+    checks.append({"name": "environment_file_readable", "ok": True,
+                   "detail": "environment file parsed without shell evaluation"})
+    return values, checks
+
+
+def collect_readiness(
+    *,
+    env_file: str | Path = "/etc/rf983/rf983.env",
+    unit_dir: str | Path = "/etc/systemd/system",
+    process_env: Mapping[str, str] | None = None,
+    host_check: Callable = run_preflight,
+    deployment_check: Callable = validate_environment,
+    units_check: Callable = audit_units,
+) -> dict:
+    file_env, file_checks = load_environment_file(env_file)
+    merged_env = dict(file_env)
+    merged_env.update(dict(os.environ if process_env is None else process_env))
+
+    deployment_problems = deployment_check(merged_env, check_filesystem=True)
+    deployment_checks = [
+        {"name": f"deployment_{index + 1}", "ok": False, "detail": problem}
+        for index, problem in enumerate(deployment_problems)
+    ]
+    if not deployment_checks:
+        deployment_checks = [{"name": "deployment_environment", "ok": True,
+                              "detail": "control environment and filesystem checks passed"}]
+
+    host_report = host_check(merged_env)
+    unit_report = units_check(unit_dir)
+    sections = {
+        "environment_file": {"ready": all(x["ok"] for x in file_checks), "checks": file_checks},
+        "deployment_environment": {"ready": not deployment_problems, "checks": deployment_checks},
+        "host_preflight": host_report,
+        "systemd_units": unit_report,
+    }
+    failed = sum(1 for section in sections.values()
+                 for item in section.get("checks", []) if not item.get("ok", False))
+    return {
+        "schema_version": 1,
+        "ready": failed == 0 and all(section.get("ready", False) for section in sections.values()),
+        "passed": sum(1 for section in sections.values()
+                      for item in section.get("checks", []) if item.get("ok", False)),
+        "failed": failed,
+        "sections": sections,
+        "scope": (
+            "read-only local readiness report; does not start or change services, "
+            "configure DNS/TLS/firewall, decode public listener audio, or certify uptime"
+        ),
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--env-file", default="/etc/rf983/rf983.env")
+    parser.add_argument("--unit-dir", default="/etc/systemd/system")
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args()
+    report = collect_readiness(env_file=args.env_file, unit_dir=args.unit_dir)
+    if args.json:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    else:
+        for section_name, section in report["sections"].items():
+            print(f"\n[{section_name}] {'READY' if section['ready'] else 'BLOCKED'}")
+            for item in section["checks"]:
+                print(f"  [{'PASS' if item['ok'] else 'FAIL'}] {item['name']}: {item['detail']}")
+        print(f"\nSummary: {report['passed']} passed, {report['failed']} failed")
+        print(report["scope"])
+    return 0 if report["ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

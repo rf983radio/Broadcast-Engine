@@ -1,0 +1,31 @@
+# Unified RF983 deployment readiness report
+
+The readiness report combines four read-only checks into one decision:
+
+1. Environment-file readability and safe permissions.
+2. Control API environment and filesystem validation.
+3. Host readiness (Python, FFmpeg MP3 encoder, Icecast, private source URL,
+   service account paths and active Icecast service).
+4. Installed systemd service/timer static audit.
+
+Run it after host preparation and before enabling the RF983 services:
+
+```sh
+sudo -u root python3 /opt/rf983/Broadcast-Engine/ops/readiness_report.py
+sudo -u root python3 /opt/rf983/Broadcast-Engine/ops/readiness_report.py --json
+```
+
+The environment file parser accepts simple `KEY=value` entries only. It never
+executes shell content or prints secret values. Process environment variables
+override values from the file. The file must not be group-writable or
+world-accessible; the normal bootstrap mode is `0640` (root:rf983).
+
+A failed check blocks the overall ready result. Fix each reported issue and
+rerun the report. It does not repair the host automatically.
+
+## Safety boundary
+
+This report is read-only. It does not start/stop/enable services, edit
+configuration, open firewall ports, configure DNS/TLS, contact external
+services, decode public listener audio, or certify uptime. A READY result means
+only that the included local checks passed at the time they ran.

@@ -187,3 +187,8 @@ Before relying on a state/database backup, run `python3 ops/backup_recovery_dril
 ## Systemd deployment audit
 
 Run `python3 ops/systemd_audit.py` before enabling RF983 services. The read-only, fail-closed audit checks the six installed service/timer files for the dedicated service identity, systemd isolation, restart policy, bounded writable paths and persistent backup timer. Use `--json` for machine-readable output. See [Systemd deployment audit](SYSTEMD-AUDIT.md). It does not inspect a running host or certify public audio/uptime.
+
+
+## Unified deployment readiness report
+
+Run `python3 ops/readiness_report.py` after host preparation and before enabling RF983 services. It combines environment-file permission/parsing checks, control environment and filesystem validation, host prerequisite checks and the installed systemd unit audit into one fail-closed report. Use `--json` for machine-readable output. See [Unified readiness report](READINESS-REPORT.md). The command is read-only and does not certify public audio or uptime.
