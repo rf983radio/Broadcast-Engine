@@ -42,6 +42,9 @@ Optional:
 - `RF983_PLAYOUT_STATUS_FILE`: default `RF983_DATA_DIR/playout-status.json`.
 - `RF983_SILENCE_THRESHOLD_DBFS`: RMS silence threshold, default `-55` dBFS.
 - `RF983_SILENCE_HOLD_SECONDS`: sustained silence warning duration, default `15` seconds.
+- `RF983_CLIP_THRESHOLD`: signed 16-bit sample threshold for clipping detection, default `32760`.
+- `RF983_CLIP_RATIO`: minimum fraction of near-full-scale samples per PCM chunk, default `0.001` (0.1%).
+- `RF983_CLIP_HOLD_SECONDS`: continuous clipping duration before warning, default `2` seconds.
 
 Start from the repository root:
 
@@ -65,7 +68,8 @@ manager. The program does not print the source URL.
   resampled to a common PCM format.
 - Item transitions are sequential PCM handoffs. This milestone does not
   implement crossfades, loudness normalization, live microphone input, or
-  operator skip/pause controls. Dynamic ICY metadata is an optional admin API
+  operator skip/pause controls. The runtime measures decoded PCM peak level and
+  sustained clipping, but does not alter gain or prove listener-side quality. Dynamic ICY metadata is an optional admin API
   update at item transitions and depends on configured Icecast admin credentials.
 - A corrupt/unreadable item is skipped. Publisher failures use bounded exponential
   backoff with a 60-second ceiling. This is process-local recovery, not a
@@ -172,3 +176,18 @@ metadata exists. Metadata update failures are logged without stopping audio.
 If the credentials are absent, local/public now-playing metadata still updates
 but Icecast listener metadata is not changed. Confirm the admin endpoint and
 permissions with the actual Icecast version before enabling this in production.
+
+## Audio quality telemetry
+
+The decoder emits signed 16-bit little-endian PCM. During each media item the
+runtime measures RMS level and peak level, counts samples at or above the
+configured near-full-scale threshold, and tracks sustained clipping. A clipping
+warning requires the clipped-sample ratio to exceed the configured ratio for
+the configured hold duration; a clean chunk resets the timer. The values are
+written to the atomic playout status document and shown in Operator Studio.
+
+Health polling records `sustained_audio_clipping` as a degraded condition,
+separately from sustained silence. These diagnostics are measured before the
+persistent encoder, not from a decoded public listener stream. They do not
+normalise loudness, repair clipped source audio, inspect true-peak inter-sample
+overs, or guarantee what listeners receive.
