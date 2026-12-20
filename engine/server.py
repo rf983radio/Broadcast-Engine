@@ -288,6 +288,10 @@ class Handler(BaseHTTPRequestHandler):
                     from playout_control import read_command_result
                     self._send(200, read_command_result())
                     return
+                if path == "/api/v2/backups/status":
+                    from backup_status import read_backup_status
+                    self._send(200, read_backup_status())
+                    return
                 if path == "/api/v2/diagnostics":
                     from automation_api import STORE
                     from diagnostics import build_report
