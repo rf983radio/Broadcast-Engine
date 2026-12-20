@@ -192,7 +192,19 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/live":
                 self._send(200, public_live)
             elif path == "/api/now-playing":
-                self._send(200, dict(_STATE["now_playing"]))
+                now = RuntimeStatus.read(status_path)
+                active = not now.get("stale") and now.get("state") == "playing"
+                self._send(200, {
+                    "status": "playing" if active else "offline",
+                    "title": now.get("title") if active else None,
+                    "artist": now.get("artist") if active else None,
+                    "kind": now.get("kind") if active else None,
+                    "language": now.get("language") if active else None,
+                    "programme": now.get("programme") if active else None,
+                    "started_at": now.get("started_at") if active else None,
+                    "updated_at": now.get("updated_at"),
+                    "stale": not active,
+                })
             elif path == "/api/playlists":
                 self._send(200, {"items": _STATE["playlists"]})
             elif path == "/api/programmes":
