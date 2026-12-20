@@ -22,6 +22,26 @@ class PlayoutControlTests(unittest.TestCase):
         self.assertEqual(result["state"],"accepted")
         self.assertEqual(result["command_id"],queued["command_id"])
         self.assertFalse(self.command.exists())
+
+    def test_audit_callback_runs_before_command_becomes_visible(self):
+        events = []
+        queued = enqueue_skip(
+            status_path=self.status, command_path=self.command, result_path=self.result,
+            on_requested=lambda command: events.append(command["id"]),
+        )
+        self.assertEqual(events, [queued["command_id"]])
+        self.assertTrue(self.command.is_file())
+
+    def test_audit_callback_failure_prevents_command_enqueue(self):
+        def reject(_command):
+            raise RuntimeError("audit unavailable")
+        with self.assertRaisesRegex(RuntimeError, "audit unavailable"):
+            enqueue_skip(
+                status_path=self.status, command_path=self.command, result_path=self.result,
+                on_requested=reject,
+            )
+        self.assertFalse(self.command.exists())
+
     def test_skip_requires_fresh_playing_runtime(self):
         RuntimeStatus(self.status).update("idle")
         with self.assertRaisesRegex(ValueError,"fresh track"):
