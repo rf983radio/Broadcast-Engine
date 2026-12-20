@@ -35,3 +35,23 @@ Exit codes: `0` = GO, `1` = NO_GO because one or more acceptance checks failed, 
 A GO means only that the supplied, recent evidence met the configured gates at evaluation time. It is not a capacity certification, independent audio decode of the live stream, copyright/editorial approval, a 24/7 uptime guarantee, proof of a successful cloud deployment, or proof that hosting is genuinely free. The listener test is a bounded connection smoke test; the stream soak measures byte delivery. Preserve the original evidence, verify audio separately, and run a longer supervised soak before public launch.
 
 Never fabricate reports or reuse old evidence. Run the checks on the actual target host, actual public listener and actual media library.
+
+## Fail-closed input validation
+
+The release gate rejects malformed evidence rather than trying to repair it:
+
+- All five evidence documents must be JSON objects and must be present.
+- Host evidence must contain exactly one `public_stream` check; missing or duplicate checks fail.
+- Every evidence timestamp must include a timezone, must not be more than 60 seconds in the future, and must be within the configured age.
+- Thresholds must be finite and positive. Evidence age is capped at 30 days, stream soak at seven days, and concurrent listener sample size at 100.
+- Listener/media counts must be non-negative integers (booleans are not counts); listener successes must equal attempts, and media pass/fail totals must be internally consistent.
+- Source reports are not copied into the decision report. URLs, paths and raw report details stay out of the redacted decision.
+
+Run the complete regression suite after changing the gate:
+
+```sh
+python -m unittest ops.tests.test_production_gate -v
+python -m unittest discover -s ops/tests -v
+```
+
+A successful unit test run verifies the decision logic against fixtures only. It does not generate real host, stream, listener or media evidence.
