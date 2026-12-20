@@ -93,7 +93,10 @@ class RuntimeStatus:
             value = json.loads(target.read_text(encoding="utf-8"))
             if not isinstance(value, dict) or value.get("state") not in STATES:
                 raise ValueError("invalid runtime status")
-            updated = datetime.fromisoformat(value["updated_at"].replace("Z", "+00:00"))
+            stamp = value.get("updated_at")
+            if not isinstance(stamp, str) or len(stamp) > 64:
+                raise ValueError("runtime status timestamp is missing or invalid")
+            updated = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
             if updated.tzinfo is None:
                 raise ValueError("runtime status timestamp must be timezone-aware")
             current = now or datetime.now(timezone.utc)
