@@ -163,3 +163,8 @@ python3 ops/self_hosted_preflight.py --json
 The current preflight checks Python 3.10+, FFmpeg/ffprobe/systemctl/Icecast binaries, the FFmpeg MP3 encoder, loopback-only control bind, operator-token length, a credentialed private/local Icecast source URL, a configured default playlist, persistent data/media/database/backup directory access, and the local Icecast systemd service state. It does not print source credentials or make external network requests.
 
 A passing preflight is only a local prerequisite check. It does not verify public routing, TLS, actual decoded listener audio, schedule transitions, listener capacity, backup restoration or continuous uptime. Complete the production release gate against the real public listener before launch.
+
+
+## Systemd deployment audit
+
+Run `python3 ops/systemd_audit.py` before enabling RF983 services. The read-only, fail-closed audit checks the six installed service/timer files for the dedicated service identity, systemd isolation, restart policy, bounded writable paths and persistent backup timer. Use `--json` for machine-readable output. See [Systemd deployment audit](SYSTEMD-AUDIT.md). It does not inspect a running host or certify public audio/uptime.
