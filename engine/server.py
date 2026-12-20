@@ -101,6 +101,22 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _send_html(self, body: bytes) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
+            "connect-src 'self' http: https:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+        )
+        self.end_headers()
+        self.wfile.write(body)
+
     def _body(self) -> dict[str, Any]:
         try:
             size = int(self.headers.get("Content-Length", "0"))
@@ -129,6 +145,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = urlparse(self.path).path.rstrip("/") or "/"
+        if path == "/operator":
+            try:
+                page = (ROOT / "operator_studio.html").read_bytes()
+                self._send_html(page)
+            except OSError:
+                self._send(404, {"error": "operator studio is unavailable"})
+            return
         if path.startswith("/api/v2/"):
             if not self._require_operator():
                 return
