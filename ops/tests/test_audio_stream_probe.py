@@ -61,6 +61,14 @@ class AudioStreamProbeTests(unittest.TestCase):
                 runner=self.runner_for(), max_silence_seconds=0.1,
             )
 
+    def test_rejects_boolean_or_non_finite_silence_threshold(self):
+        for value in (True, float("nan"), float("inf"), 121):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                probe_stream(
+                    "https://radio.example/live", 20, 45, ffmpeg="ffmpeg",
+                    runner=self.runner_for(), max_silence_seconds=value,
+                )
+
     def test_report_and_command_do_not_echo_url_credentials(self):
         secret_url = "https://radio.example/live?access_token=secret"
         runner = self.runner_for()
