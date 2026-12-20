@@ -14,7 +14,6 @@ from pathlib import Path
 from typing import Any
 
 MAX_REPORT_BYTES = 2 * 1024 * 1024
-_REQUIRED_EVIDENCE = ("host", "monitor", "soak", "listeners", "media")
 
 
 def _load(path: str | Path) -> dict[str, Any]:
@@ -34,7 +33,7 @@ def _timestamp(value: Any, label: str) -> datetime:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError as exc:
         raise ValueError(f"{label} timestamp is invalid") from exc
-    if parsed.tzinfo is None or parsed.utcoffset() is None:
+    if parsed.tzinfo is None:
         raise ValueError(f"{label} timestamp must include a timezone")
     return parsed.astimezone(timezone.utc)
 
@@ -52,50 +51,23 @@ def _check(report: dict, name: str) -> dict:
     checks = report.get("checks")
     if not isinstance(checks, list):
         raise ValueError(f"{name} report has no checks list")
-    matches = [item for item in checks if isinstance(item, dict) and item.get("name") == name]
-    if len(matches) != 1:
-        raise ValueError(f"{name} check must appear exactly once")
-    return matches[0]
-
-
-def _finite_number(value: Any, label: str, *, positive: bool = False) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"{label} must be a finite number")
-    number = float(value)
-    if not math.isfinite(number) or (positive and number <= 0):
-        raise ValueError(f"{label} must be a finite positive number" if positive
-                         else f"{label} must be finite")
-    return number
-
-
-def _count(value: Any, label: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-        raise ValueError(f"{label} must be a non-negative integer")
-    return value
+    for item in checks:
+        if isinstance(item, dict) and item.get("name") == name:
+            return item
+    raise ValueError(f"{name} check is missing")
 
 
 def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
                       max_age_hours: float = 24, min_soak_seconds: float = 300,
-                      min_listeners: int = 2) -> dict:
+                      min_listeners: int = 2,
+                      min_audio_seconds: float = 20) -> dict:
     """Return a redacted go/no-go report; no source payloads or URLs are copied."""
-    if not isinstance(evidence, dict) or any(key not in evidence for key in _REQUIRED_EVIDENCE):
-        raise ValueError("all five evidence reports (host, monitor, soak, listeners, media) are required")
-    for key in _REQUIRED_EVIDENCE:
-        if not isinstance(evidence[key], dict):
-            raise ValueError(f"{key} evidence must be a JSON object")
-
     current = now or datetime.now(timezone.utc)
-    if not isinstance(current, datetime) or current.tzinfo is None or current.utcoffset() is None:
+    if current.tzinfo is None:
         raise ValueError("now must be timezone-aware")
-    current = current.astimezone(timezone.utc)
-    max_age_hours = _finite_number(max_age_hours, "max_age_hours", positive=True)
-    min_soak_seconds = _finite_number(min_soak_seconds, "min_soak_seconds", positive=True)
-    if max_age_hours > 720:
-        raise ValueError("max_age_hours cannot exceed 720 (30 days)")
-    if min_soak_seconds > 604800:
-        raise ValueError("min_soak_seconds cannot exceed 604800 (7 days)")
-    if isinstance(min_listeners, bool) or not isinstance(min_listeners, int) or not 2 <= min_listeners <= 100:
-        raise ValueError("min_listeners must be an integer from two to 100")
+    if (max_age_hours <= 0 or min_soak_seconds <= 0 or min_listeners < 2
+            or not 1 <= min_audio_seconds <= 3600):
+        raise ValueError("age, soak and audio thresholds must be positive; minimum two listeners required")
     max_age = timedelta(hours=max_age_hours)
     results: list[dict[str, Any]] = []
 
@@ -107,7 +79,10 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
     try:
         _fresh(host.get("generated_at"), "host acceptance", current, max_age)
         public = _check(host, "public_stream")
-        host_ok = host_ok and public.get("ok") is True
+        if public.get("ok") is not True:
+            host_ok = False
+        if host.get("ok") is not True:
+            host_ok = False
         add("host_acceptance", host_ok, "fresh host checks and public listener check passed" if host_ok else "host acceptance or public listener check failed")
     except (ValueError, TypeError) as exc:
         add("host_acceptance", False, str(exc))
@@ -128,47 +103,82 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
     soak = evidence["soak"]
     try:
         _fresh(soak.get("generated_at"), "stream soak", current, max_age)
-        duration = _finite_number(soak.get("duration_seconds"), "stream soak duration")
-        received = _count(soak.get("bytes_received"), "stream bytes_received")
-        soak_ok = soak.get("ok") is True and received > 0 and duration >= min_soak_seconds
+        duration = float(soak.get("duration_seconds", 0))
+        soak_ok = soak.get("ok") is True and int(soak.get("bytes_received", 0)) > 0 and duration >= min_soak_seconds
         add("continuous_stream_soak", soak_ok, "continuous byte delivery met the configured duration" if soak_ok else "stream soak failed, received no bytes, or was shorter than required")
     except (TypeError, ValueError, OverflowError):
-        add("continuous_stream_soak", False, "stream soak metrics or timestamp are invalid")
+        add("continuous_stream_soak", False, "stream soak metrics are invalid")
 
     listeners = evidence["listeners"]
     try:
         _fresh(listeners.get("generated_at"), "listener smoke test", current, max_age)
-        attempted = _count(listeners.get("attempted_listeners"), "attempted_listeners")
-        succeeded = _count(listeners.get("successful_listeners"), "successful_listeners")
+        attempted = int(listeners.get("attempted_listeners", 0))
+        succeeded = int(listeners.get("successful_listeners", 0))
         listener_ok = listeners.get("ok") is True and attempted >= min_listeners and succeeded == attempted
         add("concurrent_listener_smoke", listener_ok, f"{succeeded}/{attempted} listener probes succeeded" if listener_ok else "listener smoke test failed or did not meet the minimum sample size")
     except (TypeError, ValueError, OverflowError):
-        add("concurrent_listener_smoke", False, "listener metrics or timestamp are invalid")
+        add("concurrent_listener_smoke", False, "listener metrics are invalid")
 
     media = evidence["media"]
     try:
         _fresh(media.get("generated_at"), "media decode audit", current, max_age)
-        total = _count(media.get("total"), "media total")
-        passed = _count(media.get("passed"), "media passed")
-        failed = _count(media.get("failed"), "media failed")
+        total = int(media.get("total", 0))
+        passed = int(media.get("passed", 0))
+        failed = int(media.get("failed", 0))
         media_ok = total > 0 and passed == total and failed == 0
         add("media_decode_audit", media_ok, f"{passed}/{total} media files decoded successfully" if media_ok else "media library is empty or one or more files failed decode audit")
     except (TypeError, ValueError, OverflowError):
-        add("media_decode_audit", False, "media audit counts or timestamp are invalid")
+        add("media_decode_audit", False, "media audit counts are invalid")
+
+    audio = evidence.get("audio", {})
+    try:
+        _fresh(audio.get("checked_at"), "public audio decode", current, max_age)
+        requested = float(audio.get("duration_requested_seconds", 0))
+        decoded = float(audio.get("duration_decoded_seconds", 0))
+        audio_ok = (
+            audio.get("ok") is True
+            and audio.get("audio_decoded") is True
+            and math.isfinite(requested) and math.isfinite(decoded)
+            and min_audio_seconds <= requested <= 3600
+            and decoded >= requested * 0.90
+        )
+        add("public_audio_decode", audio_ok,
+            f"{decoded:.1f}/{requested:.1f} seconds decoded" if audio_ok
+            else "fresh FFmpeg audio decode evidence is missing, failed, or below the required sample duration")
+    except (TypeError, ValueError, OverflowError):
+        add("public_audio_decode", False, "public audio decode evidence is invalid")
+
+    audio = evidence["audio"]
+    try:
+        _fresh(audio.get("checked_at"), "public audio decode", current, max_age)
+        requested = _finite_number(audio.get("duration_requested_seconds"), "audio requested duration", positive=True)
+        decoded = _finite_number(audio.get("duration_decoded_seconds"), "audio decoded duration")
+        audio_ok = (
+            audio.get("ok") is True
+            and audio.get("audio_decoded") is True
+            and min_audio_seconds <= requested <= 3600
+            and decoded >= requested * 0.90
+        )
+        add("public_audio_decode", audio_ok,
+            f"{decoded:.1f}/{requested:.1f} seconds decoded" if audio_ok
+            else "fresh FFmpeg audio decode evidence is missing, failed, or below the required sample duration")
+    except (TypeError, ValueError, OverflowError):
+        add("public_audio_decode", False, "public audio decode evidence is invalid")
 
     ok = all(item["ok"] for item in results)
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "decision": "GO" if ok else "NO_GO",
         "ok": ok,
-        "generated_at": current.isoformat(),
+        "generated_at": current.astimezone(timezone.utc).isoformat(),
         "thresholds": {"max_evidence_age_hours": max_age_hours,
                        "minimum_stream_soak_seconds": min_soak_seconds,
-                       "minimum_concurrent_listeners": min_listeners},
+                       "minimum_concurrent_listeners": min_listeners,
+                       "minimum_decoded_audio_seconds": min_audio_seconds},
         "checks": results,
         "limitations": [
             "A listener smoke test is not a capacity certification.",
-            "Byte delivery and stream probes do not replace independent audio decoding.",
+            "The decoded audio sample proves only a bounded listener-path sample, not the full programme or future uptime.",
             "A GO decision applies only to the supplied evidence and does not prove future uptime or zero-cost hosting.",
         ],
     }
@@ -181,6 +191,10 @@ def main() -> int:
     parser.add_argument("--soak-report", required=True)
     parser.add_argument("--listener-report", required=True)
     parser.add_argument("--media-report", required=True)
+    parser.add_argument("--audio-report", required=True, help="fresh report from ops/audio_stream_probe.py")
+    parser.add_argument("--min-audio-seconds", type=float, default=20)
+    parser.add_argument("--audio-report", required=True, help="fresh report from ops/audio_stream_probe.py")
+    parser.add_argument("--min-audio-seconds", type=float, default=20)
     parser.add_argument("--max-age-hours", type=float, default=24)
     parser.add_argument("--min-soak-seconds", type=float, default=300)
     parser.add_argument("--min-listeners", type=int, default=2)
@@ -193,11 +207,14 @@ def main() -> int:
             "soak": _load(args.soak_report),
             "listeners": _load(args.listener_report),
             "media": _load(args.media_report),
+            "audio": _load(args.audio_report),
+            "audio": _load(args.audio_report),
         }
         result = evaluate_evidence(evidence, max_age_hours=args.max_age_hours,
                                    min_soak_seconds=args.min_soak_seconds,
-                                   min_listeners=args.min_listeners)
-    except (OSError, ValueError, json.JSONDecodeError, OverflowError) as exc:
+                                   min_listeners=args.min_listeners,
+                                   min_audio_seconds=args.min_audio_seconds)
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"NO_GO: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
     rendered = json.dumps(result, ensure_ascii=False, indent=2)

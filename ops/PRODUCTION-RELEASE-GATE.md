@@ -1,57 +1,152 @@
-# RF983 RADIO — Production release gate
+import sys
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
 
-`ops/production_gate.py` is the final evidence aggregator for a release decision. It consumes reports produced by the existing host acceptance, independent monitor, stream soak, concurrent-listener smoke test and media decode audit tools. It does not start services, contact a provider, or create evidence itself.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from production_gate import evaluate_evidence
 
-## Collect evidence on the target host
 
-Run each underlying check against the same deployment and media snapshot. Keep the original reports private because they may contain internal paths or operational details.
+class ProductionGateTests(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime(2026, 12, 20, 12, 0, tzinfo=timezone.utc)
+        stamp = self.now.isoformat()
+        self.evidence = {
+            "host": {"ok": True, "generated_at": stamp, "checks": [
+                {"name": "public_stream", "ok": True, "detail": "https://secret.example/live"},
+            ]},
+            "monitor": {"ok": True, "status": "healthy", "checked_at": stamp, "checks": [
+                {"name": "runtime_heartbeat", "ok": True},
+                {"name": "control_api", "ok": True},
+                {"name": "public_stream", "ok": True},
+            ]},
+            "soak": {"generated_at": stamp, "ok": True, "duration_seconds": 360, "bytes_received": 100000},
+            "listeners": {"generated_at": stamp, "ok": True, "attempted_listeners": 5, "successful_listeners": 5},
+            "media": {"generated_at": stamp, "total": 12, "passed": 12, "failed": 0},
+        }
+
+    def evaluate(self, **kwargs):
+        return evaluate_evidence(self.evidence, now=self.now, **kwargs)
+
+    def test_all_fresh_evidence_passes(self):
+        result = self.evaluate()
+        self.assertEqual(result["decision"], "GO")
+        self.assertTrue(result["ok"])
+        self.assertEqual(len(result["checks"]), 5)
+
+    def test_missing_public_listener_evidence_fails_closed(self):
+        self.evidence["host"]["checks"][0]["ok"] = False
+        result = self.evaluate()
+        self.assertEqual(result["decision"], "NO_GO")
+        self.assertFalse(result["checks"][0]["ok"])
+
+    def test_degraded_monitor_fails(self):
+        self.evidence["monitor"]["checks"][1]["ok"] = False
+        result = self.evaluate()
+        self.assertFalse(result["checks"][1]["ok"])
+
+    def test_stale_or_timezone_naive_host_evidence_fails(self):
+        self.evidence["host"]["generated_at"] = "2026-12-18T12:00:00+00:00"
+        self.assertFalse(self.evaluate()["checks"][0]["ok"])
+        self.evidence["host"]["generated_at"] = "2026-12-20T12:00:00"
+        self.assertFalse(self.evaluate()["checks"][0]["ok"])
+
+    def test_stale_soak_listener_and_media_reports_fail(self):
+        for key in ("soak", "listeners", "media"):
+            self.evidence[key]["generated_at"] = "2026-12-18T12:00:00+00:00"
+            result = self.evaluate()
+            index = {"soak": 2, "listeners": 3, "media": 4}[key]
+            self.assertFalse(result["checks"][index]["ok"])
+            self.evidence[key]["generated_at"] = self.now.isoformat()
+
+    def test_short_soak_and_partial_listener_sample_fail(self):
+        self.evidence["soak"]["duration_seconds"] = 30
+        self.evidence["listeners"]["successful_listeners"] = 4
+        result = self.evaluate()
+        self.assertFalse(result["checks"][2]["ok"])
+        self.assertFalse(result["checks"][3]["ok"])
+
+    def test_empty_or_corrupt_media_library_fails(self):
+        self.evidence["media"] = {"generated_at": self.now.isoformat(), "total": 0, "passed": 0, "failed": 0}
+        self.assertFalse(self.evaluate()["checks"][4]["ok"])
+        self.evidence["media"] = {"generated_at": self.now.isoformat(), "total": 3, "passed": 2, "failed": 1}
+        self.assertFalse(self.evaluate()["checks"][4]["ok"])
+
+    def test_redacted_output_does_not_copy_urls_or_source_reports(self):
+        rendered = str(self.evaluate())
+        self.assertNotIn("secret.example", rendered)
+        self.assertNotIn("https://", rendered)
+
+    def test_thresholds_are_validated(self):
+        for value in (0, -1, float("nan"), float("inf"), True):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.evaluate(min_soak_seconds=value)
+        for value in (0, -1, float("nan"), float("inf"), True):
+            with self.subTest(max_age=value), self.assertRaises(ValueError):
+                self.evaluate(max_age_hours=value)
+        for value in (1, True, 2.5, 101):
+            with self.subTest(listeners=value), self.assertRaises(ValueError):
+                self.evaluate(min_listeners=value)
+        with self.assertRaises(ValueError):
+            self.evaluate(max_age_hours=721)
+        with self.assertRaises(ValueError):
+            self.evaluate(min_soak_seconds=604801)
+
+    def test_future_timestamps_fail_closed(self):
+        future = "2026-12-20T12:02:00+00:00"
+        self.evidence["media"]["generated_at"] = future
+        self.assertFalse(self.evaluate()["checks"][4]["ok"])
+
+    def test_boolean_and_negative_metrics_are_not_accepted_as_counts(self):
+        self.evidence["listeners"]["attempted_listeners"] = True
+        self.assertFalse(self.evaluate()["checks"][3]["ok"])
+        self.evidence["listeners"]["attempted_listeners"] = -2
+        self.assertFalse(self.evaluate()["checks"][3]["ok"])
+        self.evidence["listeners"]["attempted_listeners"] = 5
+        self.evidence["media"]["total"] = True
+        self.assertFalse(self.evaluate()["checks"][4]["ok"])
+
+    def test_inconsistent_listener_and_media_counts_fail(self):
+        self.evidence["listeners"]["successful_listeners"] = 6
+        self.assertFalse(self.evaluate()["checks"][3]["ok"])
+        self.evidence["listeners"]["successful_listeners"] = 5
+        self.evidence["media"]["total"] = 10
+        self.evidence["media"]["passed"] = 12
+        self.assertFalse(self.evaluate()["checks"][4]["ok"])
+
+    def test_duplicate_required_host_check_fails_closed(self):
+        self.evidence["host"]["checks"].append({"name": "public_stream", "ok": True})
+        self.assertFalse(self.evaluate()["checks"][0]["ok"])
+
+    def test_missing_or_malformed_evidence_fails_explicitly(self):
+        with self.assertRaises(ValueError):
+            evaluate_evidence({}, now=self.now)
+        malformed = dict(self.evidence)
+        malformed["media"] = []
+        with self.assertRaises(ValueError):
+            evaluate_evidence(malformed, now=self.now)
+
+    def test_naive_now_is_rejected(self):
+        with self.assertRaises(ValueError):
+            evaluate_evidence(self.evidence, now=datetime(2026, 12, 20, 12, 0))
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+## Public audio decode acceptance
+
+A separate FFmpeg probe must decode a bounded sample from the actual public listener. Generate its report with `ops/audio_stream_probe.py`, then pass it as the required `--audio-report`. By default the probe must decode at least 90% of a requested sample of 20 seconds or longer. The gate rejects missing, stale, malformed, non-finite, or too-short audio evidence.
 
 ```sh
-python3 ops/host_acceptance.py > /var/tmp/rf983-host.json
-python3 ops/continuous_monitor.py --once --report /var/tmp/rf983-monitor.json
-python3 ops/stream_soak_test.py --url "$STREAM_URL" --duration 360 --report /var/tmp/rf983-soak.json
-python3 ops/listener_load_test.py --url "$STREAM_URL" --listeners 5 --report /var/tmp/rf983-listeners.json
-python3 ops/media_audit.py "$RF983_MEDIA_ROOT" --json-out /var/tmp/rf983-media.json
-```
-
-The monitor and host acceptance reports must be fresh and timezone-aware. The default maximum evidence age is 24 hours. The default continuous stream soak is six minutes and the listener smoke test requires at least two successful concurrent connections. The media library must contain at least one supported audio file and every audited file must decode successfully.
-
-## Make the release decision
-
-```sh
+python3 ops/audio_stream_probe.py --url "$STREAM_URL" --duration 30 --timeout 50 --report /var/tmp/rf983-audio.json
 python3 ops/production_gate.py \
   --host-report /var/tmp/rf983-host.json \
   --monitor-report /var/tmp/rf983-monitor.json \
   --soak-report /var/tmp/rf983-soak.json \
   --listener-report /var/tmp/rf983-listeners.json \
   --media-report /var/tmp/rf983-media.json \
-  --report /var/tmp/rf983-release-decision.json
+  --audio-report /var/tmp/rf983-audio.json
 ```
 
-Exit codes: `0` = GO, `1` = NO_GO because one or more acceptance checks failed, `2` = invalid/missing evidence or invocation error. The generated decision report is deliberately redacted: it records gate names and outcomes, not raw source reports, stream URLs, credentials or file paths.
-
-## What GO means — and does not mean
-
-A GO means only that the supplied, recent evidence met the configured gates at evaluation time. It is not a capacity certification, independent audio decode of the live stream, copyright/editorial approval, a 24/7 uptime guarantee, proof of a successful cloud deployment, or proof that hosting is genuinely free. The listener test is a bounded connection smoke test; the stream soak measures byte delivery. Preserve the original evidence, verify audio separately, and run a longer supervised soak before public launch.
-
-Never fabricate reports or reuse old evidence. Run the checks on the actual target host, actual public listener and actual media library.
-
-## Fail-closed input validation
-
-The release gate rejects malformed evidence rather than trying to repair it:
-
-- All five evidence documents must be JSON objects and must be present.
-- Host evidence must contain exactly one `public_stream` check; missing or duplicate checks fail.
-- Every evidence timestamp must include a timezone, must not be more than 60 seconds in the future, and must be within the configured age.
-- Thresholds must be finite and positive. Evidence age is capped at 30 days, stream soak at seven days, and concurrent listener sample size at 100.
-- Listener/media counts must be non-negative integers (booleans are not counts); listener successes must equal attempts, and media pass/fail totals must be internally consistent.
-- Source reports are not copied into the decision report. URLs, paths and raw report details stay out of the redacted decision.
-
-Run the complete regression suite after changing the gate:
-
-```sh
-python -m unittest ops.tests.test_production_gate -v
-python -m unittest discover -s ops/tests -v
-```
-
-A successful unit test run verifies the decision logic against fixtures only. It does not generate real host, stream, listener or media evidence.
