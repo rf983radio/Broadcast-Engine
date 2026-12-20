@@ -93,11 +93,15 @@ def audit_units(unit_dir: str | Path) -> dict:
             else "ExecStart must invoke /usr/bin/python3 with an absolute script path")
         if name != "rf983-backup.service":
             writable = service.get("ReadWritePaths", [])
+            allowed = {"/var/lib/rf983"}
+            if name == "rf983-watchdog.service":
+                allowed.add("/var/log/rf983")
+            actual_paths = [p for value in writable for p in value.split()]
             add(f"{name}_state_write_scope",
-                bool(writable) and all(p == "/var/lib/rf983" or p.startswith("/var/lib/rf983 ")
-                                       for value in writable for p in value.split()),
-                "writable paths are limited to RF983 state" if writable
-                else "explicit ReadWritePaths=/var/lib/rf983 is required")
+                bool(actual_paths) and all(p in allowed for p in actual_paths)
+                and "/var/lib/rf983" in actual_paths,
+                "writable paths match the service-specific RF983 state/log allowlist"
+                if actual_paths else "explicit RF983 ReadWritePaths are required")
         else:
             ro = service.get("ReadOnlyPaths", [])
             rw = service.get("ReadWritePaths", [])
