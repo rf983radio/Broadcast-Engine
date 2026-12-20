@@ -125,16 +125,19 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                 _terminate(encoder)
                 if status:
                     status.update("connecting", restart_count=restart_count)
-                encoder = subprocess.Popen(
-                    encoder_command(source_url), stdin=subprocess.PIPE,
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, bufsize=0,
-                )
-                time.sleep(1)
-                if encoder.poll() is not None:
+                try:
+                    encoder = subprocess.Popen(
+                        encoder_command(source_url), stdin=subprocess.PIPE,
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, bufsize=0,
+                    )
+                    time.sleep(1)
+                    if encoder.poll() is not None:
+                        raise RuntimeError("publisher exited during startup")
+                except (OSError, RuntimeError) as exc:
                     restart_count += 1
                     if status:
                         status.update("recovering",
-                                      error=classify_failure("publisher_start"),
+                                      error=classify_failure("publisher_start", exc),
                                       restart_count=restart_count)
                     delay = restart_policy.next_delay()
                     print(f"Publisher startup failed; retrying in {delay:.1f}s", file=sys.stderr)
