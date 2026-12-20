@@ -2,20 +2,24 @@
 
 ## Part 2 development status
 
-This repository currently contains the first control-plane milestone. It is **not yet a functioning audio broadcast engine** and does not create, encode, relay, or host an audio stream.
+The repository now has an initial control API and a separate automation domain core. It is **not yet a functioning audio broadcast engine**: it does not create, encode, relay, or host an audio stream.
 
-### Current implementation
+## Implemented
 
-- Dependency-free Python HTTP control API.
-- Health and now-playing read endpoints.
-- Operator-token protected playlist, programme, news, and metadata writes.
-- JSON file persistence with atomic replacement.
-- Malayalam news entries are tagged `ml`.
-- Basic request-size and field validation.
+- Dependency-free Python HTTP control API with health and now-playing read endpoints.
+- Operator-token protected playlist, programme, news and metadata writes.
+- JSON state persistence for the initial control API.
+- SQLite automation store for tracks, ordered playlists, programmes, news and playback history.
+- Media path validation that rejects path traversal, missing/empty files and unsupported extensions.
+- Multilingual playlist track metadata and recent-track cooldown rotation.
+- Malayalam-only news records and news-over-programme schedule priority.
+- Programme playlist selection using timezone-aware one-off schedule windows.
+- Single next-play decision planner and optional validated fallback selection.
+- Unit test suite and GitHub Actions workflow for Python 3.11 and 3.12.
 
-### Run locally
+## Run the control API locally
 
-Python 3.10+ is recommended. No third-party packages are required.
+Python 3.11+ is recommended. No third-party packages are required.
 
 ```sh
 export RF983_OPERATOR_TOKEN='replace-with-a-long-random-secret'
@@ -24,39 +28,33 @@ export RF983_PORT='8783'
 python engine/server.py
 ```
 
-Use `Authorization: Bearer <token>` for operator write requests. Keep the service bound to localhost until a properly secured deployment/reverse-proxy design is completed. Do not commit the token.
+All write requests require `Authorization: Bearer <token>`. Keep the service bound to localhost until a properly secured deployment/reverse-proxy design is completed. Never commit the token.
 
-### API
+## Automation core
 
-- `GET /health`
-- `GET /api/now-playing`
-- `GET /api/playlists`
-- `GET /api/programmes`
-- `GET /api/news`
-- `GET /api/events`
-- `POST /api/now-playing`
-- `POST /api/playlists`
-- `POST /api/programmes`
-- `POST /api/news`
+See [Part 2 Automation Core](docs/part-2-automation-core.md).
 
-All POST requests require the operator bearer token and JSON bodies.
+The domain API is currently imported by local Python code; it is **not yet connected to the HTTP operator API or an audio pipeline**.
 
-### Important limitations / next work
-
-- No audio pipeline or public stream endpoint is implemented.
-- No website integration has been made; the website repository must be inspected before adding client code.
-- No scheduler, media scanner, playlist rotation, automatic transitions, fallback audio, or stream recovery yet.
-- Programme time values are stored but not yet validated or executed by a scheduler.
-- News language is labelled Malayalam in records; actual media-language verification is not implemented.
-- The initial API token is a shared bearer secret, not a full user/session system. HTTPS, secret rotation, rate limiting, CSRF protections for browser sessions, and audit hardening are required before any network exposure.
-- The JSON store is suitable only for a small local prototype; add backups and concurrency/locking strategy before multi-process use.
-
-### Tests
-
-Run from the repository root:
+## Tests
 
 ```sh
+python -m compileall -q engine ops
 python -m unittest discover -s engine/tests -v
 ```
 
-Do not interpret passing API tests as proof of live broadcast or 24/7 reliability.
+GitHub Actions runs the same checks on Python 3.11 and 3.12.
+
+## Known limitations and remaining Part 2 work
+
+- No audio pipeline, public stream endpoint or website integration is implemented.
+- The website repository currently contains only its README; no Part 1 website source is available to preserve or integrate.
+- Automation domain logic is not yet wired into the HTTP API.
+- No recurring schedule rules, programme/news editing or deletion endpoints, operator UI, full user/session authentication, or role management yet.
+- No media decoder/codec validation; extension and file checks do not prove a file can play.
+- No live playback, crossfade, automatic transitions, fallback handoff, stream recovery or exactly-one-process enforcement yet.
+- News language is an operator-supplied `ml` label; audio-language verification is not implemented.
+- SQLite is intended for one local engine process; multi-process concurrency and backup/restore need operational testing.
+- The initial API uses a shared bearer token, not a full session system. HTTPS, secret rotation, rate limiting, browser-session protections and security review are required before network exposure.
+
+Do not interpret passing domain/API tests as proof of a live broadcast or 24/7 reliability. Cloud deployment and production launch remain Part 3 work.
