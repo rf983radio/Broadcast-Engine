@@ -71,7 +71,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                 raise AssertionError(name)
             with patch("release_evidence_runner._run", side_effect=fake) as call:
                 result = run_release_checks(stream_url="https://radio.example/stream", media_root=media,
-                    output_dir=output, env={"PATH": os.environ.get("PATH", "")})
+                    output_dir=output, audio_seconds=3600, env={"PATH": os.environ.get("PATH", "")})
             self.assertTrue(result["ok"]); self.assertEqual(call.call_count, 7)
             self.assertEqual(len(result["steps"]), 6)
             self.assertTrue(Path(result["decision_report"]).is_file())
@@ -83,6 +83,8 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             gate_call = next(call.args[0] for call in call.call_args_list if Path(call.args[0][1]).name == "production_gate.py")
             self.assertEqual(audio_call[audio_call.index("--max-silence-seconds") + 1], "3")
             self.assertEqual(gate_call[gate_call.index("--max-silence-seconds") + 1], "3")
+            self.assertEqual(gate_call[gate_call.index("--max-age-hours") + 1], "25")
+            self.assertEqual(audio_call[audio_call.index("--duration") + 1], "3600")
 
     def test_zero_exit_with_malformed_go_report_is_rejected(self):
         with tempfile.TemporaryDirectory() as root:
