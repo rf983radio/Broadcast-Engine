@@ -10,6 +10,7 @@ User=rf983
 Group=rf983
 WorkingDirectory=/opt/rf983/Broadcast-Engine
 EnvironmentFile=/etc/rf983/rf983.env
+ExecStartPre=/usr/bin/python3 /opt/rf983/Broadcast-Engine/ops/deployment_preflight.py
 ExecStart=/usr/bin/python3 /opt/rf983/Broadcast-Engine/engine/server.py
 Restart=on-failure
 RestartSec=5
