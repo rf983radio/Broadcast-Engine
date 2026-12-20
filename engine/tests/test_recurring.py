@@ -20,7 +20,7 @@ class RecurringScheduleTests(unittest.TestCase):
 
     def create(self, **overrides):
         values={"title":"Morning Malayalam show","weekday":0,"start_time":"08:00",
-                "end_time":"09:30","timezone":"Asia/Kolkata",
+                "end_time":"09:30","timezone_name":"Asia/Kolkata",
                 "effective_from":"2026-12-01","effective_until":"2027-01-31"}
         values.update(overrides)
         return self.store.create(**values)
