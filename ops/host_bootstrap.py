@@ -120,10 +120,13 @@ def main() -> int:
     if not (args.install_packages or args.prepare_host or args.all or args.plan):
         parser.error("choose --install-packages, --prepare-host, --all or --plan")
     try:
-        commands = build_plan(args.repo_root, install_packages=args.install_packages or args.all)
-        if not (args.prepare_host or args.all):
-            # Package-only mode must not prepare the host or install units.
-            commands = package_commands(platform.freedesktop_os_release().get("ID", "").lower())
+        os_id = platform.freedesktop_os_release().get("ID", "").lower()
+        if args.all or (args.plan and not args.install_packages and not args.prepare_host):
+            commands = build_plan(args.repo_root, install_packages=True)
+        elif args.install_packages and not args.prepare_host:
+            commands = package_commands(os_id)
+        else:
+            commands = build_plan(args.repo_root, install_packages=args.install_packages)
         if args.plan:
             for command in commands:
                 print(" ".join(command))
