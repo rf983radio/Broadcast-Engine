@@ -16,7 +16,9 @@ class RuntimeStatusTests(unittest.TestCase):
             path = Path(folder) / "status.json"
             value = RuntimeStatus(path).update(
                 "playing", item_id="track-1", title="Test Song",
-                kind="music", restart_count=2, audio_level_dbfs=-18.5,
+                kind="music", artist="RF983 Artist", language="en",
+                programme="Evening Mix", started_at="2026-12-20T18:00:00+05:30",
+                restart_count=2, audio_level_dbfs=-18.5,
                 silence_seconds=0.0, audio_warning=False,
             )
             self.assertEqual(value["state"], "playing")
@@ -26,6 +28,8 @@ class RuntimeStatusTests(unittest.TestCase):
             self.assertNotIn("icecast://", raw)
             read = RuntimeStatus.read(path)
             self.assertEqual(read["item_id"], "track-1")
+        self.assertEqual(read["artist"], "RF983 Artist")
+        self.assertEqual(read["programme"], "Evening Mix")
             self.assertEqual(read["audio_level_dbfs"], -18.5)
             self.assertFalse(read["audio_warning"])
             self.assertFalse(read["stale"])
