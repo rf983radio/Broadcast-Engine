@@ -143,35 +143,45 @@ class RecurringScheduleStore:
         if cursor.rowcount == 0:
             raise AutomationError("recurring programme not found")
 
-    def occurrences(self, start_at: str, end_at: str, max_days: int = 93) -> list[dict]:
-        start=parse_time(start_at).astimezone(ZoneInfo("UTC"))
-        end=parse_time(end_at).astimezone(ZoneInfo("UTC"))
+    def occurrences(self, start_at: str, end_at: str, max_days: int = 93,
+                    max_occurrences: int = 5000) -> list[dict]:
+        if (isinstance(max_occurrences, bool) or not isinstance(max_occurrences, int)
+                or not 1 <= max_occurrences <= 10000):
+            raise AutomationError("max_occurrences must be between 1 and 10000")
+        start = parse_time(start_at).astimezone(ZoneInfo("UTC"))
+        end = parse_time(end_at).astimezone(ZoneInfo("UTC"))
         if end <= start:
-            raise AutomationError("range end must be after range start")
-        if end-start > timedelta(days=max_days):
+            raise AutomationError("range end must be after start")
+        if end - start > timedelta(days=max_days):
             raise AutomationError(f"recurring schedule range cannot exceed {max_days} days")
-        output=[]
+        output = []
         for rule in self.list(enabled_only=True):
-            zone=ZoneInfo(rule["timezone"])
-            first=date.fromisoformat(rule["effective_from"])
-            last=date.fromisoformat(rule["effective_until"]) if rule["effective_until"] else None
-            day=start.astimezone(zone).date() - timedelta(days=1)
-            final=end.astimezone(zone).date()
+            zone = ZoneInfo(rule["timezone"])
+            first = date.fromisoformat(rule["effective_from"])
+            last = date.fromisoformat(rule["effective_until"]) if rule["effective_until"] else None
+            day = start.astimezone(zone).date() - timedelta(days=1)
+            final = end.astimezone(zone).date()
             while day <= final:
-                if day.weekday()==rule["weekday"] and day>=first and (last is None or day<=last):
-                    local_start=datetime.combine(day,time.fromisoformat(rule["start_time"]),zone)
-                    local_end=datetime.combine(day,time.fromisoformat(rule["end_time"]),zone)
+                if day.weekday() == rule["weekday"] and day >= first and (last is None or day <= last):
+                    local_start = datetime.combine(day, time.fromisoformat(rule["start_time"]), zone)
+                    local_end = datetime.combine(day, time.fromisoformat(rule["end_time"]), zone)
                     if local_end <= local_start:
                         local_end += timedelta(days=1)
-                    utc_start=local_start.astimezone(ZoneInfo("UTC"))
-                    utc_end=local_end.astimezone(ZoneInfo("UTC"))
+                    utc_start = local_start.astimezone(ZoneInfo("UTC"))
+                    utc_end = local_end.astimezone(ZoneInfo("UTC"))
                     if utc_start < end and utc_end > start:
-                        output.append({"id":rule["id"],"title":rule["title"],
-                          "start_at":local_start.isoformat(),"end_at":local_end.isoformat(),
-                          "timezone":rule["timezone"],"playlist_id":rule["playlist_id"],
-                          "weekday":rule["weekday"]})
+                        output.append({
+                            "id": rule["id"], "title": rule["title"],
+                            "start_at": local_start.isoformat(), "end_at": local_end.isoformat(),
+                            "timezone": rule["timezone"], "playlist_id": rule["playlist_id"],
+                            "weekday": rule["weekday"],
+                        })
+                        if len(output) > max_occurrences:
+                            raise AutomationError(
+                                f"recurring schedule expansion exceeds {max_occurrences} occurrences"
+                            )
                 day += timedelta(days=1)
-        output.sort(key=lambda item:parse_time(item["start_at"]).astimezone(ZoneInfo("UTC")) )
+        output.sort(key=lambda item: parse_time(item["start_at"]).astimezone(ZoneInfo("UTC")))
         return output
 
     def report(self, start_at: str, end_at: str) -> dict:

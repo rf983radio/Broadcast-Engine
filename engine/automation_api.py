@@ -98,6 +98,14 @@ def dispatch(method: str, raw_path: str, body: dict | None = None):
             params = parse_qs(parsed.query)
             limit = int((params.get("limit") or ["50"])[0])
             return 200, {"items": list_audit(STORE, limit)}
+        if method == "GET" and path == "/api/v2/schedule/analysis":
+            params = parse_qs(parsed.query)
+            start = (params.get("from") or [None])[0]
+            end = (params.get("to") or [None])[0]
+            if not start or not end:
+                raise AutomationError("from and to timezone-aware ISO timestamps are required")
+            from schedule_intelligence import analyze_schedule
+            return 200, analyze_schedule(STORE, RECURRING, start, end)
         if method == "GET" and path == "/api/v2/schedule":
             params = parse_qs(parsed.query)
             start = (params.get("from") or [None])[0]
