@@ -64,8 +64,9 @@ manager. The program does not print the source URL.
 - The output is MP3 at 128 kbit/s. Input files are decoded by FFmpeg and
   resampled to a common PCM format.
 - Item transitions are sequential PCM handoffs. This milestone does not
-  implement crossfades, loudness normalization, dynamic metadata/ICY title updates,
-  live microphone input, or operator skip/pause controls.
+  implement crossfades, loudness normalization, live microphone input, or
+  operator skip/pause controls. Dynamic ICY metadata is an optional admin API
+  update at item transitions and depends on configured Icecast admin credentials.
 - A corrupt/unreadable item is skipped. Publisher failures use bounded exponential
   backoff with a 60-second ceiling. This is process-local recovery, not a
   process supervisor or distributed failover.
