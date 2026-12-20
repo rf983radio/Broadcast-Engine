@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12"]
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -23,7 +23,13 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Compile Python sources
+      - name: Compile engine and operational tools
         run: python -m compileall -q engine ops
-      - name: Run unit tests
+      - name: Run engine unit tests
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
         run: python -m unittest discover -s engine/tests -v
+      - name: Run operational and release-gate tests
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python -m unittest discover -s ops/tests -v
