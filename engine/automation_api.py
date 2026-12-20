@@ -60,6 +60,16 @@ def dispatch(method: str, raw_path: str, body: dict | None = None):
             params = parse_qs(parsed.query)
             limit = int((params.get("limit") or ["50"])[0])
             return 200, {"items": HEALTH.list(limit)}
+        if method == "GET" and path == "/api/v2/incident-timeline":
+            params = parse_qs(parsed.query)
+            limit = int((params.get("limit") or ["50"])[0])
+            from incident_timeline import build_timeline
+            return 200, build_timeline(
+                HEALTH.list(200),
+                monitor_path=os.environ.get("RF983_MONITOR_REPORT_FILE"),
+                watchdog_path=os.environ.get("RF983_WATCHDOG_EVENTS_FILE"),
+                limit=limit,
+            )
         if method == "GET" and path == "/api/v2/tracks":
             return 200, {"items": [asdict(x) for x in STORE.list_tracks()]}
         if method == "GET" and path == "/api/v2/playlists":

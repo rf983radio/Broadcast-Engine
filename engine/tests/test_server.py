@@ -56,6 +56,37 @@ class EngineApiTests(unittest.TestCase):
         except HTTPError as exc:
             return exc.code, json.loads(exc.read())
 
+    def test_unified_incident_timeline_is_authenticated_and_correlates_sources(self):
+        self.assertEqual(self.request("/api/v2/incident-timeline", auth=False)[0], 401)
+        from datetime import datetime, timezone
+        stamp = datetime.now(timezone.utc).isoformat()
+        monitor = Path(os.environ["RF983_MONITOR_REPORT_FILE"])
+        monitor.write_text(json.dumps({
+            "ok": False, "status": "degraded", "checked_at": stamp,
+            "checks": [
+                {"name": "runtime_heartbeat", "ok": True},
+                {"name": "control_api", "ok": True},
+                {"name": "public_stream", "ok": False},
+            ],
+            "history": [{"event": "incident_opened", "status": "degraded",
+                         "at": stamp, "occurrences": 2}],
+        }), encoding="utf-8")
+        events = Path(os.environ["RF983_WATCHDOG_EVENTS_FILE"])
+        events.write_text(json.dumps({
+            "event": "state_changed", "from": "healthy", "to": "degraded",
+            "at": stamp, "reason": "listener timeout at https://secret.example/private",
+        }) + "\n", encoding="utf-8")
+        code, report = self.request("/api/v2/incident-timeline?limit=10")
+        self.assertEqual(code, 200)
+        self.assertEqual(report["schema_version"], 1)
+        self.assertTrue(report["summary"]["sources"]["independent_monitor"])
+        self.assertTrue(report["summary"]["sources"]["public_audio_watchdog"])
+        sources = {item["source"] for item in report["items"]}
+        self.assertIn("independent_monitor", sources)
+        self.assertIn("public_audio_watchdog", sources)
+        self.assertNotIn("secret.example", json.dumps(report))
+        self.assertEqual(self.request("/api/v2/incident-timeline?limit=0")[0], 400)
+
     def test_watchdog_api_requires_auth_and_missing_report_is_unavailable(self):
         self.assertEqual(self.request("/api/v2/watchdog/status", auth=False)[0], 401)
         self.assertEqual(self.request("/api/v2/watchdog/events?limit=20", auth=False)[0], 401)
@@ -76,6 +107,8 @@ class EngineApiTests(unittest.TestCase):
             self.assertIn("livebar", page)
             self.assertIn("/api/v2/playout/status", page)
             self.assertIn("Independent broadcast monitor", page)
+            self.assertIn("Unified incident timeline", page)
+            self.assertIn("/api/v2/incident-timeline?limit=50", page)
             self.assertIn("/api/v2/monitor/status", page)
             self.assertIn("Continuous public-stream watchdog", page)
             self.assertIn("/api/v2/watchdog/status", page)
