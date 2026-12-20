@@ -40,9 +40,9 @@ def _silence_metrics(stderr: str, duration: float) -> dict:
     starts: list[float] = []
     intervals: list[float] = []
     for line in stderr.splitlines():
-        start = re.search(r"silence_start:\\s*([0-9]+(?:\\.[0-9]+)?)", line)
+        start = re.search(r"silence_start:\s*([0-9]+(?:\\.[0-9]+)?)", line)
         end = re.search(
-            r"silence_end:\\s*([0-9]+(?:\\.[0-9]+)?)\\s*\\|\\s*silence_duration:\\s*([0-9]+(?:\\.[0-9]+)?)",
+            r"silence_end:\s*([0-9]+(?:\\.[0-9]+)?)\s*\\|\s*silence_duration:\s*([0-9]+(?:\\.[0-9]+)?)",
             line,
         )
         if start:
@@ -51,8 +51,7 @@ def _silence_metrics(stderr: str, duration: float) -> dict:
             began = starts.pop(0)
             finished = float(end.group(1))
             measured = float(end.group(2))
-            intervals.append(max(0.0, min(duration, finished) - max(0.0, began))
-                             if measured < 0 else min(duration, measured))
+            intervals.append(min(duration, max(0.0, measured)))
     intervals.extend(max(0.0, duration - max(0.0, began)) for began in starts)
     total = min(duration, sum(intervals))
     return {
