@@ -190,6 +190,10 @@ def delete_resource(store: AutomationStore, resource: str, item_id: str) -> None
     if resource not in tables:
         raise AutomationError("unsupported resource")
     with store._connect() as db:
+        if resource == "playlist" and db.execute(
+            "SELECT 1 FROM programmes WHERE playlist_id=? AND enabled=1 LIMIT 1", (item_id,)
+        ).fetchone():
+            raise AutomationError("cannot delete a playlist assigned to an enabled programme")
         cursor = db.execute(f"DELETE FROM {tables[resource]} WHERE id=?", (item_id,))
         if cursor.rowcount == 0:
             raise AutomationError(f"{resource} not found")
