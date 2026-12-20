@@ -83,5 +83,42 @@ class ReadinessReportTests(unittest.TestCase):
             self.assertNotIn(secret, str(report))
 
 
+
+    def test_require_running_adds_runtime_section_and_blocks_when_services_fail(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rf983.env"
+            path.write_text("RF983_HOST=127.0.0.1\\n", encoding="utf-8")
+            path.chmod(0o640)
+            report = collect_readiness(
+                env_file=path, unit_dir=directory, process_env={},
+                host_check=lambda env: {"ready": True, "checks": [
+                    {"name": "host", "ok": True, "detail": "ok"}]},
+                deployment_check=lambda env, check_filesystem: [],
+                units_check=lambda directory: {"ready": True, "checks": [
+                    {"name": "units", "ok": True, "detail": "ok"}]},
+                icecast_check=lambda path, source_url: {"ready": True, "checks": []},
+                require_running=True,
+                runtime_check=lambda: {"ready": False, "checks": [
+                    {"name": "rf983-playout.service_is-active", "ok": False,
+                     "detail": "rf983-playout.service is not is-active"}]},
+            )
+            self.assertIn("runtime_services", report["sections"])
+            self.assertFalse(report["ready"])
+            self.assertEqual(report["schema_version"], 2)
+
+    def test_runtime_section_is_omitted_before_activation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rf983.env"
+            path.write_text("RF983_HOST=127.0.0.1\\n", encoding="utf-8")
+            path.chmod(0o640)
+            report = collect_readiness(
+                env_file=path, unit_dir=directory, process_env={},
+                host_check=lambda env: {"ready": True, "checks": []},
+                deployment_check=lambda env, check_filesystem: [],
+                units_check=lambda directory: {"ready": True, "checks": []},
+            )
+            self.assertNotIn("runtime_services", report["sections"])
+
+
 if __name__ == "__main__":
     unittest.main()
