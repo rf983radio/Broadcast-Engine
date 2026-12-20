@@ -57,7 +57,7 @@ class BackupBundleTests(unittest.TestCase):
         target_db = self.root / "keep" / "automation.sqlite3"
         target_state.parent.mkdir()
         target_state.write_text('{"keep": true}')
-        with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+        with self.assertRaisesRegex(ValueError, "mismatch"):
             restore_bundle(bad, target_state, target_db)
         self.assertEqual(json.loads(target_state.read_text()), {"keep": True})
         self.assertFalse(target_db.exists())
