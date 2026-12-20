@@ -52,10 +52,19 @@ def append_audit(store, *, action: str, resource: str, resource_id: str,
         db.execute("BEGIN IMMEDIATE")
         audit_count = db.execute("SELECT COUNT(*) FROM operator_audit").fetchone()[0]
         chain_count = db.execute("SELECT COUNT(*) FROM operator_audit_chain").fetchone()[0]
+        previous = GENESIS
+        rows = db.execute("""SELECT a.*,c.previous_hash,c.entry_hash
+            FROM operator_audit a LEFT JOIN operator_audit_chain c ON c.audit_id=a.id
+            ORDER BY a.id""").fetchall()
+        for row in rows:
+            if row["entry_hash"] is None or row["previous_hash"] != previous:
+                raise RuntimeError("operator audit chain is invalid; refusing to append")
+            expected = _digest(row, previous)
+            if not hmac.compare_digest(expected, row["entry_hash"]):
+                raise RuntimeError("operator audit chain is invalid; refusing to append")
+            previous = row["entry_hash"]
         if audit_count != chain_count:
             raise RuntimeError("operator audit chain is incomplete; refusing to append")
-        last = db.execute("SELECT entry_hash FROM operator_audit_chain ORDER BY audit_id DESC LIMIT 1").fetchone()
-        previous = last["entry_hash"] if last else GENESIS
         cursor = db.execute("INSERT INTO operator_audit(at,action,resource,resource_id,details_json) VALUES(?,?,?,?,?)",
             (timestamp, action, resource, resource_id, details_json))
         audit_id = cursor.lastrowid

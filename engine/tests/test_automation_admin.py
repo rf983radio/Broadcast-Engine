@@ -126,5 +126,13 @@ class AutomationAdminTests(unittest.TestCase):
         self.assertTrue(report["valid"])
         self.assertEqual(report["entries"], 2)
 
+    def test_append_refuses_to_extend_tampered_chain(self):
+        from automation_admin import _audit
+        _audit(self.store, "test", "track", self.track_id, {"fields": ["title"]})
+        with self.store._connect() as db:
+            db.execute("UPDATE operator_audit SET action='rewritten' WHERE id=1")
+        with self.assertRaises(RuntimeError):
+            _audit(self.store, "test", "track", self.track_id, {"fields": ["artist"]})
+
 if __name__ == "__main__":
     unittest.main()
