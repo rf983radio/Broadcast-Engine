@@ -85,3 +85,8 @@ runtime status, control API health and a public stream response check.
 Neither utility proves live playback, continuous service, schedule transitions,
 listener capacity or 24/7 uptime. Keep source credentials and operator tokens
 in protected environment files; never commit them.
+
+
+## Part 7 — Independent stream monitor
+
+Install `ops/rf983-monitor.service` to continuously compare the playout heartbeat, local control health and public listener audio signature. The monitor writes a private atomic report and deduplicated local transition history; it does not send external alerts or restart the publisher. See [Part 7 monitor guide](../docs/part-7-independent-monitor.md).
