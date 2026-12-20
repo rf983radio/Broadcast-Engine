@@ -2,9 +2,9 @@
 
 ## Point-in-time stream check
 
-This utility performs a lightweight HTTP check against the configured audio
-stream endpoint. It verifies a successful response and at least one byte; it
-does not decode audio or prove continuous operation.
+`stream_healthcheck.py` performs a lightweight HTTP check against the
+configured audio stream endpoint. It verifies a successful response and
+received bytes; it does not decode audio or prove continuous operation.
 
 ```sh
 export STREAM_URL="https://your-real-listener-url"
@@ -13,10 +13,20 @@ python3 ops/stream_healthcheck.py
 
 Optional timeout: `STREAM_CHECK_TIMEOUT` (default 10 seconds).
 
-Exit codes:
-- `0`: HTTP success and at least one response byte received.
-- `1`: request failed, non-success HTTP status, or empty response.
-- `2`: `STREAM_URL` is missing.
+## Public audio decode probe
+
+Use the independent FFmpeg probe to verify that a real listener endpoint
+contains decodable audio for a bounded sample window:
+
+```sh
+STREAM_URL="https://your-real-listener-url" \
+  python3 ops/audio_stream_probe.py --duration 30 --timeout 50 \
+  --report /tmp/rf983-audio-probe.json
+```
+
+The probe requires FFmpeg, one HTTP(S) listener connection and a decoded
+timeline reaching at least 90% of the requested duration. It does not record
+the URL in its report. See [Audio stream validation](AUDIO_STREAM_VALIDATION.md).
 
 ## Continuous stream soak check
 
@@ -67,7 +77,7 @@ a hard failure.
 ## Part 4 playout supervision
 
 See [Part 4 — Playout supervision](../docs/part-4-playout-supervision.md).
-The new preflight validates the source configuration, FFmpeg MP3 encoder,
+The playout preflight validates the source configuration, FFmpeg MP3 encoder,
 default playlist and referenced media files before the dedicated systemd
 playout service starts. `host_acceptance.py` combines preflight, active
 runtime status, control API health and a public stream response check.
