@@ -263,6 +263,7 @@ class EngineApiTests(unittest.TestCase):
         self.assertEqual(self.request("/api/v2/playout/commands", "POST", {"action": "pause"})[0], 400)
         self.assertEqual(self.request("/api/v2/playout/commands/latest", auth=False)[0], 401)
         self.assertEqual(self.request("/api/v2/playout/commands/latest")[0], 200)
+
     def test_monitor_api_requires_auth_and_returns_unavailable(self):
         self.assertEqual(self.request("/api/v2/monitor/status", auth=False)[0], 401)
         status, payload = self.request("/api/v2/monitor/status")
