@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -183,7 +184,8 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
             audio.get("silence_checked") is True
             and 0 <= silence_total <= requested
             and 0 <= longest_silence <= requested
-            and silence_intervals <= requested
+            and longest_silence <= silence_total
+            and (silence_intervals > 0 or silence_total == 0)
             and reported_limit <= max_silence_seconds
             and longest_silence <= min(reported_limit, max_silence_seconds)
         )
@@ -231,7 +233,7 @@ def main() -> int:
     parser.add_argument("--audio-report", required=True, help="fresh report from ops/audio_stream_probe.py")
     parser.add_argument("--min-audio-seconds", type=float, default=20)
     parser.add_argument("--max-silence-seconds", type=float,
-                        default=float(__import__("os").environ.get("RF983_WATCHDOG_MAX_SILENCE_SECONDS", "3")))
+                        default=float(os.environ.get("RF983_WATCHDOG_MAX_SILENCE_SECONDS", "3")))
     parser.add_argument("--max-age-hours", type=float, default=24)
     parser.add_argument("--min-soak-seconds", type=float, default=300)
     parser.add_argument("--min-listeners", type=int, default=2)
