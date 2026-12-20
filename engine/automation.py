@@ -24,6 +24,18 @@ class AutomationError(ValueError):
     """Invalid automation configuration or request."""
 
 
+def _append_audit_event(db, event, resource_id: str) -> None:
+    """Append an audit event inside the caller's active SQLite transaction."""
+    if event is None:
+        return
+    from audit_integrity import append_audit_in_transaction
+    action, resource, details = event
+    append_audit_in_transaction(
+        db, action=action, resource=resource, resource_id=resource_id,
+        details=details,
+    )
+
+
 @dataclass(frozen=True)
 class Track:
     id: str
@@ -141,7 +153,8 @@ class AutomationStore:
         return candidate
 
     def add_track(self, title: str, artist: str, language: str, category: str,
-                  relative_path: str, duration_seconds: int, track_id: str | None = None) -> Track:
+                  relative_path: str, duration_seconds: int, track_id: str | None = None,
+                  audit_event: tuple | None = None) -> Track:
         title = self._text(title, "title")
         artist = self._text(artist, "artist")
         language = self._text(language, "language", 40).lower()
@@ -155,6 +168,7 @@ class AutomationStore:
                        (item_id, title, artist, language, category,
                         str(media.relative_to(self.media_root)), duration_seconds, 1,
                         datetime.now(timezone.utc).isoformat()))
+            _append_audit_event(db, audit_event, item_id)
         return Track(item_id, title, artist, language, category,
                      str(media.relative_to(self.media_root)), duration_seconds)
 
@@ -165,7 +179,8 @@ class AutomationStore:
         return [Track(r["id"], r["title"], r["artist"], r["language"], r["category"],
                       r["path"], r["duration_seconds"], bool(r["enabled"])) for r in rows]
 
-    def create_playlist(self, name: str, track_ids: Iterable[str], playlist_id: str | None = None) -> str:
+    def create_playlist(self, name: str, track_ids: Iterable[str], playlist_id: str | None = None,
+                        audit_event: tuple | None = None) -> str:
         name = self._text(name, "playlist name")
         ids = list(track_ids)
         if len(ids) != len(set(ids)):
@@ -183,6 +198,7 @@ class AutomationStore:
                        (item_id, name, datetime.now(timezone.utc).isoformat()))
             db.executemany("INSERT INTO playlist_tracks VALUES(?,?,?)",
                            [(item_id, track_id, pos) for pos, track_id in enumerate(ids)])
+            _append_audit_event(db, audit_event, item_id)
         return item_id
 
     def playlist_tracks(self, playlist_id: str) -> list[Track]:
@@ -194,7 +210,8 @@ class AutomationStore:
 
     def add_programme(self, title: str, start_at: str, end_at: str, timezone_name: str,
                       playlist_id: str | None = None, description: str = "",
-                      programme_id: str | None = None) -> str:
+                      programme_id: str | None = None,
+                      audit_event: tuple | None = None) -> str:
         title = self._text(title, "programme title")
         try:
             zone = ZoneInfo(timezone_name)
@@ -215,11 +232,13 @@ class AutomationStore:
                           VALUES(?,?,?,?,?,?,?)""",
                        (item_id, title, description[:1000], start.isoformat(), end.isoformat(),
                         timezone_name, playlist_id))
+            _append_audit_event(db, audit_event, item_id)
         return item_id
 
     def add_news(self, title: str, relative_path: str, start_at: str,
                  duration_seconds: int, language: str = NEWS_LANGUAGE,
-                 news_id: str | None = None) -> str:
+                 news_id: str | None = None,
+                 audit_event: tuple | None = None) -> str:
         if language.lower() != NEWS_LANGUAGE:
             raise AutomationError("RF983 news scheduling accepts Malayalam (ml) content only")
         title = self._text(title, "news title")
@@ -238,6 +257,7 @@ class AutomationStore:
                           VALUES(?,?,?,?,?,?)""",
                        (item_id, title, str(media.relative_to(self.media_root)), NEWS_LANGUAGE,
                         start.isoformat(), duration_seconds))
+            _append_audit_event(db, audit_event, item_id)
         return item_id
 
     def due_items(self, at: datetime) -> list[ScheduledItem]:

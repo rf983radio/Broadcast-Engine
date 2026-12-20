@@ -7,13 +7,17 @@ from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from recurring import RecurringScheduleStore
-from automation import AutomationError
+from automation import AutomationError, AutomationStore
+from audit_integrity import ensure_audit_chain, verify_audit_chain
 
 
 class RecurringScheduleTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory()
-        self.store=RecurringScheduleStore(Path(self.tmp.name)/"schedule.sqlite3")
+        database=Path(self.tmp.name)/"schedule.sqlite3"
+        self.store=RecurringScheduleStore(database)
+        self.automation=AutomationStore(database,Path(self.tmp.name)/"media")
+        ensure_audit_chain(self.automation)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -24,6 +28,25 @@ class RecurringScheduleTests(unittest.TestCase):
                 "effective_from":"2026-12-01","effective_until":"2027-01-31"}
         values.update(overrides)
         return self.store.create(**values)
+
+    def test_create_update_delete_roll_back_when_audit_append_fails(self):
+        from unittest.mock import patch
+        with patch("audit_integrity.append_audit_in_transaction",
+                   side_effect=RuntimeError("audit unavailable")):
+            with self.assertRaisesRegex(RuntimeError, "audit unavailable"):
+                self.store.create("No commit",0,"08:00","09:00","Asia/Kolkata",
+                    "2026-12-01",audit_event=("create","recurring_programme",{}))
+        self.assertEqual(self.store.list(),[])
+        item=self.create()
+        with patch("audit_integrity.append_audit_in_transaction",
+                   side_effect=RuntimeError("audit unavailable")):
+            with self.assertRaisesRegex(RuntimeError, "audit unavailable"):
+                self.store.update(item["id"],{"title":"No commit"},
+                    audit_event=("update","recurring_programme",{}))
+            with self.assertRaisesRegex(RuntimeError, "audit unavailable"):
+                self.store.delete(item["id"],audit_event=("delete","recurring_programme",{}))
+        self.assertEqual(self.store.get(item["id"])["title"],"Morning Malayalam show")
+        self.assertTrue(verify_audit_chain(self.automation)["valid"])
 
     def test_weekly_occurrences_use_local_timezone(self):
         item=self.create()
