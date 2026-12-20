@@ -67,8 +67,8 @@ class ScheduleIntelligenceTests(unittest.TestCase):
 
     def test_timezone_offsets_are_normalised_and_range_is_bounded(self):
         self.store.add_programme(
-            "UTC Show", "2026-12-27T03:30:00Z",
-            "2026-12-27T04:30:00Z", "Asia/Kolkata")
+            "UTC Show", "2026-12-27T03:30:00+00:00",
+            "2026-12-27T04:30:00+00:00", "Asia/Kolkata")
         report = analyze_schedule(
             self.store, self.recurring,
             "2026-12-27T08:00:00+05:30", "2026-12-27T10:00:00+05:30")
