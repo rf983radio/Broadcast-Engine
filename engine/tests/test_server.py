@@ -89,7 +89,9 @@ class EngineApiTests(unittest.TestCase):
         from playout_status import RuntimeStatus
         status_file = Path(os.environ["RF983_PLAYOUT_STATUS_FILE"])
         RuntimeStatus(status_file).update(
-            "playing", item_id="public-track-1", title="Public Test Song", kind="music"
+            "playing", item_id="public-track-1", title="Public Test Song", kind="music",
+            artist="RF983 Artist", language="en", programme="Evening Mix",
+            started_at="2026-12-20T18:00:00+05:30"
         )
         code, payload = self.request("/api/live")
         self.assertEqual(code, 200)
@@ -98,6 +100,12 @@ class EngineApiTests(unittest.TestCase):
         self.assertEqual(payload["item_id"], "public-track-1")
         self.assertFalse(payload["stale"])
         self.assertNotIn("error", payload)
+        public_code, public_now = self.request("/api/public/now-playing")
+        self.assertEqual(public_code, 200)
+        self.assertEqual(public_now["title"], "Public Test Song")
+        self.assertEqual(public_now["artist"], "RF983 Artist")
+        self.assertEqual(public_now["programme"], "Evening Mix")
+        self.assertFalse(public_now["stale"])
         health_code, health = self.request("/health")
         self.assertEqual(health_code, 200)
         self.assertEqual(health["audio_pipeline"], "connected")
