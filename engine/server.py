@@ -168,6 +168,36 @@ class Handler(BaseHTTPRequestHandler):
             if not self._require_operator():
                 return
             try:
+                if path == "/api/v2/watchdog/status":
+                    from watchdog_status import read_status
+                    self._send(200, read_status())
+                    return
+                if path == "/api/v2/watchdog/events":
+                    from watchdog_status import read_events
+                    from urllib.parse import parse_qs
+                    raw_limit = parse_qs(urlparse(self.path).query).get("limit", ["20"])[0]
+                    try:
+                        limit = int(raw_limit)
+                    except ValueError:
+                        self._send(400, {"error": "limit must be an integer"})
+                        return
+                    self._send(200, read_events(limit=limit))
+                    return
+                if path == "/api/v2/monitor/status":
+                    from watchdog_status import read_monitor_status
+                    self._send(200, read_monitor_status())
+                    return
+                if path == "/api/v2/monitor/events":
+                    from watchdog_status import read_monitor_events
+                    from urllib.parse import parse_qs
+                    raw_limit = parse_qs(urlparse(self.path).query).get("limit", ["20"])[0]
+                    try:
+                        limit = int(raw_limit)
+                    except ValueError:
+                        self._send(400, {"error": "limit must be an integer"})
+                        return
+                    self._send(200, read_monitor_events(limit=limit))
+                    return
                 from automation_api import dispatch
                 status, payload = dispatch("GET", self.path)
                 self._send(status, payload)

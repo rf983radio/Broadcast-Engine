@@ -26,6 +26,9 @@ class EngineApiTests(unittest.TestCase):
         os.environ["RF983_PLAYOUT_STATUS_FILE"] = str(Path(cls.tmp.name) / "playout-status.json")
         os.environ["RF983_HEALTH_DB"] = str(Path(cls.tmp.name) / "health.sqlite3")
         os.environ["RF983_PUBLIC_STREAM_URL"] = ""
+        os.environ["RF983_WATCHDOG_STATUS_FILE"] = str(Path(cls.tmp.name) / "watchdog-status.json")
+        os.environ["RF983_WATCHDOG_EVENTS_FILE"] = str(Path(cls.tmp.name) / "watchdog-events.jsonl")
+        os.environ["RF983_MONITOR_REPORT_FILE"] = str(Path(cls.tmp.name) / "monitor-report.json")
         import server
         cls.server_module = server
         cls.httpd = server.ThreadingHTTPServer(("127.0.0.1", 18783), server.Handler)
@@ -50,6 +53,21 @@ class EngineApiTests(unittest.TestCase):
                 return response.status, json.loads(response.read())
         except HTTPError as exc:
             return exc.code, json.loads(exc.read())
+
+    def test_watchdog_and_monitor_endpoints_are_authenticated(self):
+        self.assertEqual(self.request("/api/v2/watchdog/status", auth=False)[0], 401)
+        self.assertEqual(self.request("/api/v2/monitor/status", auth=False)[0], 401)
+        self.assertEqual(self.request("/api/v2/monitor/events?limit=20", auth=False)[0], 401)
+
+    def test_monitor_endpoints_report_missing_as_unavailable(self):
+        status, payload = self.request("/api/v2/monitor/status")
+        self.assertEqual(status, 200)
+        self.assertFalse(payload["available"])
+        self.assertEqual(payload["status"], "unknown")
+        status, events = self.request("/api/v2/monitor/events?limit=20")
+        self.assertEqual(status, 200)
+        self.assertFalse(events["available"])
+        self.assertEqual(events["items"], [])
 
     def test_operator_studio_is_served_with_security_headers(self):
         with urlopen(self.base + "/operator") as response:
