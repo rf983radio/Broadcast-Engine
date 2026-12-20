@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RF983 RADIO — Operator Studio</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1017;--panel:#121b26;--line:#263647;--muted:#93a4b6;--text:#edf4fb;--accent:#49d7b0;--danger:#ff7c85;--warn:#ffc96b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,sans-serif}
+header{padding:22px 4vw;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.brand{font-weight:800;letter-spacing:.08em}.brand span{color:var(--accent)}.muted,.sub{color:var(--muted);font-size:12px}
+main{max-width:1440px;margin:auto;padding:22px 3vw 48px}.panel,.metric,.connect{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.connect{display:grid;grid-template-columns:1fr 1fr auto auto;gap:10px;align-items:end}
+label{display:block;color:var(--muted);font-size:12px;margin-bottom:5px}
+input,button{font:inherit;border-radius:8px;border:1px solid var(--line);padding:10px;background:#0d151f;color:var(--text);width:100%}
+button{cursor:pointer;background:#1b2a39;font-weight:650}button.primary{background:var(--accent);color:#07130f;border-color:var(--accent)}button.danger{color:var(--danger)}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:18px 0}.metric strong{display:block;font-size:26px}.metric span{color:var(--muted);font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.panel{min-width:0}.panel h2{font-size:15px;margin:0 0 12px}
+.scroll{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:12px}th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line)}th{color:var(--muted)}
+.forms{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.wide,.full{grid-column:1/-1}.section{margin-top:16px}
+.actions{display:flex;gap:6px}.actions button{width:auto;padding:6px 9px;font-size:11px}.pill{display:inline-block;border-radius:30px;padding:2px 8px;background:#20382f;color:var(--accent);font-size:11px}
+.status{font-size:12px;color:var(--muted);min-height:18px;margin:10px 2px}.error{color:var(--danger)}.warn{color:var(--warn)}
+@media(max-width:850px){.connect{grid-template-columns:1fr 1fr}.metrics{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}}
+@media(max-width:520px){.connect,.forms{grid-template-columns:1fr}.connect>*{grid-column:1/-1}.metrics{gap:8px}}
+</style></head><body>
+<header><div><div class="brand"><span>RF983</span> RADIO / OPERATOR STUDIO</div><div class="sub">Local control panel · single-station automation</div></div><div class="sub">Part 2 · Operator tools</div></header>
+<main>
+<section class="connect">
+<div><label>Engine API address</label><input id="base" placeholder="http://127.0.0.1:8783"></div>
+<div><label>Operator bearer token</label><input id="token" type="password" autocomplete="off" placeholder="Token for this session"></div>
+<button id="connect" class="primary">Connect</button><button id="refresh" disabled>Refresh</button>
+</section>
+<div id="status" class="status">Not connected. Token stays in page memory; it is not saved to browser storage.</div>
+<section class="metrics">
+<div class="metric"><strong id="mTracks">—</strong><span>Active tracks</span></div><div class="metric"><strong id="mPlaylists">—</strong><span>Playlists</span></div>
+<div class="metric"><strong id="mProgrammes">—</strong><span>Programmes</span></div><div class="metric"><strong id="mNews">—</strong><span>Malayalam news</span></div>
+</section>
+<div class="grid">
+<section class="panel"><h2>Media catalogue</h2><div class="scroll"><table><thead><tr><th>Title / artist</th><th>Language</th><th>Duration</th><th>State</th><th>Actions</th></tr></thead><tbody id="tracks"><tr><td colspan="5" class="muted">Connect to load.</td></tr></tbody></table></div>
+<div class="section"><h2>Add track</h2><form id="trackForm" class="forms">
+<div><label>Title</label><input name="title" required></div><div><label>Artist</label><input name="artist" required></div>
+<div><label>Language code</label><input name="language" value="ml" required></div><div><label>Category</label><input name="category" value="music" required></div>
+<div><label>Media path</label><input name="path" placeholder="music/song.mp3" required></div><div><label>Duration seconds</label><input name="duration_seconds" type="number" min="1" required></div>
+<div class="wide"><button class="primary">Add track</button></div></form></div></section>
+<section class="panel"><h2>Playlist management</h2><div class="scroll"><table><thead><tr><th>Name</th><th>Tracks</th><th>Duration</th><th>Actions</th></tr></thead><tbody id="playlists"><tr><td colspan="4" class="muted">Connect to load.</td></tr></tbody></table></div>
+<div class="section"><h2>Create playlist</h2><form id="playlistForm" class="forms"><div class="wide"><label>Name</label><input name="name" required></div>
+<div class="wide"><label>Track IDs in play order (comma separated)</label><input name="track_ids"></div><div class="wide"><button class="primary">Create playlist</button></div></form></div></section>
+<section class="panel"><h2>Programme schedule</h2><div class="scroll"><table><thead><tr><th>Programme</th><th>Start</th><th>End</th><th>Enabled</th><th>Actions</th></tr></thead><tbody id="programmes"><tr><td colspan="5" class="muted">Connect to load.</td></tr></tbody></table></div>
+<div class="section"><h2>Add programme</h2><form id="programmeForm" class="forms"><div><label>Title</label><input name="title" required></div><div><label>Playlist ID (optional)</label><input name="playlist_id"></div>
+<div><label>Start timestamp with offset</label><input name="start_at" placeholder="2026-12-20T09:00:00+05:30" required></div><div><label>End timestamp with offset</label><input name="end_at" placeholder="2026-12-20T10:00:00+05:30" required></div>
+<div class="wide"><label>Description</label><input name="description"></div><div class="wide"><button class="primary">Add programme</button></div></form></div></section>
+<section class="panel"><h2>Malayalam news <span class="pill">ml only</span></h2><div class="scroll"><table><thead><tr><th>Bulletin</th><th>Scheduled</th><th>Duration</th><th>Enabled</th><th>Actions</th></tr></thead><tbody id="news"><tr><td colspan="5" class="muted">Connect to load.</td></tr></tbody></table></div>
+<div class="section"><h2>Add news bulletin</h2><form id="newsForm" class="forms"><div><label>Title</label><input name="title" required></div><div><label>Duration seconds</label><input name="duration_seconds" type="number" min="1" required></div>
+<div><label>Media path</label><input name="path" placeholder="news/malayalam.mp3" required></div><div><label>Start timestamp with offset</label><input name="start_at" placeholder="2026-12-20T18:00:00+05:30" required></div>
+<div class="wide"><button class="primary">Add Malayalam news</button></div></form></div></section>
+<section class="panel full"><h2>Schedule conflict report</h2><form id="scheduleForm" class="forms"><div><label>From (ISO timestamp)</label><input name="from" required></div><div><label>To (ISO timestamp)</label><input name="to" required></div><div class="wide"><button>Check schedule</button></div></form><div id="scheduleResult" class="status">No report loaded.</div></section>
+<section class="panel full"><h2>Operator audit trail</h2><div class="scroll"><table><thead><tr><th>Time</th><th>Action</th><th>Resource</th><th>ID</th><th>Changed fields</th></tr></thead><tbody id="audit"><tr><td colspan="5" class="muted">Connect to load.</td></tr></tbody></table></div></section>
+</div></main>
+<script>
+let token="",base="";
+const $=id=>document.getElementById(id);
+const esc=v=>String(v==null?"":v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const dur=n=>{n=Number(n)||0;return Math.floor(n/3600)+"h "+Math.floor(n%3600/60)+"m";};
+function status(m,bad){$("status").textContent=m;$("status").className="status"+(bad?" error":"");}
+async function api(path,method,payload){const res=await fetch(base+path,{method:method||"GET",headers:Object.assign({"Authorization":"Bearer "+token},payload?{"Content-Type":"application/json"}:{}),body:payload?JSON.stringify(payload):undefined,cache:"no-store"});let data={};try{data=await res.json();}catch(e){}if(!res.ok)throw new Error(data.error||("HTTP "+res.status));return data;}
+async function refresh(){
+const results=await Promise.all([api("/api/v2/tracks"),api("/api/v2/playlists"),api("/api/v2/programmes"),api("/api/v2/news"),api("/api/v2/audit?limit=50")]);
+const t=results[0].items,p=results[1].items,g=results[2].items,n=results[3].items,a=results[4].items;
+$("mTracks").textContent=t.length;$("mPlaylists").textContent=p.length;$("mProgrammes").textContent=g.length;$("mNews").textContent=n.length;
+$("tracks").innerHTML=t.map(x=>'<tr><td><b>'+esc(x.title)+'</b><br><span class="muted">'+esc(x.artist)+'</span></td><td>'+esc(x.language)+'</td><td>'+dur(x.duration_seconds)+'</td><td>'+(x.enabled?'<span class="pill">Enabled</span>':'Disabled')+'</td><td><div class="actions"><button data-track="'+esc(x.id)+'" data-enabled="'+(!x.enabled)+'">'+(x.enabled?"Disable":"Enable")+'</button><button class="danger" data-delete="tracks" data-id="'+esc(x.id)+'">Delete</button></div></td></tr>').join("")||'<tr><td colspan="5">No tracks.</td></tr>';
+$("playlists").innerHTML=p.map(x=>'<tr><td><b>'+esc(x.name)+'</b><br><span class="muted">'+esc(x.id)+'</span></td><td>'+x.track_count+'</td><td>'+dur(x.duration_seconds)+'</td><td><button class="danger" data-delete="playlists" data-id="'+esc(x.id)+'">Delete</button></td></tr>').join("")||'<tr><td colspan="4">No playlists.</td></tr>';
+$("programmes").innerHTML=g.map(x=>'<tr><td><b>'+esc(x.title)+'</b><br><span class="muted">'+esc(x.id)+'</span></td><td>'+esc(x.start_at)+'</td><td>'+esc(x.end_at)+'</td><td>'+(x.enabled?"Yes":"No")+'</td><td><div class="actions"><button data-programme="'+esc(x.id)+'" data-enabled="'+(!x.enabled)+'">'+(x.enabled?"Disable":"Enable")+'</button><button class="danger" data-delete="programmes" data-id="'+esc(x.id)+'">Delete</button></div></td></tr>').join("")||'<tr><td colspan="5">No programmes.</td></tr>';
+$("news").innerHTML=n.map(x=>'<tr><td><b>'+esc(x.title)+'</b><br><span class="muted">'+esc(x.id)+'</span></td><td>'+esc(x.start_at)+'</td><td>'+dur(x.duration_seconds)+'</td><td>'+(x.enabled?"Yes":"No")+'</td><td><div class="actions"><button data-news="'+esc(x.id)+'" data-enabled="'+(!x.enabled)+'">'+(x.enabled?"Disable":"Enable")+'</button><button class="danger" data-delete="news" data-id="'+esc(x.id)+'">Delete</button></div></td></tr>').join("")||'<tr><td colspan="5">No news.</td></tr>';
+$("audit").innerHTML=a.map(x=>'<tr><td>'+esc(x.at)+'</td><td>'+esc(x.action)+'</td><td>'+esc(x.resource)+'</td><td>'+esc(x.resource_id)+'</td><td>'+esc((x.details.fields||[]).join(", "))+'</td></tr>').join("")||'<tr><td colspan="5">No audit events.</td></tr>';
+}
+$("connect").onclick=async()=>{token=$("token").value.trim();base=($("base").value.trim()||location.origin).replace(/\/+$/,"");if(!token){status("Enter operator token.",true);return;}try{await refresh();$("refresh").disabled=false;status("Connected. Operator data loaded.");}catch(e){token="";status(e.message,true);}};
+$("refresh").onclick=async()=>{try{await refresh();status("Data refreshed.");}catch(e){status(e.message,true);}};
+$("trackForm").onsubmit=async e=>{e.preventDefault();try{const f=Object.fromEntries(new FormData(e.target));f.duration_seconds=Number(f.duration_seconds);await api("/api/v2/tracks","POST",f);e.target.reset();await refresh();status("Track added.");}catch(x){status(x.message,true);}};
+$("playlistForm").onsubmit=async e=>{e.preventDefault();try{const f=Object.fromEntries(new FormData(e.target));f.track_ids=f.track_ids.split(",").map(x=>x.trim()).filter(Boolean);await api("/api/v2/playlists","POST",f);e.target.reset();await refresh();status("Playlist created.");}catch(x){status(x.message,true);}};
+$("programmeForm").onsubmit=async e=>{e.preventDefault();try{const f=Object.fromEntries(new FormData(e.target));if(!f.playlist_id)f.playlist_id=null;f.timezone="Asia/Kolkata";await api("/api/v2/programmes","POST",f);e.target.reset();await refresh();status("Programme added.");}catch(x){status(x.message,true);}};
+$("newsForm").onsubmit=async e=>{e.preventDefault();try{const f=Object.fromEntries(new FormData(e.target));f.duration_seconds=Number(f.duration_seconds);f.language="ml";await api("/api/v2/news","POST",f);e.target.reset();await refresh();status("Malayalam news added.");}catch(x){status(x.message,true);}};
+$("scheduleForm").onsubmit=async e=>{e.preventDefault();try{const f=Object.fromEntries(new FormData(e.target));const r=await api("/api/v2/schedule?from="+encodeURIComponent(f.from)+"&to="+encodeURIComponent(f.to));let out=r.counts.programmes+" programmes · "+r.counts.news+" news · "+r.counts.conflicts+" conflicts";if(r.conflicts.length)out+="<ul>"+r.conflicts.map(x=>"<li class='warn'>"+esc(x.titles.join(" / "))+": "+esc(x.overlap_start)+" → "+esc(x.overlap_end)+"</li>").join("")+"</ul>";$("scheduleResult").innerHTML=out;status("Schedule report generated.");}catch(x){status(x.message,true);}};
+document.addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;try{if(b.dataset.track){await api("/api/v2/tracks/"+encodeURIComponent(b.dataset.track),"PATCH",{enabled:b.dataset.enabled==="true"});await refresh();status("Track updated.");}if(b.dataset.programme){await api("/api/v2/programmes/"+encodeURIComponent(b.dataset.programme),"PATCH",{enabled:b.dataset.enabled==="true"});await refresh();status("Programme updated.");}if(b.dataset.news){await api("/api/v2/news/"+encodeURIComponent(b.dataset.news),"PATCH",{enabled:b.dataset.enabled==="true"});await refresh();status("News updated.");}if(b.dataset.delete){if(!confirm("Delete this record?"))return;await api("/api/v2/"+b.dataset.delete+"/"+encodeURIComponent(b.dataset.id),"DELETE");await refresh();status("Record deleted.");}}catch(x){status(x.message,true);}});
+</script></body></html>
