@@ -12,7 +12,7 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from automation import AutomationError, parse_time
+from automation import AutomationError, parse_time, _append_audit_event
 
 
 class RecurringScheduleStore:
@@ -54,7 +54,8 @@ class RecurringScheduleStore:
 
     def create(self, title: str, weekday: int, start_time: str, end_time: str,
                timezone_name: str, effective_from: str, effective_until: str | None = None,
-               playlist_id: str | None = None, item_id: str | None = None) -> dict:
+               playlist_id: str | None = None, item_id: str | None = None,
+               audit_event: tuple | None = None) -> dict:
         if not isinstance(title, str) or not title.strip() or len(title.strip()) > 200:
             raise AutomationError("title must be a non-empty string up to 200 characters")
         if isinstance(weekday, bool) or not isinstance(weekday, int) or not 0 <= weekday <= 6:
@@ -82,6 +83,7 @@ class RecurringScheduleStore:
                 VALUES(?,?,?,?,?,?,?,?,?)""",
                 (record_id,title.strip(),weekday,start.isoformat(),end.isoformat(),timezone_name,
                  first.isoformat(),last.isoformat() if last else None,playlist_id))
+            _append_audit_event(db, audit_event, record_id)
         return self.get(record_id)
 
     def get(self, item_id: str) -> dict:
@@ -99,7 +101,7 @@ class RecurringScheduleStore:
         with self._connect() as db:
             return [dict(row) for row in db.execute(query).fetchall()]
 
-    def update(self, item_id: str, changes: dict) -> dict:
+    def update(self, item_id: str, changes: dict, audit_event: tuple | None = None) -> dict:
         allowed = {"title","weekday","start_time","end_time","timezone","effective_from","effective_until","playlist_id","enabled"}
         if not changes or set(changes) - allowed:
             raise AutomationError("recurring programme update contains no fields or unsupported fields")
@@ -135,13 +137,15 @@ class RecurringScheduleStore:
                 (merged["title"].strip(),weekday,merged["start_time"],merged["end_time"],
                  merged["timezone"],merged["effective_from"],merged["effective_until"],
                  merged["playlist_id"],int(bool(merged["enabled"])),item_id))
+            _append_audit_event(db, audit_event, item_id)
         return self.get(item_id)
 
-    def delete(self, item_id: str) -> None:
+    def delete(self, item_id: str, audit_event: tuple | None = None) -> None:
         with self._connect() as db:
             cursor=db.execute("DELETE FROM recurring_programmes WHERE id=?",(item_id,))
-        if cursor.rowcount == 0:
-            raise AutomationError("recurring programme not found")
+            if cursor.rowcount == 0:
+                raise AutomationError("recurring programme not found")
+            _append_audit_event(db, audit_event, item_id)
 
     def occurrences(self, start_at: str, end_at: str, max_days: int = 93,
                     max_occurrences: int = 5000) -> list[dict]:
