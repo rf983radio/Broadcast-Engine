@@ -101,6 +101,12 @@ class EngineApiTests(unittest.TestCase):
         self.assertEqual(health["audio_pipeline"], "connected")
         self.assertEqual(health["live_status"], "playing")
 
+    def test_public_stream_probe_requires_operator_auth_and_configuration(self):
+        self.assertEqual(self.request("/api/v2/stream/probe", auth=False)[0], 401)
+        status, payload = self.request("/api/v2/stream/probe")
+        self.assertEqual(status, 503)
+        self.assertFalse(payload["ok"])
+        self.assertIn("not configured", payload["message"])
     def test_authenticated_playout_status_endpoint(self):
         status_file = Path(os.environ["RF983_PLAYOUT_STATUS_FILE"])
         status_file.write_text(json.dumps({
