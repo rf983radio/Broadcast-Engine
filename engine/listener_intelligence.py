@@ -9,6 +9,7 @@ import json
 import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
+from contextlib import closing
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -104,7 +105,7 @@ class ListenerStore:
         self.database = Path(database or os.environ.get("RF983_LISTENER_DB", DEFAULT_DB))
         self.retention_days = retention_days
         self.database.parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             db.execute("""CREATE TABLE IF NOT EXISTS listener_samples (
                 sampled_at TEXT PRIMARY KEY,
                 listener_count INTEGER NOT NULL CHECK(listener_count >= 0)
