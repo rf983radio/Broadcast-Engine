@@ -34,7 +34,7 @@ class IncidentTimelineTests(unittest.TestCase):
         self.watchdog.write_text(json.dumps({
             "event": "state_changed", "from": "healthy", "to": "degraded",
             "at": stamp, "reason": "listener timeout at https://private.example/live",
-        }) + "\\n", encoding="utf-8")
+        }) + "\n", encoding="utf-8")
         self.stamp = stamp
 
     def tearDown(self):
