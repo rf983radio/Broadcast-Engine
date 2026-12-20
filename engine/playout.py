@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from automation import AutomationStore
-from playout_status import RuntimeStatus
+from playout_status import RuntimeStatus\nfrom recovery import RestartPolicy, classify_failure
 
 SAMPLE_RATE = 44100
 CHANNELS = 2
@@ -131,9 +131,16 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                 if encoder.poll() is not None:
                     restart_count += 1
                     if status:
-                        status.update("recovering", error="publisher_start_failed",
+                        status.update("recovering",
+                                      error=classify_failure("publisher_start"),
                                       restart_count=restart_count)
-                    raise RuntimeError("FFmpeg stream publisher exited during startup")
+                    delay = restart_policy.next_delay()
+                    print(f"Publisher startup failed; retrying in {delay:.1f}s", file=sys.stderr)
+                    _terminate(encoder)
+                    encoder = None
+                    time.sleep(delay)
+                    continue
+                restart_policy.reset()
             decision = store.next_decision(
                 playlist_id, __import__("datetime").datetime.now().astimezone(),
                 fallback_path=fallback_path, cooldown_tracks=cooldown_tracks,
@@ -195,13 +202,15 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
             except (BrokenPipeError, OSError, RuntimeError) as exc:
                 print(f"Playout output interrupted: {type(exc).__name__}", file=sys.stderr)
                 restart_count += 1
+                reason = classify_failure("publisher_runtime", exc)
                 if status:
                     status.update("recovering", **current,
-                                  error=f"output_{type(exc).__name__}",
-                                  restart_count=restart_count)
+                                  error=reason, restart_count=restart_count)
                 _terminate(encoder)
                 encoder = None
-                time.sleep(retry_seconds)
+                delay = restart_policy.next_delay()
+                print(f"Publisher recovery scheduled in {delay:.1f}s ({reason})", file=sys.stderr)
+                time.sleep(delay)
             finally:
                 _terminate(decoder)
     finally:
