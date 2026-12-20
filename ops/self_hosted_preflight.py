@@ -43,6 +43,8 @@ def run_preflight(
     which: Callable[[str], str | None] = shutil.which,
     run: Callable = subprocess.run,
     python_version: tuple[int, int] | None = None,
+    is_dir: Callable[[str | Path], bool] = Path.is_dir,
+    access: Callable[[str | Path, int], bool] = os.access,
 ) -> dict:
     values = os.environ if env is None else env
     checks: list[dict] = []
@@ -106,7 +108,7 @@ def run_preflight(
     for name, path in (("data_directory", data_dir), ("media_directory", media_dir),
                        ("database_parent", database.parent), ("backup_directory", backup_dir)):
         try:
-            ready = path.is_dir() and os.access(path, os.R_OK | os.W_OK | os.X_OK)
+            ready = is_dir(path) and access(path, os.R_OK | os.W_OK | os.X_OK)
         except OSError:
             ready = False
         add(name, ready, f"{name.replace('_', ' ')} exists and is accessible"
