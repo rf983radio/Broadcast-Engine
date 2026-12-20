@@ -8,16 +8,17 @@ Status: **Infrastructure preparation in progress; production deployment blocked.
 
 - Repository: https://github.com/rf983radio/RF983-Radio
 - Default branch: `main`
-- Verified tree contains only `README.md`.
-- No website runtime, build command, public player, stream URL or deployment artifact is present.
+- The repository now contains the public website source, responsive listener player, reconnect handling, truthful ON AIR / STREAM UNVERIFIED states, installable PWA assets and self-hosting checks.
+- The website is a separate repository from the Broadcast Engine.
+- A configured production stream URL and successful playback against the real RF983 host still require deployment-time verification.
 
 ### Broadcast Engine
 
-The current `main` branch contains a dependency-free Python control API, SQLite automation domain, operator CRUD and schedule/audit APIs, recurring schedule domain work, local Operator Studio, tests, backup/restore utilities and operational documentation.
+The current `main` branch contains the Python control API, SQLite automation domain, continuous playout supervisor, Icecast publisher integration, programme/news scheduling, recurring schedule domain, Operator Studio, watchdogs, backup/restore tools and operational acceptance utilities.
 
-The engine README explicitly states that it is **not yet a functioning audio broadcast engine**. The API health response reports `audio_pipeline=not_connected`. There is no public audio stream endpoint or website integration.
+The engine source includes a continuous playout implementation, but repository code and automated tests do not prove that a real RF983 host is configured, that an Icecast listener is reachable, or that listeners can hear continuous audio. The production stream and host deployment remain unverified.
 
-The automation planner and schedule logic are not an audio output system. Passing their tests does not establish playback.
+The automation planner and schedule logic supply decisions to playout; passing their tests alone does not establish real-world playback.
 
 ## Branch reconciliation
 
@@ -48,8 +49,8 @@ The automation planner and schedule logic are not an audio output system. Passin
 
 ## Zero-budget candidate topology
 
-- **Website:** Cloudflare Pages Free is a candidate for static website assets after a website build exists.
-- **Broadcast host:** Oracle Cloud Always Free is a candidate for a Linux VM, subject to tenancy eligibility, home-region capacity and current limits.
+- **Website:** deploy the static website to RF983-controlled hosting. GitHub Pages, Cloudflare Pages and other externally hosted website platforms are not approved under the RF983 infrastructure-only objective unless explicitly authorised.
+- **Broadcast host:** use an RF983-controlled server/cloud environment selected by the project owner. No provider account, VM or paid resource is approved or provisioned.
 - **Audio:** exactly one public listener endpoint and one audio pipeline, once implemented and verified.
 - **Operator API:** localhost-bound service behind a reviewed TLS/operator access design.
 - **Monitoring:** host service checks, stream byte/decoder checks, backup verification, resource and egress monitoring.
@@ -74,19 +75,19 @@ Production launch remains blocked until:
 
 | Milestone | Status | Evidence / remaining work |
 |---|---|---|
-| Repository recovery and baseline | Partial | Current repos inspected; website source absent |
-| Unified public website | Blocked | Website main contains README only |
-| Single-stream Broadcast Engine | Blocked | No audio output or public stream |
-| Player/engine integration | Blocked | No public listener URL |
-| Metadata and now-playing | Partial | Control API read model exists; not tied to actual playback |
-| Continuous playback reliability | Not started | No audio pipeline to recover |
-| Programme automation | Partial | Domain planner, recurring schedule and audit APIs exist; not connected to playback |
-| Operator studio | Partial | Local Operator Studio and protected APIs exist; no full user/session identity system |
-| Independent cloud deployment | Prepared only | No VM/account/region deployment |
-| Monitoring and recovery | Partial | API/stream checks and backup tools; host validation pending |
-| Listener/load testing | Prepared only | Smoke-test utility added; real stream absent |
-| Long-duration operational verification | Blocked | No stream endpoint |
-| Production-readiness review | Blocked | Acceptance gates above remain open |
+| Repository recovery and baseline | In progress | Both repositories contain active source and automated checks |
+| Unified public website | Implemented in source | Responsive listener website and installable PWA; production hosting still requires RF983-controlled deployment |
+| Single-stream Broadcast Engine | Implemented in source; host unverified | Continuous playout/publisher code exists; real listener path needs host verification |
+| Player/engine integration | Partially implemented | Website player and public status contract exist; production URL and end-to-end playback require verification |
+| Metadata and now-playing | Partially implemented | API and playout metadata code exist; live host correctness remains unverified |
+| Continuous playback reliability | Partially implemented | Supervisor, watchdog and silence checks exist; sustained real-host testing remains |
+| Programme automation | Partially implemented | Schedule and recurring domain logic exists; actual playout execution must be verified on host |
+| Operator studio | Implemented in source; security hardening outstanding | Local Studio and protected APIs exist; production identity/session/TLS review remains |
+| Independent cloud deployment | Not deployed | No RF983-controlled production host has been provisioned or verified |
+| Monitoring and recovery | Tooling implemented; host validation pending | Watchdogs, backup checks and recovery drills exist; real-host rehearsals remain |
+| Listener/load testing | Tooling prepared; production results absent | Smoke tests are not capacity certification |
+| Long-duration operational verification | Not yet evidenced | 24-hour decode tooling exists; no real RF983 run result is available |
+| Production-readiness review | Blocked | Real deployment, security, stream, backup and recovery gates remain open |
 
 ## Part 3 evidence links
 
