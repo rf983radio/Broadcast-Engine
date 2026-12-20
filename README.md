@@ -21,10 +21,12 @@ The repository contains a dependency-free operator control API and SQLite automa
 - Responsive local Operator Studio at `/operator`, with catalogue, playlist, one-off programme, recurring programme and Malayalam-news controls, schedule conflict reports and audit history.
 - Dry-run next-play preview and media-library validation.
 - Integrity-checked JSON/SQLite backup and restore utilities.
+- FFmpeg-backed media inventory, metadata probe and full decode audit (requires FFmpeg/ffprobe).
+- Deployment prerequisite preflight, including protected token/configuration checks and SQLite integrity checks.
 
 ## Run the control API locally
 
-Python 3.11+ is recommended. No third-party packages are required.
+Python 3.11+ is recommended. No third-party packages are required for the control API.
 
 ```sh
 export RF983_OPERATOR_TOKEN='replace-with-a-long-random-secret'
@@ -45,6 +47,8 @@ Start the server and open `http://127.0.0.1:8783/operator` for the local Operato
 
 See [Part 3 Operations Runbook](ops/PART3-OPERATIONS.md) for persistent data paths, fail-closed deployment preflight, hardened systemd startup, scheduled integrity-checked backups, verify-only restore, single-connection stream soak testing and bounded concurrent-listener smoke tests.
 
+See [Media audit and deployment preflight](ops/MEDIA_AND_PREFLIGHT.md) for the FFmpeg-backed media decode audit and the deployment prerequisite checker. Media audit is a point-in-time integrity check, not proof of successful streaming.
+
 Backup bundles include JSON state and SQLite data, not media files. Stream checks measure byte delivery only; they do not decode audio or certify listener capacity. These tools do not constitute a live stream or completed cloud deployment.
 
 ## Tests
@@ -63,7 +67,7 @@ GitHub Actions runs engine and operations tests on Python 3.10–3.13.
 - The website repository currently contains only its README; no Part 1 website source is available to preserve or integrate.
 - Recurring programme planning and the Operator Studio are control/planning features, not connected to playback.
 - Schedule conflict reports are advisory; operators must resolve overlapping programmes.
-- No media decoder/codec validation; extension and file checks do not prove a file can play.
+- Media audit verifies supported files can be probed and decoded; it does not verify copyright, language, editorial suitability, loudness, clipping or subjective quality.
 - No live playback, crossfade, automatic transitions, fallback handoff, stream recovery or exactly-one-output-process enforcement yet.
 - News language is an operator-supplied `ml` label; audio-language verification is not implemented.
 - SQLite is intended for one local engine process; multi-process concurrency and backup/restore need operational testing.
