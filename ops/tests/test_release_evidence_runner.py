@@ -43,6 +43,14 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             self.assertFalse(target.with_name("report.json.tmp").exists())
             if os.name == "posix": self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600)
 
+    def test_allows_extended_audio_decode_window(self):
+        with tempfile.TemporaryDirectory() as root:
+            media = Path(root) / "media"; media.mkdir()
+            with patch("release_evidence_runner._run", return_value=1):
+                with self.assertRaisesRegex(ValueError, "86370"):
+                    run_release_checks(stream_url="https://radio.example/live", media_root=media,
+                        output_dir=Path(root) / "out", audio_seconds=86371)
+
     def test_runs_all_six_producers_and_gate(self):
         with tempfile.TemporaryDirectory() as root:
             media = Path(root) / "media"; media.mkdir(); output = Path(root) / "evidence"
