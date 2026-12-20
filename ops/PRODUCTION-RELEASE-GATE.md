@@ -14,7 +14,7 @@ python3 ops/listener_load_test.py --url "$STREAM_URL" --listeners 5 --report /va
 python3 ops/media_audit.py "$RF983_MEDIA_ROOT" --json-out /var/tmp/rf983-media.json
 ```
 
-The monitor and host acceptance reports must be fresh and timezone-aware. The default maximum evidence age is 24 hours. The default continuous stream soak is six minutes and the listener smoke test requires at least two successful concurrent connections. The media library must contain at least one supported audio file and every audited file must decode successfully.
+All five reports must carry a fresh, timezone-aware `generated_at` or `checked_at` timestamp. The default maximum evidence age is 24 hours; missing, stale, timezone-naive or future-dated reports fail closed. The default continuous stream soak is six minutes and the listener smoke test requires at least two successful concurrent connections. The media library must contain at least one supported audio file and every audited file must decode successfully.
 
 ## Make the release decision
 
