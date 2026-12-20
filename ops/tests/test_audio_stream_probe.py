@@ -37,8 +37,8 @@ class AudioStreamProbeTests(unittest.TestCase):
 
     def test_continuous_silence_fails_even_when_audio_decodes(self):
         runner = self.runner_for(stderr=(
-            "[silencedetect] silence_start: 1.000\\n"
-            "[silencedetect] silence_end: 5.000 | silence_duration: 4.000\\n"
+            "[silencedetect] silence_start: 1.000\n"
+            "[silencedetect] silence_end: 5.000 | silence_duration: 4.000\n"
         ))
         report = probe_stream(
             "https://radio.example/live", 20, 45,
@@ -50,7 +50,7 @@ class AudioStreamProbeTests(unittest.TestCase):
         self.assertEqual(report["failure_reason"], "excessive_continuous_silence")
 
     def test_trailing_silence_is_included(self):
-        report = _silence_metrics("silence_start: 17.000\\n", 20)
+        report = _silence_metrics("silence_start: 17.000\n", 20)
         self.assertEqual(report["max_silence_seconds"], 3.0)
         self.assertEqual(report["silence_seconds"], 3.0)
 
