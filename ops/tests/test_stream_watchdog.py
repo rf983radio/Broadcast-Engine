@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from stream_watchdog import HealthMachine, decode_sample, run_watchdog
+from stream_watchdog import HealthMachine, decode_sample, run_watchdog, _silence_metrics
 
 
 class HealthMachineTests(unittest.TestCase):
@@ -33,7 +33,10 @@ class DecodeSampleTests(unittest.TestCase):
         result = decode_sample("https://radio.example/live", 8, 20,
                                ffmpeg="ffmpeg", runner=runner)
         self.assertTrue(result["audio_decoded"])
+        self.assertTrue(result["silence_checked"])
+        self.assertEqual(result["max_silence_seconds"], 0.0)
         self.assertIn("0:a:0", self.command)
+        self.assertIn("silencedetect=noise=-50dB:d=0.5", self.command)
 
     def test_rejects_credentialed_or_non_http_urls(self):
         for url in ("file:///tmp/a.mp3", "https://user:pass@radio.example/live",
@@ -48,6 +51,44 @@ class DecodeSampleTests(unittest.TestCase):
             decode_sample("https://radio.example/live", 8, 20,
                           ffmpeg="ffmpeg", runner=runner)
 
+    def test_silence_parser_measures_closed_and_trailing_intervals(self):
+        stderr = (
+            "[silencedetect] silence_start: 1.000000\n"
+            "[silencedetect] silence_end: 3.500000 | silence_duration: 2.500000\n"
+            "[silencedetect] silence_start: 6.000000\n"
+        )
+        metrics = _silence_metrics(stderr, 8)
+        self.assertEqual(metrics["silence_intervals"], 2)
+        self.assertEqual(metrics["silence_seconds"], 4.5)
+        self.assertEqual(metrics["max_silence_seconds"], 2.5)
+
+    def test_long_silence_fails_even_when_ffmpeg_decodes_full_duration(self):
+        def runner(*args, **kwargs):
+            stderr = "[silencedetect] silence_start: 0.000000\n"
+            stderr += "[silencedetect] silence_end: 6.000000 | silence_duration: 6.000000\n"
+            return type("Result", (), {
+                "returncode": 0, "stdout": "out_time_us=8000000\n", "stderr": stderr
+            })()
+        with self.assertRaisesRegex(RuntimeError, "excessive continuous silence"):
+            decode_sample("https://radio.example/live", 8, 20,
+                          runner=runner, max_silence_seconds=3)
+
+    def test_trailing_full_sample_silence_fails_closed(self):
+        def runner(*args, **kwargs):
+            return type("Result", (), {
+                "returncode": 0, "stdout": "out_time_us=8000000\n",
+                "stderr": "[silencedetect] silence_start: 0.000000\n"
+            })()
+        with self.assertRaisesRegex(RuntimeError, "excessive continuous silence"):
+            decode_sample("https://radio.example/live", 8, 20, runner=runner)
+
+
+    def test_invalid_maximum_silence_is_rejected(self):
+        for limit in (0, 0.1, 121):
+            with self.subTest(limit=limit), self.assertRaises(ValueError):
+                decode_sample("https://radio.example/live", 8, 20,
+                              max_silence_seconds=limit)
+
 
 class WatchdogTests(unittest.TestCase):
     def test_records_transitions_and_atomic_status(self):
@@ -58,7 +99,7 @@ class WatchdogTests(unittest.TestCase):
             {"ok": True, "decoded_seconds": 8},
             {"ok": True, "decoded_seconds": 8},
         ])
-        def probe(*args):
+        def probe(*args, **kwargs):
             value = next(results)
             if isinstance(value, Exception):
                 raise value
@@ -85,7 +126,7 @@ class WatchdogTests(unittest.TestCase):
                 timeout=20, failure_threshold=2,
                 status_path=str(Path(tmp) / "status.json"),
                 event_path=str(Path(tmp) / "events.jsonl"),
-                probe=lambda *args: (_ for _ in ()).throw(OSError("offline")),
+                probe=lambda *args, **kwargs: (_ for _ in ()).throw(OSError("offline")),
                 sleeper=lambda _: None, max_cycles=3,
             )
             lines = (Path(tmp) / "events.jsonl").read_text().splitlines()

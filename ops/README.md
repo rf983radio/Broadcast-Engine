@@ -85,8 +85,15 @@ python3 ops/stream_watchdog.py --interval 30 --sample-duration 8 --timeout 20 \
 For optional notifications, set `RF983_ALERT_WEBHOOK` in protected
 environment configuration. Review [Continuous stream watchdog](STREAM_WATCHDOG.md)
 and the sample [systemd unit](rf983-watchdog.service) before deployment.
-The watchdog does not automatically restart the publisher because a public
-listener failure may be caused by a network or streaming-server issue.
+The watchdog now also runs FFmpeg's `silencedetect` filter at -50 dB and
+fails a sample when one continuous silence interval exceeds 3 seconds by
+default. Override the limit with `--max-silence-seconds` or set
+`RF983_WATCHDOG_MAX_SILENCE_SECONDS` in the protected environment file.
+This catches a
+decodable but silent feed; it does not assess loudness balance, clipping,
+programme content or music licensing. The watchdog does not automatically
+restart the publisher because a public listener failure may be caused by a
+network or streaming-server issue.
 
 ## Host and recovery checks
 
