@@ -15,6 +15,7 @@ class HostBootstrapTests(unittest.TestCase):
             self.assertEqual(commands[0], ["apt-get", "update"])
             self.assertIn("icecast2", commands[1])
             self.assertIn("ffmpeg", commands[1])
+            self.assertIn("nginx", commands[1])
 
     def test_unknown_distribution_rejected(self):
         with self.assertRaises(ValueError):
@@ -40,7 +41,7 @@ class HostBootstrapTests(unittest.TestCase):
             return result
         execute_plan(
             [["getent", "passwd", "rf983"],
-             ["useradd", "--system", "rf983"],
+             ["useradd", "--system", "--user-group", "rf983"],
              ["install", "-o", "root", "-g", "rf983", "-m", "0640",
               "/source/rf983.env.example", "/etc/rf983/rf983.env"],
              ["systemctl", "daemon-reload"]],
