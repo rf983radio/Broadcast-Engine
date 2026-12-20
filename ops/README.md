@@ -43,3 +43,10 @@ backup bundle, checksum verification, restore procedure and operational limits.
 
 Create a backup with `python3 ops/backup_bundle.py`; restore with
 `python3 ops/restore_bundle.py <bundle.zip>` after stopping the service.
+
+## Media audit and deployment preflight
+
+See [MEDIA_AND_PREFLIGHT.md](MEDIA_AND_PREFLIGHT.md) for the FFmpeg-backed
+media decode audit and the deployment prerequisite checker. Run
+`python3 ops/preflight.py` before deployment and
+`python3 ops/media_audit.py /path/to/media` to inspect the media library.
