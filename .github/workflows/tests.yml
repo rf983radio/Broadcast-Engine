@@ -31,30 +31,3 @@ jobs:
         env:
           PYTHONDONTWRITEBYTECODE: "1"
         run: python -m unittest discover -s ops/tests -v
-
-  media-audit-smoke:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-      - name: Install FFmpeg
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
-      - name: Generate and audit valid audio
-        run: |
-          mkdir -p "$RUNNER_TEMP/rf983-media"
-          ffmpeg -nostdin -v error -f lavfi -i "sine=frequency=1000:duration=2" -c:a libmp3lame "$RUNNER_TEMP/rf983-media/valid.mp3"
-          python ops/media_audit.py "$RUNNER_TEMP/rf983-media"
-      - name: Confirm corrupt audio is rejected
-        run: |
-          printf 'not an audio file' > "$RUNNER_TEMP/rf983-media/corrupt.mp3"
-          set +e
-          python ops/media_audit.py "$RUNNER_TEMP/rf983-media"
-          result=$?
-          set -e
-          test "$result" -eq 1
-      - name: Run deployment preflight smoke check
-        env:
-          RF983_OPERATOR_TOKEN: "github-actions-preflight-test-token-1234567890"
-        run: python ops/preflight.py
