@@ -36,34 +36,19 @@ systemd startup, integrity-checked backup, verify-only restore and the daily
 backup timer. See [Backup and recovery](BACKUP_RECOVERY.md) for bundle format,
 verification and recovery limitations.
 
-Create a backup with `python3 ops/backup_bundle.py`; restore with
-`python3 ops/restore_bundle.py <bundle.zip>` after stopping the service.
-Run the deployment checks using the documented environment in the runbook.
-
 ## Media audit and deployment preflight
 
 See [Media audit and deployment preflight](MEDIA_AND_PREFLIGHT.md) for the
 FFmpeg-backed media decode audit and deployment prerequisite checker.
 
-Install FFmpeg and ffprobe, then run:
+## Part 4 playout supervision
 
-```sh
-python3 ops/media_audit.py /var/lib/rf983/media --timeout 180 --json-out media-audit.json
-python3 ops/preflight.py
-python3 ops/preflight.py --require-stream
-```
+See [Part 4 — Playout supervision](../docs/part-4-playout-supervision.md).
+The new preflight validates the source configuration, FFmpeg MP3 encoder,
+default playlist and referenced media files before the dedicated systemd
+playout service starts. `host_acceptance.py` combines preflight, active
+runtime status, control API health and a public stream response check.
 
-The media audit probes each supported file and performs a full FFmpeg decode
-pass. It reports codec, sample rate, channels, duration and pass/fail totals.
-It does not check copyright, language, loudness or editorial quality.
-
-The preflight checks Python, FFmpeg/ffprobe, data/media directory access,
-SQLite integrity, operator-token length, API bind exposure and stream-source
-configuration. Source credentials are not printed. The source URL check is
-configuration-only; it does not connect to Icecast or prove that a mount can
-accept audio. `--require-stream` makes missing/invalid source configuration
-a hard failure.
-
-Neither utility proves live playback, continuous service, schedule transitions,
-listener capacity or 24/7 uptime. Keep source credentials and operator tokens
+These checks do not prove audio quality, listener capacity, 24/7 uptime or
+copyright/editorial suitability. Keep source credentials and operator tokens
 in protected environment files; never commit them.
