@@ -17,7 +17,6 @@ The repository contains a dependency-free operator control API and SQLite automa
 - Validated create, update and delete operations for tracks, playlists, programmes and news.
 - Audit feed for operator mutations; deleting a playlist referenced by a programme is rejected.
 - Responsive local Operator Studio at `/operator`, with catalogue, playlist, programme and Malayalam-news controls, schedule conflict reports and audit history.
-- Dry-run next-play preview and media-library validation.
 - Integrity-checked JSON/SQLite backup and restore utilities.
 
 ## Run the control API locally
@@ -41,9 +40,9 @@ Start the server and open `http://127.0.0.1:8783/operator` for the local Operato
 
 ## Part 3 operations kit
 
-See [Part 3 Operations Runbook](ops/PART3-OPERATIONS.md) for persistent data paths, fail-closed deployment preflight, hardened systemd startup, scheduled integrity-checked backups, verify-only restore, and a single-connection stream soak-test tool.
+See [Part 3 Operations Runbook](ops/PART3-OPERATIONS.md) for persistent data paths, fail-closed deployment preflight, hardened systemd startup, scheduled integrity-checked backups, verify-only restore, single-connection stream soak testing and bounded concurrent-listener smoke tests.
 
-Backup bundles include JSON state and SQLite data, not media files. The soak test measures byte delivery only; it does not decode audio or test concurrent listeners. These tools do not constitute a live stream or completed cloud deployment.
+Backup bundles include JSON state and SQLite data, not media files. Stream checks measure byte delivery only; they do not decode audio or certify listener capacity. These tools do not constitute a live stream or completed cloud deployment.
 
 ## Tests
 
@@ -59,7 +58,7 @@ GitHub Actions runs engine and operations tests on Python 3.10–3.13.
 
 - No audio pipeline, public stream endpoint or website integration is implemented.
 - The website repository currently contains only its README; no Part 1 website source is available to preserve or integrate.
-- No recurring schedule rules or full user/session authentication yet; the Operator Studio uses the shared bearer token.
+- Recurring schedule rules and browser-based operator studio are now present as control/planning features, but they are not connected to playback.
 - Schedule conflict reports are advisory; operators must resolve overlapping programmes.
 - No media decoder/codec validation; extension and file checks do not prove a file can play.
 - No live playback, crossfade, automatic transitions, fallback handoff, stream recovery or exactly-one-output-process enforcement yet.
@@ -67,7 +66,7 @@ GitHub Actions runs engine and operations tests on Python 3.10–3.13.
 - SQLite is intended for one local engine process; multi-process concurrency and backup/restore need operational testing.
 - The API uses a shared bearer token, not a full session system. HTTPS, secret rotation, rate limiting, browser-session protections and security review are required before network exposure.
 - Backup bundles do not include media files or off-host recovery.
-- The stream soak tool checks byte delivery over one HTTP connection; it does not decode audio or test concurrent listener capacity.
-- systemd units, timer behaviour, backup restore and soak tests still require validation on the actual target host.
+- The stream soak and listener tools check byte delivery only; they do not decode audio or certify capacity.
+- systemd units, timer behaviour, backup restore and stream tests still require validation on the actual target host.
 
 Passing domain/API/operations tests is not proof of a live broadcast or 24/7 reliability. Cloud deployment and production launch remain gated by the missing website and audio pipeline.

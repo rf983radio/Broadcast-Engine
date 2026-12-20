@@ -88,7 +88,17 @@ Once Part 2 supplies a real public listener URL, run one long-lived HTTP connect
 STREAM_URL='https://YOUR-REAL-LISTENER-URL' python3 ops/stream_soak_test.py --duration 3600 --timeout 15 --report /tmp/rf983-soak.json
 ```
 
-The tool reports bytes, average transfer rate, elapsed time and one connection. It checks byte delivery only; it does not decode MP3/AAC, validate programme metadata or establish listener capacity. Use a real decoder and separate concurrent-listener tests before launch.
+The tool reports bytes, average transfer rate, elapsed time and one connection. It checks byte delivery only; it does not decode MP3/AAC, validate programme metadata or establish listener capacity.
+
+## Concurrent-listener smoke test
+
+After a real listener URL exists, test a small, bounded number of concurrent listener connections:
+
+```sh
+STREAM_URL='https://YOUR-REAL-LISTENER-URL' python3 ops/listener_load_test.py --listeners 5 --timeout 10 --read-bytes 4096 --report /tmp/rf983-listeners.json
+```
+
+The tool opens one short sample connection per worker and reports successful/failed connections, received bytes and response latency. The default is five and the hard limit is 100. Start conservatively; this is a connection smoke test, not a sustained capacity benchmark or audio decoder.
 
 ## Security and operational gates
 
@@ -110,6 +120,6 @@ The tool reports bytes, average transfer rate, elapsed time and one connection. 
 | Backup integrity | `restore_bundle.py --verify-only` succeeds |
 | Restore | Disposable restore test and verified rows/state |
 | Stream continuity | Timed soak report from a real listener URL |
+| Concurrent listeners | Listener smoke-test report plus host resource metrics |
 | Audio correctness | Independent decode/playback test |
-| Concurrent listeners | Load-test results and resource metrics |
 | Long-duration operation | Timestamped soak and recovery evidence |
