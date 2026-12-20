@@ -24,6 +24,8 @@ class EngineApiTests(unittest.TestCase):
         os.environ["RF983_MEDIA_ROOT"] = str(media)
         os.environ["RF983_AUTOMATION_DB"] = str(Path(cls.tmp.name) / "automation.sqlite3")
         os.environ["RF983_PLAYOUT_STATUS_FILE"] = str(Path(cls.tmp.name) / "playout-status.json")
+        os.environ["RF983_HEALTH_DB"] = str(Path(cls.tmp.name) / "health.sqlite3")
+        os.environ["RF983_PUBLIC_STREAM_URL"] = ""
         import server
         cls.server_module = server
         cls.httpd = server.ThreadingHTTPServer(("127.0.0.1", 18783), server.Handler)
