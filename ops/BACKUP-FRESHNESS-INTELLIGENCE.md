@@ -4,7 +4,7 @@ The authenticated Operator Studio endpoint `GET /api/v2/backups/status` provides
 
 ## What it checks
 
-- Engine state backups matching `state-YYYYMMDDTHHMMSSZ.json` in `RF983_BACKUP_DIR` (default: `/var/backups/rf983`).
+- Engine state backups matching `rf983-backup-YYYYMMDDTHHMMSSffffffZ.zip` in `RF983_BACKUP_DIR` (default: `/var/backups/rf983`).
 - Media archives matching `rf983-media-YYYYMMDDTHHMMSSffffffZ.tar` in `RF983_MEDIA_BACKUP_DIR` (default: `/var/backups/rf983/media`).
 - The newest regular, non-symlink file in each directory, its modification time, age and byte size.
 - Missing, stale, invalid, and inaccessible locations fail closed as attention states.

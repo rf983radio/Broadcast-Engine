@@ -230,3 +230,8 @@ notify/watchdog configuration. See [continuous playout](../docs/continuous-playo
 ## Unified operator incident timeline
 
 The authenticated Operator Studio correlates engine health incidents, independent host-monitor transitions and public audio watchdog state changes into one read-only, newest-first timeline. It uses only the existing local incident database, monitor report and watchdog event log. Missing sources remain visibly unavailable; an empty timeline is not a health certificate. See [Unified operator incident timeline](INCIDENT-TIMELINE.md).
+
+
+## Full operational acceptance
+
+See [Full operational acceptance](FULL-OPERATIONAL-ACCEPTANCE.md) for the single fail-closed host, backup, recovery, audit, incident-source and public-audio acceptance command. It writes private local evidence and never changes production services or sends data to third parties.
