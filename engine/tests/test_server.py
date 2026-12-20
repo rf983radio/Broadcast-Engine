@@ -95,5 +95,25 @@ class EngineApiTests(unittest.TestCase):
         self.assertEqual(status, 201)
         self.assertEqual(result["item"]["language"], "ml")
 
+    def test_v2_schedule_report_and_conflict_detection(self):
+        first = self.request("/api/v2/programmes", "POST", {
+            "title": "Morning", "start_at": "2026-12-20T09:00:00+05:30",
+            "end_at": "2026-12-20T11:00:00+05:30", "timezone": "Asia/Kolkata"
+        })
+        second = self.request("/api/v2/programmes", "POST", {
+            "title": "Special", "start_at": "2026-12-20T10:00:00+05:30",
+            "end_at": "2026-12-20T12:00:00+05:30", "timezone": "Asia/Kolkata"
+        })
+        self.assertEqual(first[0], 201)
+        self.assertEqual(second[0], 201)
+        status, report = self.request(
+            "/api/v2/schedule?from=2026-12-20T08:00:00%2B05:30&to=2026-12-20T13:00:00%2B05:30"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(report["counts"]["conflicts"], 1)
+        self.assertEqual(self.request("/api/v2/playlists")[0], 200)
+        self.assertEqual(self.request("/api/v2/programmes")[0], 200)
+        self.assertEqual(self.request("/api/v2/news")[0], 200)
+
 if __name__ == "__main__":
     unittest.main()
