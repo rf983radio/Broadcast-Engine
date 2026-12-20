@@ -216,6 +216,37 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             self._send(500, {"error": "unable to persist state"})
 
+    def do_PUT(self) -> None:
+        path = urlparse(self.path).path.rstrip("/")
+        if not path.startswith("/api/v2/"):
+            self._send(404, {"error": "not found"})
+            return
+        if not self._require_operator():
+            return
+        try:
+            body = self._body()
+            from automation_api import dispatch
+            status, payload = dispatch("PUT", self.path, body)
+            self._send(status, payload)
+        except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            self._send(400, {"error": str(exc)})
+        except Exception:
+            self._send(500, {"error": "automation service unavailable"})
+
+    def do_DELETE(self) -> None:
+        path = urlparse(self.path).path.rstrip("/")
+        if not path.startswith("/api/v2/"):
+            self._send(404, {"error": "not found"})
+            return
+        if not self._require_operator():
+            return
+        try:
+            from automation_api import dispatch
+            status, payload = dispatch("DELETE", self.path)
+            self._send(status, payload)
+        except Exception:
+            self._send(500, {"error": "automation service unavailable"})
+
     def log_request(self, code: int | str = "-", size: int | str = "-") -> None:
         super().log_request(code, size)
 
