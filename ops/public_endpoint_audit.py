@@ -58,11 +58,11 @@ def _parse_public_https_url(value: str, *, expected_path: str | None = None) -> 
         ok, detail = _public_hostname(parsed.hostname)
         if not ok:
             return False, detail, None
-        if expected_path is not None and parsed.path.rstrip("/") != expected_path:
+        if expected_path is not None and parsed.path != expected_path:
             return False, f"public listener path must be exactly {expected_path}", None
         if expected_path is None and parsed.path not in ("", "/"):
             return False, "website origins must not include a path", None
-        origin = f"https://{parsed.hostname.lower()}"
+        host_text = parsed.hostname.lower()\n        if ":" in host_text:\n            host_text = f"[{host_text}]"\n        origin = f"https://{host_text}"
         return True, detail, origin
     except (TypeError, ValueError):
         return False, "URL could not be parsed", None
