@@ -35,6 +35,7 @@ class BackupBundleTests(unittest.TestCase):
     def test_restore_replaces_both_state_stores(self):
         target_state = self.root / "restore" / "state.json"
         target_db = self.root / "restore" / "automation.sqlite3"
+        target_state.parent.mkdir(parents=True)
         target_state.write_text('{"old": true}', encoding="utf-8")
         with sqlite3.connect(target_db) as conn:
             conn.execute("CREATE TABLE old_table(x)")
