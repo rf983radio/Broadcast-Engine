@@ -27,6 +27,7 @@ The repository contains a dependency-free operator control API, SQLite automatio
 - PCM RMS and peak-level telemetry, sustained-silence detection and clipping warnings integrated with health and incident history.
 - Authenticated on-demand public stream probe for HTTP delivery and MP3/Ogg framing.
 - Current track, artist, language and programme metadata in runtime status and a public read-only now-playing API.
+- Public listener verification is reported separately from local playout; the website can distinguish engine-active from independently decoded listener audio.
 - Optional dynamic Icecast listener metadata updates at item transitions.
 
 ## Public website integration

@@ -140,6 +140,34 @@ def _operator_authorized(header: str | None) -> bool:
     )
 
 
+def _public_listener_health() -> dict[str, Any]:
+    """Expose only fresh independent listener-decode state, never probe URLs."""
+    try:
+        from watchdog_status import read_status
+        report = read_status()
+        if not report.get("available"):
+            return {"status": "unknown", "verified": False, "checked_at": None}
+        if report.get("stale"):
+            status = "stale"
+        else:
+            state = report.get("state")
+            probe = report.get("last_probe")
+            if state == "healthy" and isinstance(probe, dict) and probe.get("audio_decoded") is True:
+                status = "healthy"
+            elif state in {"starting", "degraded", "offline", "recovering", "stopped"}:
+                status = state
+            else:
+                status = "unknown"
+        checked_at = report.get("last_checked_at") or report.get("updated_at")
+        return {
+            "status": status,
+            "verified": status == "healthy",
+            "checked_at": checked_at if isinstance(checked_at, str) else None,
+        }
+    except Exception:
+        return {"status": "unknown", "verified": False, "checked_at": None}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "RF983-Control/0.1"
 
@@ -302,6 +330,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         status_path = Path(os.environ.get("RF983_PLAYOUT_STATUS_FILE", str(DATA_DIR / "playout-status.json")))
         live = RuntimeStatus.read(status_path)
+        listener = _public_listener_health()
         public_live = {
             "status": "offline" if live.get("stale") or live.get("state") in {"offline", "stopped", "unknown"} else live.get("state"),
             "title": live.get("title") if not live.get("stale") else None,
@@ -309,12 +338,16 @@ class Handler(BaseHTTPRequestHandler):
             "item_id": live.get("item_id") if not live.get("stale") else None,
             "updated_at": live.get("updated_at"),
             "stale": bool(live.get("stale", True)),
+            "listener_status": listener["status"],
+            "listener_verified": listener["verified"],
+            "listener_checked_at": listener["checked_at"],
         }
         with _LOCK:
             if path == "/health":
                 self._send(200, {"ok": True, "service": "rf983-broadcast-control",
                                  "audio_pipeline": "connected" if public_live["status"] == "playing" else "not_connected",
-                                 "live_status": public_live["status"]})
+                                 "live_status": public_live["status"],
+                                 "public_listener": public_live["listener_status"]})
             elif path == "/api/live":
                 self._send(200, public_live, public_read=True)
             elif path == "/api/now-playing":
