@@ -154,6 +154,15 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 self._send(404, {"error": "operator studio is unavailable"})
             return
+        if path.startswith("/api/public/"):
+            try:
+                from automation_api import STORE, RECURRING
+                from public_api import dispatch_public
+                status, payload = dispatch_public("GET", self.path, STORE, RECURRING)
+                self._send(status, payload)
+            except Exception:
+                self._send(500, {"error": "public information service unavailable"})
+            return
         if path.startswith("/api/v2/"):
             if not self._require_operator():
                 return
