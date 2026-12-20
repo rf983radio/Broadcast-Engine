@@ -129,6 +129,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = urlparse(self.path).path.rstrip("/") or "/"
+        if path.startswith("/api/v2/"):
+            if not self._require_operator():
+                return
+            try:
+                from automation_api import dispatch
+                status, payload = dispatch("GET", self.path)
+                self._send(status, payload)
+            except Exception:
+                self._send(500, {"error": "automation service unavailable"})
+            return
         with _LOCK:
             if path == "/health":
                 self._send(200, {"ok": True, "service": "rf983-broadcast-control", "audio_pipeline": "not_connected"})
@@ -151,6 +161,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             body = self._body()
+            if path.startswith("/api/v2/"):
+                from automation_api import dispatch
+                status, payload = dispatch("POST", self.path, body)
+                self._send(status, payload)
+                return
             with _LOCK:
                 if path == "/api/playlists":
                     name = _valid_text(body.get("name"), "name")
