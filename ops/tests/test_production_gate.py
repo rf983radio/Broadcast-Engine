@@ -1,0 +1,88 @@
+import sys
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from production_gate import evaluate_evidence
+
+
+class ProductionGateTests(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime(2026, 12, 20, 12, 0, tzinfo=timezone.utc)
+        stamp = self.now.isoformat()
+        self.evidence = {
+            "host": {"ok": True, "generated_at": stamp, "checks": [
+                {"name": "public_stream", "ok": True, "detail": "https://secret.example/live"},
+            ]},
+            "monitor": {"ok": True, "status": "healthy", "checked_at": stamp, "checks": [
+                {"name": "runtime_heartbeat", "ok": True},
+                {"name": "control_api", "ok": True},
+                {"name": "public_stream", "ok": True},
+            ]},
+            "soak": {"generated_at": stamp, "ok": True, "duration_seconds": 360, "bytes_received": 100000},
+            "listeners": {"generated_at": stamp, "ok": True, "attempted_listeners": 5, "successful_listeners": 5},
+            "media": {"generated_at": stamp, "total": 12, "passed": 12, "failed": 0},
+        }
+
+    def evaluate(self, **kwargs):
+        return evaluate_evidence(self.evidence, now=self.now, **kwargs)
+
+    def test_all_fresh_evidence_passes(self):
+        result = self.evaluate()
+        self.assertEqual(result["decision"], "GO")
+        self.assertTrue(result["ok"])
+        self.assertEqual(len(result["checks"]), 5)
+
+    def test_missing_public_listener_evidence_fails_closed(self):
+        self.evidence["host"]["checks"][0]["ok"] = False
+        result = self.evaluate()
+        self.assertEqual(result["decision"], "NO_GO")
+        self.assertFalse(result["checks"][0]["ok"])
+
+    def test_degraded_monitor_fails(self):
+        self.evidence["monitor"]["checks"][1]["ok"] = False
+        result = self.evaluate()
+        self.assertFalse(result["checks"][1]["ok"])
+
+    def test_stale_or_timezone_naive_host_evidence_fails(self):
+        self.evidence["host"]["generated_at"] = "2026-12-18T12:00:00+00:00"
+        self.assertFalse(self.evaluate()["checks"][0]["ok"])
+        self.evidence["host"]["generated_at"] = "2026-12-20T12:00:00"
+        self.assertFalse(self.evaluate()["checks"][0]["ok"])
+
+    def test_stale_soak_listener_and_media_reports_fail(self):
+        for key in ("soak", "listeners", "media"):
+            self.evidence[key]["generated_at"] = "2026-12-18T12:00:00+00:00"
+            result = self.evaluate()
+            index = {"soak": 2, "listeners": 3, "media": 4}[key]
+            self.assertFalse(result["checks"][index]["ok"])
+            self.evidence[key]["generated_at"] = self.now.isoformat()
+
+    def test_short_soak_and_partial_listener_sample_fail(self):
+        self.evidence["soak"]["duration_seconds"] = 30
+        self.evidence["listeners"]["successful_listeners"] = 4
+        result = self.evaluate()
+        self.assertFalse(result["checks"][2]["ok"])
+        self.assertFalse(result["checks"][3]["ok"])
+
+    def test_empty_or_corrupt_media_library_fails(self):
+        self.evidence["media"] = {"total": 0, "passed": 0, "failed": 0}
+        self.assertFalse(self.evaluate()["checks"][4]["ok"])
+        self.evidence["media"] = {"total": 3, "passed": 2, "failed": 1}
+        self.assertFalse(self.evaluate()["checks"][4]["ok"])
+
+    def test_redacted_output_does_not_copy_urls_or_source_reports(self):
+        rendered = str(self.evaluate())
+        self.assertNotIn("secret.example", rendered)
+        self.assertNotIn("https://", rendered)
+
+    def test_thresholds_are_validated(self):
+        with self.assertRaises(ValueError):
+            self.evaluate(min_listeners=1)
+        with self.assertRaises(ValueError):
+            self.evaluate(min_soak_seconds=0)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 import json
 import shutil
 import subprocess
@@ -64,7 +65,8 @@ def audit_library(media_root: Path, timeout: int = 180) -> dict:
                             "channels": None, "error": "symlink escapes media root"})
             continue
         results.append(inspect_file(resolved, root, timeout))
-    return {"media_root": str(root), "total": len(results),
+    return {"generated_at": datetime.now(timezone.utc).isoformat(),
+            "media_root": str(root), "total": len(results),
             "passed": sum(bool(x["ok"]) for x in results),
             "failed": sum(not x["ok"] for x in results), "files": results}
 

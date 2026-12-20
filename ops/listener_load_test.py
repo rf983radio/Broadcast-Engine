@@ -8,6 +8,7 @@ benchmark. Use conservative listener counts on a real stream.
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 import json
 import os
 import sys
@@ -78,6 +79,7 @@ def run_load_test(url: str, listeners: int = 5, timeout: float = 10,
     latencies = sorted(item["latency_ms"] for item in successes)
     p95_index = max(0, int((len(latencies) - 1) * 0.95)) if latencies else 0
     return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
         "ok": len(successes) == listeners,
         "attempted_listeners": listeners,
         "successful_listeners": len(successes),

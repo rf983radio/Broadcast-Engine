@@ -7,6 +7,7 @@ audio or prove that the bytes are valid audio.
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 import json
 import os
 import sys
@@ -49,6 +50,7 @@ def measure_stream(url: str, duration: float, timeout: float,
             reads += 1
     elapsed = max(clock() - started, 0.001)
     return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
         "ok": True,
         "http_status": status,
         "content_type": content_type,
