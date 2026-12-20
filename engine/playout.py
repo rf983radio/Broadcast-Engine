@@ -16,7 +16,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from automation import AutomationStore
-from playout_status import RuntimeStatus\nfrom recovery import RestartPolicy, classify_failure
+from playout_status import RuntimeStatus
+from recovery import RestartPolicy, classify_failure
 
 SAMPLE_RATE = 44100
 CHANNELS = 2
@@ -115,6 +116,7 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
     encoder = None
     restart_count = 0
     current = {}
+    restart_policy = RestartPolicy(initial_seconds=retry_seconds, maximum_seconds=60.0)
     if status:
         status.update("starting", restart_count=restart_count)
     try:
