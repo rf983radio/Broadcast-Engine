@@ -42,7 +42,7 @@ The extension and non-empty checks are only preliminary validation. They do not 
 - Timestamps must include timezone offsets.
 - End must be after start.
 - A due programme with a playlist changes the playlist used for the next music decision.
-- This milestone stores one-off absolute programme windows. Recurring weekly schedules, conflict resolution UI and operator editing endpoints remain future work.
+- This milestone stores one-off absolute programme windows. Recurring weekly schedules and an operator-facing conflict-resolution UI remain future work.
 
 ## Scheduling priority
 
@@ -92,7 +92,7 @@ Do not call a new player/process for each decision. The audio integration must t
 
 ## API and next integration tasks
 
-The existing `engine/server.py` exposes the versioned `/api/v2` automation routes behind the operator bearer token. The API now supports track registration/listing, playlist creation and operational listing, programme/news creation and listing, media-library validation, schedule reporting and a dry-run next-decision preview. The schedule report identifies overlapping enabled programmes; Malayalam news is treated as an intentional interruption, not a programme conflict.
+The existing `engine/server.py` exposes the versioned `/api/v2` automation routes behind the operator bearer token. The API supports track, playlist, programme and Malayalam-news creation/listing, editing and deletion; media-library validation; schedule reporting; an operator audit feed; and a dry-run next-decision preview. The schedule report identifies overlapping enabled programmes; Malayalam news is treated as an intentional interruption, not a programme conflict.
 
 Before enabling actual playback, implement:
 - Atomic handoff/acknowledgement between planner and audio pipeline.
@@ -111,8 +111,13 @@ All `/api/v2` routes require the existing operator bearer token.
 - `GET /api/v2/programmes` and `GET /api/v2/news` — schedule records for operator review.
 - `GET /api/v2/schedule?from=<ISO timestamp>&to=<ISO timestamp>` — time-window report with programme/news entries and overlapping-programme warnings.
 - `GET /api/v2/automation/next?playlist_id=<id>&at=<ISO timestamp>` — dry-run decision preview; it does not start playback or write play history.
+- `GET /api/v2/audit?limit=50` — recent operator mutations (maximum 200 entries).
+- `PUT /api/v2/tracks/<id>`, `/playlists/<id>`, `/programmes/<id>`, `/news/<id>` — validated partial updates. Playlist `track_ids` replaces the ordered playlist; omitting it leaves the order unchanged.
+- `DELETE /api/v2/tracks/<id>`, `/playlists/<id>`, `/programmes/<id>`, `/news/<id>` — remove a record. Deleting a playlist referenced by any programme is rejected.
 
-Schedule conflict reporting is advisory. The current decision planner still resolves simultaneous programmes by its existing ordering rule; an operator must resolve warnings before a real playback integration is enabled. Editing/deleting records, recurring schedules, a browser-based operator studio and actual audio execution remain future work.
+Mutations are authenticated, validated and recorded in the local SQLite operator audit table. Database uniqueness/foreign-key conflicts are returned as HTTP 409. Audit details record changed field names, not submitted values or credentials.
+
+Schedule conflict reporting is advisory. The current decision planner still resolves simultaneous programmes by its existing ordering rule; an operator must resolve warnings before a real playback integration is enabled. Recurring schedules, a browser-based operator studio and actual audio execution remain future work.
 
 ## Tests
 
