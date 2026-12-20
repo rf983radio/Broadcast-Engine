@@ -40,7 +40,8 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
     }
 
-    # Listener mount only; Icecast itself remains loopback-only.
+    # Public listener URL is /stream; it proxies to Icecast internal mount /rf983.mp3.
+    # Icecast itself remains loopback-only.
     location = /stream {
         proxy_pass http://127.0.0.1:8000/rf983.mp3;
         proxy_buffering off;
