@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
@@ -98,6 +99,8 @@ def dispatch(method: str, raw_path: str, body: dict | None = None):
         return 404, {"error": "automation route not found"}
     except (AutomationError, TypeError, ValueError) as exc:
         return 400, {"error": str(exc)}
+    except sqlite3.IntegrityError:
+        return 409, {"error": "operation conflicts with existing automation records"}
     except Exception as exc:
         # Do not leak filesystem paths or SQL internals to API clients.
         return 500, {"error": "automation request failed", "detail": type(exc).__name__}
