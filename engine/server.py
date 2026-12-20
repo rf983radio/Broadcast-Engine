@@ -19,6 +19,7 @@ from typing import Any
 from urllib.parse import urlparse, urlsplit
 
 from playout_status import RuntimeStatus
+from request_guard import RequestRateLimiter
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("RF983_DATA_DIR", ROOT / "data"))
@@ -164,18 +165,33 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _body(self) -> dict[str, Any]:
-        try:
-            size = int(self.headers.get("Content-Length", "0"))
-        except ValueError:
+        content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+        if content_type != "application/json":
+            raise ValueError("Content-Type must be application/json")
+        raw_size = self.headers.get("Content-Length")
+        if raw_size is None or not raw_size.isascii() or not raw_size.isdigit():
             raise ValueError("Invalid Content-Length")
+        size = int(raw_size)
         if size < 1 or size > 256_000:
             raise ValueError("Request body must be between 1 and 256000 bytes")
-        value = json.loads(self.rfile.read(size).decode("utf-8"))
+        raw = self.rfile.read(size)
+        if len(raw) != size:
+            raise ValueError("Request body is incomplete")
+        value = json.loads(raw.decode("utf-8"))
         if not isinstance(value, dict):
             raise ValueError("Request body must be a JSON object")
         return value
 
     def _require_operator(self) -> bool:
+        # Use the socket peer address, not spoofable X-Forwarded-For values.
+        peer = self.client_address[0] if self.client_address else "unknown"
+        allowed, retry_after = _OPERATOR_LIMITER.allow(peer)
+        if not allowed:
+            self._send(429, {
+                "error": "operator request rate limit exceeded",
+                "retry_after": retry_after,
+            }, headers={"Retry-After": str(retry_after)})
+            return False
         if not _operator_authorized(self.headers.get("Authorization")):
             self._send(401, {"error": "operator authentication required"})
             return False
