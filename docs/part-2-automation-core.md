@@ -92,7 +92,7 @@ Do not call a new player/process for each decision. The audio integration must t
 
 ## API and next integration tasks
 
-The existing `engine/server.py` is the initial operator control API. The automation domain is not yet wired into those HTTP routes. The next integration stage must add authenticated endpoints for media, playlists, programmes, news and a dry-run next-decision preview, then connect decisions to the verified audio pipeline.
+The existing `engine/server.py` exposes the versioned `/api/v2` automation routes behind the operator bearer token. The API now supports track registration/listing, playlist creation and operational listing, programme/news creation and listing, media-library validation, schedule reporting and a dry-run next-decision preview. The schedule report identifies overlapping enabled programmes; Malayalam news is treated as an intentional interruption, not a programme conflict.
 
 Before enabling actual playback, implement:
 - Atomic handoff/acknowledgement between planner and audio pipeline.
@@ -102,6 +102,17 @@ Before enabling actual playback, implement:
 - Audio decode validation and fallback-file checks.
 - Playback history written only after the audio pipeline confirms start/completion.
 - Operator-visible schedule conflicts and manual override rules.
+
+## Operational API additions
+
+All `/api/v2` routes require the existing operator bearer token.
+
+- `GET /api/v2/playlists` — playlist summaries, ordered track metadata, total track count and duration.
+- `GET /api/v2/programmes` and `GET /api/v2/news` — schedule records for operator review.
+- `GET /api/v2/schedule?from=<ISO timestamp>&to=<ISO timestamp>` — time-window report with programme/news entries and overlapping-programme warnings.
+- `GET /api/v2/automation/next?playlist_id=<id>&at=<ISO timestamp>` — dry-run decision preview; it does not start playback or write play history.
+
+Schedule conflict reporting is advisory. The current decision planner still resolves simultaneous programmes by its existing ordering rule; an operator must resolve warnings before a real playback integration is enabled. Editing/deleting records, recurring schedules, a browser-based operator studio and actual audio execution remain future work.
 
 ## Tests
 
