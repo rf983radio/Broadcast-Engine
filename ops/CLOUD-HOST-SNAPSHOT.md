@@ -22,8 +22,9 @@ persistent mount.
 
 ## Collected data
 
-- Linux kernel/system and machine architecture; logical CPU count and 1/5/15
-  minute load averages.
+- Linux kernel/system and machine architecture; logical CPU count, 1/5/15
+  minute load averages and cumulative kernel CPU time counters (for deriving
+  utilisation from successive snapshots).
 - Total, available and used memory from `/proc/meminfo`.
 - Total, used and free bytes for the RF983 data filesystem.
 - Per-interface receive/transmit byte and packet counters from
