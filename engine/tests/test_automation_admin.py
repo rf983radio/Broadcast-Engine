@@ -119,6 +119,7 @@ class AutomationAdminTests(unittest.TestCase):
         _audit(self.store, "legacy", "track", self.track_id, {"fields": ["artist"]})
         with self.store._connect() as db:
             db.execute("DROP TABLE operator_audit_chain")
+            db.execute("DROP TABLE operator_audit_chain_meta")
             db.execute("INSERT INTO operator_audit(at,action,resource,resource_id,details_json) VALUES(?,?,?,?,?)",
                        ("2026-12-20T00:00:00+00:00", "legacy", "track", self.track_id, "{}"))
         report = verify_audit_chain(self.store)

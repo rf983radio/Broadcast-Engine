@@ -20,18 +20,27 @@ def _digest(row: Any, previous_hash: str) -> str:
 def ensure_audit_chain(store) -> None:
     """Create chain storage and backfill pre-existing audit rows exactly once."""
     with store._connect() as db:
+        db.execute("BEGIN IMMEDIATE")
         db.execute("""CREATE TABLE IF NOT EXISTS operator_audit_chain(
             audit_id INTEGER PRIMARY KEY REFERENCES operator_audit(id),
             previous_hash TEXT NOT NULL, entry_hash TEXT NOT NULL)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS operator_audit_chain_meta(
+            singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+            initialized INTEGER NOT NULL CHECK(initialized=1))""")
+        marker = db.execute("SELECT initialized FROM operator_audit_chain_meta WHERE singleton=1").fetchone()
         audit_count = db.execute("SELECT COUNT(*) FROM operator_audit").fetchone()[0]
         chain_count = db.execute("SELECT COUNT(*) FROM operator_audit_chain").fetchone()[0]
-        if chain_count == 0 and audit_count:
-            previous = GENESIS
-            for row in db.execute("SELECT * FROM operator_audit ORDER BY id").fetchall():
-                digest = _digest(row, previous)
-                db.execute("INSERT INTO operator_audit_chain VALUES(?,?,?)",
-                    (row["id"], previous, digest))
-                previous = digest
+        if marker is None:
+            # First deployment only: backfill legacy events once. A later deletion
+            # of chain rows must remain detectable, never silently rebuilt.
+            if chain_count == 0 and audit_count:
+                previous = GENESIS
+                for row in db.execute("SELECT * FROM operator_audit ORDER BY id").fetchall():
+                    digest = _digest(row, previous)
+                    db.execute("INSERT INTO operator_audit_chain VALUES(?,?,?)",
+                        (row["id"], previous, digest))
+                    previous = digest
+            db.execute("INSERT INTO operator_audit_chain_meta VALUES(1,1)")
 
 def append_audit(store, *, action: str, resource: str, resource_id: str,
                  details: dict[str, Any], at: str | None = None) -> int:
@@ -40,6 +49,7 @@ def append_audit(store, *, action: str, resource: str, resource_id: str,
     timestamp = at or datetime.now(timezone.utc).isoformat()
     details_json = json.dumps(details, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     with store._connect() as db:
+        db.execute("BEGIN IMMEDIATE")
         audit_count = db.execute("SELECT COUNT(*) FROM operator_audit").fetchone()[0]
         chain_count = db.execute("SELECT COUNT(*) FROM operator_audit_chain").fetchone()[0]
         if audit_count != chain_count:
