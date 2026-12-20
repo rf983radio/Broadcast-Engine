@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 MAX_REPORT_BYTES = 2 * 1024 * 1024
-_REQUIRED_EVIDENCE = ("host", "monitor", "soak", "listeners", "media")
+_REQUIRED_EVIDENCE = ("host", "monitor", "soak", "listeners", "media", "audio")
 
 
 def _load(path: str | Path) -> dict[str, Any]:
@@ -78,7 +78,7 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
                       max_age_hours: float = 24, min_soak_seconds: float = 300,
                       min_listeners: int = 2, min_audio_seconds: float = 20) -> dict:
     """Return a redacted go/no-go report; no source payloads or URLs are copied."""
-    if not isinstance(evidence, dict) or any(key not in evidence for key in (*_REQUIRED_EVIDENCE, "audio")):
+    if not isinstance(evidence, dict) or any(key not in evidence for key in _REQUIRED_EVIDENCE):
         raise ValueError("all six evidence reports (host, monitor, soak, listeners, media, audio) are required")
     for key in _REQUIRED_EVIDENCE:
         if not isinstance(evidence[key], dict):
