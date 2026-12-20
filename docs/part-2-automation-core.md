@@ -92,7 +92,7 @@ Do not call a new player/process for each decision. The audio integration must t
 
 ## API and next integration tasks
 
-The existing `engine/server.py` exposes the versioned `/api/v2` automation routes behind the operator bearer token. The API supports track, playlist, programme and Malayalam-news creation/listing, editing and deletion; media-library validation; schedule reporting; an operator audit feed; and a dry-run next-decision preview. The schedule report identifies overlapping enabled programmes; Malayalam news is treated as an intentional interruption, not a programme conflict.
+The existing `engine/server.py` exposes the versioned `/api/v2` automation routes behind the operator bearer token. The API supports track, playlist, programme and Malayalam-news creation/listing, editing and deletion; media-library validation; schedule reporting; an operator audit feed; and a dry-run next-decision preview. A lightweight, dependency-free Operator Studio is served at `/operator` by the same local control server. The schedule report identifies overlapping enabled programmes; Malayalam news is treated as an intentional interruption, not a programme conflict.
 
 Before enabling actual playback, implement:
 - Atomic handoff/acknowledgement between planner and audio pipeline.
@@ -105,7 +105,7 @@ Before enabling actual playback, implement:
 
 ## Operational API additions
 
-All `/api/v2` routes require the existing operator bearer token.
+Open `http://127.0.0.1:8783/operator` after starting the local server to use the Operator Studio. The page keeps the entered bearer token in page memory only; it does not write it to local storage. The static page is served without cache and with restrictive browser security headers. All `/api/v2` routes still require the operator bearer token.
 
 - `GET /api/v2/playlists` — playlist summaries, ordered track metadata, total track count and duration.
 - `GET /api/v2/programmes` and `GET /api/v2/news` — schedule records for operator review.
@@ -117,7 +117,7 @@ All `/api/v2` routes require the existing operator bearer token.
 
 Mutations are authenticated, validated and recorded in the local SQLite operator audit table. Database uniqueness/foreign-key conflicts are returned as HTTP 409. Audit details record changed field names, not submitted values or credentials.
 
-Schedule conflict reporting is advisory. The current decision planner still resolves simultaneous programmes by its existing ordering rule; an operator must resolve warnings before a real playback integration is enabled. Recurring schedules, a browser-based operator studio and actual audio execution remain future work.
+Schedule conflict reporting is advisory. The current decision planner still resolves simultaneous programmes by its existing ordering rule; an operator must resolve warnings before a real playback integration is enabled. Recurring schedules and actual audio execution remain future work. The current Operator Studio is a local operator console, not a public-facing website or a full user/session authentication system.
 
 ## Tests
 
