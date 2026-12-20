@@ -14,7 +14,9 @@ Use one persistent data root owned by the `rf983` service account:
 - `/var/backups/rf983/` — private JSON/SQLite state backup bundles.
 - `/var/backups/rf983/media/` — separate weekly SHA-256-verified media archives.
 
-Set all four paths explicitly in `/etc/rf983/rf983.env`. The systemd control unit uses `ProtectSystem=strict`; the application checkout is read-only. The explicit SQLite path prevents the database from defaulting under the source checkout.
+The authenticated Broadcast Readiness Centre checks that a media archive exists and is no more than eight days old. This is a freshness check only; run `ops/media_backup.py verify` to validate its manifest and file checksums.
+
+Set all five paths explicitly in `/etc/rf983/rf983.env`. The systemd control unit uses `ProtectSystem=strict`; the application checkout is read-only. The explicit SQLite path prevents the database from defaulting under the source checkout.
 
 ## One-time host preparation
 
