@@ -129,49 +129,48 @@ def dispatch(method: str, raw_path: str, body: dict | None = None):
         if method == "POST" and path == "/api/v2/tracks":
             track = STORE.add_track(
                 body.get("title"), body.get("artist"), body.get("language"),
-                body.get("category"), body.get("path"), body.get("duration_seconds")
+                body.get("category"), body.get("path"), body.get("duration_seconds"),
+                audit_event=("create", "track", {"fields": ["title", "artist", "language", "category", "path", "duration_seconds"]})
             )
-            _audit(STORE, "create", "track", track.id,
-                   {"fields": ["title", "artist", "language", "category", "path", "duration_seconds"]})
             return 201, {"item": asdict(track)}
         if method == "POST" and path == "/api/v2/playlists":
-            playlist_id = STORE.create_playlist(body.get("name"), body.get("track_ids", []))
-            _audit(STORE, "create", "playlist", playlist_id, {"fields": ["name", "track_ids"]})
+            playlist_id = STORE.create_playlist(
+                body.get("name"), body.get("track_ids", []),
+                audit_event=("create", "playlist", {"fields": ["name", "track_ids"]}),
+            )
             return 201, {"id": playlist_id}
         if method == "POST" and path == "/api/v2/programmes":
             programme_id = STORE.add_programme(
                 body.get("title"), body.get("start_at"), body.get("end_at"),
                 body.get("timezone", "Asia/Kolkata"), body.get("playlist_id"),
-                body.get("description", "")
+                body.get("description", ""),
+                audit_event=("create", "programme", {"fields": ["title", "start_at", "end_at", "timezone", "playlist_id", "description"]}),
             )
-            _audit(STORE, "create", "programme", programme_id,
-                   {"fields": ["title", "start_at", "end_at", "timezone", "playlist_id", "description"]})
             return 201, {"id": programme_id}
         if method == "POST" and path == "/api/v2/recurring-programmes":
             item = RECURRING.create(
                 body.get("title"), body.get("weekday"), body.get("start_time"),
                 body.get("end_time"), body.get("timezone", "Asia/Kolkata"),
                 body.get("effective_from"), body.get("effective_until"),
-                body.get("playlist_id")
+                body.get("playlist_id"),
+                audit_event=("create", "recurring_programme", {"fields": ["title", "weekday", "start_time", "end_time", "timezone",
+                               "effective_from", "effective_until", "playlist_id"]}),
             )
-            _audit(STORE, "create", "recurring_programme", item["id"],
-                   {"fields": ["title", "weekday", "start_time", "end_time", "timezone",
-                               "effective_from", "effective_until", "playlist_id"]})
             return 201, {"item": item}
         if method == "POST" and path == "/api/v2/news":
             news_id = STORE.add_news(
                 body.get("title"), body.get("path"), body.get("start_at"),
-                body.get("duration_seconds"), body.get("language", "ml")
+                body.get("duration_seconds"), body.get("language", "ml"),
+                audit_event=("create", "news", {"fields": ["title", "path", "start_at", "duration_seconds", "language"]}),
             )
-            _audit(STORE, "create", "news", news_id,
-                   {"fields": ["title", "path", "start_at", "duration_seconds", "language"]})
             return 201, {"id": news_id, "language": "ml"}
         parts = [unquote(part) for part in path.split("/") if part]
         if len(parts) == 4 and parts[:3] == ["api", "v2", "recurring-programmes"] and method in {"PUT", "PATCH"}:
             item_id = parts[3]
-            item = RECURRING.update(item_id, body)
-            _audit(STORE, "update", "recurring_programme", item_id,
-                   {"fields": sorted(body.keys())})
+            item = RECURRING.update(
+                item_id, body,
+                audit_event=("update", "recurring_programme", {"fields": sorted(body.keys())}),
+            )
             return 200, {"item": item}
         if len(parts) == 4 and parts[:2] == ["api", "v2"] and method in {"PUT", "PATCH"}:
             resource, item_id = parts[2], parts[3]
@@ -183,8 +182,7 @@ def dispatch(method: str, raw_path: str, body: dict | None = None):
             return 200, {"item": handler(STORE, item_id, body)}
         if len(parts) == 4 and parts[:3] == ["api", "v2", "recurring-programmes"] and method == "DELETE":
             item_id = parts[3]
-            RECURRING.delete(item_id)
-            _audit(STORE, "delete", "recurring_programme", item_id)
+            RECURRING.delete(item_id, audit_event=("delete", "recurring_programme", {}))
             return 200, {"deleted": True, "resource": "recurring_programme", "id": item_id}
         if len(parts) == 4 and parts[:2] == ["api", "v2"] and method == "DELETE":
             resource, item_id = parts[2], parts[3]
