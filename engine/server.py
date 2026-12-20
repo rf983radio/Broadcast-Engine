@@ -27,6 +27,19 @@ DATA_FILE = DATA_DIR / "state.json"
 HOST = os.environ.get("RF983_HOST", "127.0.0.1")
 PORT = int(os.environ.get("RF983_PORT", "8783"))
 OPERATOR_TOKEN = os.environ.get("RF983_OPERATOR_TOKEN", "")
+
+
+def _configured_operator_rate_limit() -> int:
+    try:
+        value = int(os.environ.get("RF983_OPERATOR_RATE_LIMIT", "120"))
+    except (TypeError, ValueError):
+        value = 120
+    return max(10, min(value, 1000))
+
+
+_OPERATOR_LIMITER = RequestRateLimiter(
+    limit=_configured_operator_rate_limit(), window_seconds=60, max_clients=1024
+)
 def _normalise_origin(value: str) -> str | None:
     """Return a canonical HTTP(S) origin; reject paths, credentials and wildcards."""
     if not isinstance(value, str) or not value or value == "*":
@@ -134,12 +147,18 @@ class Handler(BaseHTTPRequestHandler):
         # Keep logs useful without recording request headers or credentials.
         super().log_message(fmt, *args)
 
-    def _send(self, status: int, payload: dict[str, Any], *, public_read: bool = False) -> None:
+    def _send(self, status: int, payload: dict[str, Any], *, public_read: bool = False, headers: dict[str, str] | None = None) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         if public_read:
             self.send_header("Vary", "Origin")
             origin = _normalise_origin(self.headers.get("Origin", ""))
