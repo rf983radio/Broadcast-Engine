@@ -75,6 +75,19 @@ class ProductionGateTests(unittest.TestCase):
         self.evidence["media"] = {"generated_at": self.now.isoformat(), "total": 3, "passed": 2, "failed": 1}
         self.assertFalse(self.evaluate()["checks"][4]["ok"])
 
+    def test_media_counts_must_reconcile_exactly(self):
+        # A contradictory report must never pass merely because passed == total.
+        self.evidence["media"] = {
+            "generated_at": self.now.isoformat(), "total": 12, "passed": 12, "failed": 1,
+        }
+        self.assertFalse(self.evaluate()["checks"][4]["ok"])
+
+    def test_media_passed_count_cannot_exceed_total(self):
+        self.evidence["media"] = {
+            "generated_at": self.now.isoformat(), "total": 10, "passed": 11, "failed": 0,
+        }
+        self.assertFalse(self.evaluate()["checks"][4]["ok"])
+
     def test_missing_audio_evidence_fails_closed(self):
         missing = dict(self.evidence)
         del missing["audio"]
