@@ -90,3 +90,18 @@ It does not prove an actual Icecast handshake, gapless audio, metadata updates,
 listener capacity, long-duration stability, or 24/7 readiness. Before launch,
 test with a local Icecast instance and real media, then monitor the public
 endpoint from an independent network.
+
+
+## Publisher recovery policy
+
+The runtime uses `engine/recovery.py` to apply bounded exponential backoff
+to publisher failures. The delay sequence starts at `retry_seconds`, doubles
+after each consecutive publisher failure and never exceeds 60 seconds. A
+successful publisher startup resets the sequence. Media decode failures are
+classified separately and skipped without restarting the shared publisher.
+
+The recovery controller is intentionally process-local. It does not supervise
+the Python process itself, coordinate multiple hosts, or replace systemd (or
+another host process supervisor). The restart counter is cumulative for the
+current runtime process; the delay counter resets after successful publisher
+startup.
