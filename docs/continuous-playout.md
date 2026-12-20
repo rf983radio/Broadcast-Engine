@@ -105,8 +105,8 @@ classified separately and skipped without restarting the shared publisher.
 The recovery controller is intentionally process-local. It does not supervise
 the Python process itself, coordinate multiple hosts, or replace systemd (or
 another host process supervisor). The restart counter is cumulative for the
-current runtime process; the delay counter resets after successful publisher
-startup.
+current runtime process; the delay counter resets after a media item
+completes successfully.
 
 
 ## Operator health and incident history
