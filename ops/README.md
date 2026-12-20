@@ -2,6 +2,10 @@
 
 Operator API security controls and deployment caveats are documented in [Operator API protection](../docs/operator-api-protection.md).
 
+## Final production release gate
+
+See [Production release gate](PRODUCTION-RELEASE-GATE.md). A GO decision now requires fresh independent FFmpeg audio-decode evidence from the actual public listener in addition to host, monitor, stream-soak, concurrent-listener and full media-library checks.
+
 ## Part 9 — schedule-accurate playout
 
 The continuous playout loop checks the active schedule once per second while decoding
