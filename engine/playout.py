@@ -116,7 +116,7 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                 _terminate(encoder)
                 encoder = subprocess.Popen(
                     encoder_command(source_url), stdin=subprocess.PIPE,
-                    stdout=subprocess.DEVNULL, stderr=None, bufsize=0,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, bufsize=0,
                 )
                 time.sleep(1)
                 if encoder.poll() is not None:
