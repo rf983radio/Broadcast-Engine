@@ -1,5 +1,9 @@
+import sys
 import unittest
+from pathlib import Path
 from unittest.mock import Mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from self_hosted_preflight import _private_icecast_url, run_preflight
 
