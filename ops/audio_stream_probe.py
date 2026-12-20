@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -34,6 +35,33 @@ def _progress_seconds(output: str) -> float:
     return max(values, default=0) / 1_000_000
 
 
+def _silence_metrics(stderr: str, duration: float) -> dict:
+    """Summarise FFmpeg silencedetect events, including silence at end of sample."""
+    starts: list[float] = []
+    intervals: list[float] = []
+    for line in stderr.splitlines():
+        start = re.search(r"silence_start:\\s*([0-9]+(?:\\.[0-9]+)?)", line)
+        end = re.search(
+            r"silence_end:\\s*([0-9]+(?:\\.[0-9]+)?)\\s*\\|\\s*silence_duration:\\s*([0-9]+(?:\\.[0-9]+)?)",
+            line,
+        )
+        if start:
+            starts.append(float(start.group(1)))
+        if end and starts:
+            began = starts.pop(0)
+            finished = float(end.group(1))
+            measured = float(end.group(2))
+            intervals.append(max(0.0, min(duration, finished) - max(0.0, began))
+                             if measured < 0 else min(duration, measured))
+    intervals.extend(max(0.0, duration - max(0.0, began)) for began in starts)
+    total = min(duration, sum(intervals))
+    return {
+        "silence_seconds": round(total, 3),
+        "max_silence_seconds": round(max(intervals, default=0.0), 3),
+        "silence_intervals": len(intervals),
+    }
+
+
 def probe_stream(
     url: str,
     duration: float = 20,
@@ -41,6 +69,7 @@ def probe_stream(
     *,
     ffmpeg: str | None = None,
     runner: Callable = subprocess.run,
+    max_silence_seconds: float = 3.0,
 ) -> dict:
     """Decode one HTTP(S) stream sample; never include the URL in the report."""
     parsed = urlsplit(url)
@@ -54,15 +83,18 @@ def probe_stream(
         raise ValueError("duration must be between 1 and 3600 seconds")
     if timeout <= duration or timeout > 7200:
         raise ValueError("timeout must be greater than duration and no more than 7200 seconds")
+    if not 0.5 <= max_silence_seconds <= 120:
+        raise ValueError("maximum silence must be between 0.5 and 120 seconds")
 
     executable = ffmpeg or shutil.which("ffmpeg")
     if not executable:
         raise FileNotFoundError("ffmpeg executable was not found on PATH")
 
     command = [
-        executable, "-hide_banner", "-loglevel", "error", "-nostdin",
+        executable, "-hide_banner", "-loglevel", "info", "-nostdin",
         "-rw_timeout", str(int(timeout * 1_000_000)),
         "-i", url, "-t", str(duration), "-map", "0:a:0", "-vn",
+        "-af", "silencedetect=noise=-50dB:d=0.5",
         "-progress", "pipe:1", "-nostats", "-f", "null", "-",
     ]
     started = time.monotonic()
@@ -83,14 +115,20 @@ def probe_stream(
             f"({decoded:.2f}s of {duration:.2f}s)"
         )
 
+    silence = _silence_metrics(result.stderr or "", duration)
+    audible_ok = silence["max_silence_seconds"] <= max_silence_seconds
     return {
-        "ok": True,
+        "ok": audible_ok,
         "checked_at": datetime.now(timezone.utc).isoformat(),
         "duration_requested_seconds": duration,
         "duration_decoded_seconds": round(decoded, 3),
         "elapsed_seconds": round(elapsed, 3),
         "decoder": Path(executable).name,
         "audio_decoded": True,
+        "silence_checked": True,
+        **silence,
+        "silence_limit_seconds": round(max_silence_seconds, 3),
+        "failure_reason": None if audible_ok else "excessive_continuous_silence",
         "connections": 1,
     }
 
@@ -120,6 +158,9 @@ def main() -> int:
     parser.add_argument("--url", default=os.environ.get("STREAM_URL", ""))
     parser.add_argument("--duration", type=float, default=20)
     parser.add_argument("--timeout", type=float, default=45)
+    parser.add_argument("--max-silence-seconds", type=float,
+                        default=float(os.environ.get("RF983_WATCHDOG_MAX_SILENCE_SECONDS", "3")),
+                        help="maximum continuous silence accepted (default: 3 seconds)")
     parser.add_argument("--ffmpeg", help="FFmpeg executable path (default: PATH lookup)")
     parser.add_argument("--report", help="optional private JSON report path")
     args = parser.parse_args()
@@ -128,7 +169,8 @@ def main() -> int:
         return 2
     try:
         report = probe_stream(
-            args.url, args.duration, args.timeout, ffmpeg=args.ffmpeg
+            args.url, args.duration, args.timeout, ffmpeg=args.ffmpeg,
+            max_silence_seconds=args.max_silence_seconds,
         )
     except (OSError, ValueError, RuntimeError, TimeoutError) as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
@@ -141,6 +183,9 @@ def main() -> int:
         except OSError:
             print("FAIL: could not write report", file=sys.stderr)
             return 1
+    if not report["ok"]:
+        print("FAIL: public stream contains excessive continuous silence", file=sys.stderr)
+        return 1
     return 0
 
 
