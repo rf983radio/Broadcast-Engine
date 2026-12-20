@@ -15,11 +15,11 @@ It then invokes the existing fail-closed `production_gate.py` with matching mini
 python3 ops/release_evidence_runner.py \
   --media-root /var/lib/rf983/media \
   --output-dir /var/lib/rf983/release-evidence \
-  --soak-seconds 900 --listeners 10 --audio-seconds 60
+  --soak-seconds 900 --listeners 10 --audio-seconds 3600
 ```
 
 - `STREAM_URL` is read from the process environment; it must be an absolute HTTP(S) listener URL without embedded credentials.
-- Defaults are a five-minute soak, five concurrent listeners and a 30-second FFmpeg decode.
+- Defaults are a five-minute byte-delivery soak, five concurrent listeners and a 30-second FFmpeg decode. Set `--audio-seconds` as high as `86370` for a near-24-hour decoded-audio continuity run; set `--command-timeout` high enough to cover the full run (maximum `86400`).
 - The soak duration is also the minimum duration required by the release gate.
 - Evidence output is stored locally in a new run directory. The output root must be owner-only on POSIX systems; JSON files are written atomically with mode `0600`.
 - Command output and errors are not copied into the summary, and the stream URL is never printed by the runner. The runner does not change services, systemd, firewall, Icecast or website configuration.
@@ -28,4 +28,4 @@ python3 ops/release_evidence_runner.py \
 
 Exit code `0` means the existing release gate returned GO. Exit code `1` means NO_GO. Exit code `2` means the runner could not safely start or the gate report was invalid. Inspect the private `decision.json` and six underlying evidence files on the RF983 host.
 
-A GO is point-in-time evidence for the exact host, media library and listener tested. It does not prove long-term capacity, editorial approval, 24/7 uptime, off-host disaster recovery or ₹0 hosting.
+A GO is time-bounded evidence for the exact host, media library and listener tested. A long decode window provides stronger continuity evidence for that window only; it does not prove future uptime, listener capacity, editorial approval, off-host disaster recovery or ₹0 hosting.
