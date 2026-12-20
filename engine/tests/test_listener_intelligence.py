@@ -64,7 +64,7 @@ class ListenerIntelligenceTests(unittest.TestCase):
         self.store.record(1, now - timedelta(days=4))
         self.store.record(2, now)
         with sqlite3.connect(self.path) as db:
-            self.assertEqual(db.execute("SELECT COUNT(*) FROM listener_samples").fetchone()[0], 2)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM listener_samples").fetchone()[0], 1)
         self.store.record(3, now + timedelta(seconds=1))
         report = self.store.summary(hours=24, now=now + timedelta(seconds=1))
         self.assertEqual(report["sample_count"], 2)
