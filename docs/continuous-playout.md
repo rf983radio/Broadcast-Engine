@@ -1,0 +1,83 @@
+# RF983 RADIO — Continuous Playout Runtime
+
+## What this milestone adds
+
+`engine/playout.py` is the first executable bridge between the Part 2
+automation decision-maker and a real audio output. It uses one long-lived
+FFmpeg encoder process to publish one Icecast MP3 source. Each selected media
+file is decoded to 44.1 kHz, stereo, signed 16-bit PCM and written to the
+encoder's stdin. The publisher process is kept alive across item boundaries,
+so a new Icecast source session is not intentionally created for every track.
+
+The runtime asks `AutomationStore.next_decision()` for each item. Existing
+priority remains in force: scheduled Malayalam news, programme playlist, then
+the default playlist and optional fallback. Media is resolved beneath the
+configured media root. Decode failures are skipped; output failures trigger a
+bounded-delay publisher restart. A Linux advisory lock prevents a second local
+publisher from starting against the same lock file.
+
+## Configuration
+
+Install FFmpeg with Icecast output support and Python 3.10+. No Python package
+dependency is added.
+
+Required environment:
+- `RF983_ICECAST_SOURCE_URL`: private Icecast source URL, including source
+  username/password, host, port and mount.
+- `RF983_DEFAULT_PLAYLIST_ID`: existing playlist ID in the automation DB.
+- `RF983_OPERATOR_TOKEN` remains required by the separate control API.
+
+Optional:
+- `RF983_DATA_DIR`: default `engine/data`.
+- `RF983_AUTOMATION_DB`: default `RF983_DATA_DIR/automation.sqlite3`.
+- `RF983_MEDIA_ROOT`: default `engine/media`.
+- `RF983_FALLBACK_PATH`: relative path under the media root.
+- `RF983_PLAYOUT_LOCK`: default `RF983_DATA_DIR/playout.lock`.
+
+Start from the repository root:
+
+```sh
+RF983_ICECAST_SOURCE_URL='icecast://source:REDACTED@127.0.0.1:8000/rf983' \
+RF983_DEFAULT_PLAYLIST_ID='YOUR_EXISTING_PLAYLIST_ID' \
+python engine/playout.py
+```
+
+Do not put the real source URL in shell history, process supervisors' world-
+readable configuration, issue comments, logs, or source control. Use a
+permission-restricted environment file (for example mode 0600) or a host secret
+manager. The program does not print the source URL.
+
+## Important behavior and limits
+
+- Exactly one encoder/publisher is used by this process. The process lock
+  prevents duplicate local instances sharing the lock path; it is not a
+  distributed lock across different hosts.
+- The output is MP3 at 128 kbit/s. Input files are decoded by FFmpeg and
+  resampled to a common PCM format.
+- Item transitions are sequential PCM handoffs. This milestone does not
+  implement crossfades, loudness normalization, metadata/ICY title updates,
+  live microphone input, or operator skip/pause controls.
+- A corrupt/unreadable item is skipped. A failed Icecast publisher is restarted
+  after a delay. This is not yet a complete watchdog: repeated failures do not
+  currently use exponential backoff or a circuit breaker.
+- The runtime currently writes music play history after the first PCM chunk is
+  accepted by the encoder pipe. This is an output handoff acknowledgement, not
+  proof that a remote listener heard the item. News and fallback items are not
+  inserted into the music play history.
+- The stream URL and source credentials must be configured against an actual
+  Icecast server. No server, cloud VM, public endpoint, credentials, or live
+  stream are provisioned by this code change.
+
+## Local validation
+
+Run:
+
+```sh
+python -m unittest discover -s engine/tests -v
+```
+
+A successful unit test run validates command construction and URL validation.
+It does not prove an actual Icecast handshake, gapless audio, metadata updates,
+listener capacity, long-duration stability, or 24/7 readiness. Before launch,
+test with a local Icecast instance and real media, then monitor the public
+endpoint from an independent network.
