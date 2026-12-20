@@ -38,6 +38,17 @@ def dispatch(method: str, raw_path: str, body: dict | None = None):
             if not stream_url:
                 return 503, {"ok": False, "message": "RF983_PUBLIC_STREAM_URL is not configured"}
             return 200, probe_stream(stream_url)
+        if method == "POST" and path == "/api/v2/playout/commands":
+            if body.get("action") != "skip":
+                raise AutomationError("only the skip action is currently supported")
+            from playout_control import enqueue_skip
+            queued = enqueue_skip()
+            _audit(STORE, "command", "playout", queued["target_item_id"],
+                   {"action": "skip", "command_id": queued["command_id"]})
+            return 202, queued
+        if method == "GET" and path == "/api/v2/playout/commands/latest":
+            from playout_control import read_command_result
+            return 200, read_command_result()
         if method == "GET" and path == "/api/v2/playout/status":
             status_path = os.environ.get("RF983_PLAYOUT_STATUS_FILE", str(ROOT / "data" / "playout-status.json"))
             return 200, RuntimeStatus.read(status_path)
