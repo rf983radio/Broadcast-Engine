@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 from automation import AutomationStore
 from playout_status import RuntimeStatus
 from recovery import RestartPolicy, classify_failure
+from audio_monitor import SilenceMonitor
 
 SAMPLE_RATE = 44100
 CHANNELS = 2
@@ -171,8 +172,13 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
             current = {"item_id": decision.item_id, "title": decision.title,
                        "kind": decision.kind}
             last_status_update = time.monotonic()
+            silence_monitor = SilenceMonitor(
+                threshold_dbfs=float(os.environ.get("RF983_SILENCE_THRESHOLD_DBFS", "-55")),
+                hold_seconds=float(os.environ.get("RF983_SILENCE_HOLD_SECONDS", "15")),
+            )
+            audio_metrics = {"audio_level_dbfs": None, "silence_seconds": 0.0, "audio_warning": False}
             if status:
-                status.update("playing", **current, restart_count=restart_count)
+                status.update("playing", **current, restart_count=restart_count, **audio_metrics)
             try:
                 decoder = subprocess.Popen(
                     decoder_command(media), stdout=subprocess.PIPE,
@@ -186,8 +192,9 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                         break
                     encoder.stdin.write(chunk)
                     encoder.stdin.flush()
-                    if status and time.monotonic() - last_status_update >= 10:
-                        status.update("playing", **current, restart_count=restart_count)
+                    audio_metrics = silence_monitor.observe(chunk)
+                    if status and time.monotonic() - last_status_update >= 5:
+                        status.update("playing", **current, restart_count=restart_count, **audio_metrics)
                         last_status_update = time.monotonic()
                     if not started_recorded and decision.kind == "music":
                         store.record_play(decision.item_id)
