@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run RF983's six production evidence checks and produce one redacted decision."""
 from __future__ import annotations
-import argparse, json, os, stat, subprocess, sys
+import argparse, hashlib, json, os, stat, subprocess, sys
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -44,7 +44,7 @@ def _failed_report(name:str,code:int|None=None)->dict:
     return {"ok":False,"generated_at":datetime.now(timezone.utc).isoformat(),
             "checks":[{"name":name,"ok":False,"detail":detail}]}
 
-def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
+def _valid_go_report(report:dict)->bool:\n    """Accept only a complete, successful production-gate decision."""\n    checks=report.get("checks")\n    return (report.get("schema_version")==2 and report.get("decision")=="GO"\n        and report.get("ok") is True and isinstance(checks,list) and bool(checks)\n        and all(isinstance(item,dict) and isinstance(item.get("name"),str)\n            and item["name"] and item.get("ok") is True for item in checks))\n\ndef _artifact_manifest(run_dir:Path,files:dict,*,gate_code:int,decision:dict,steps:list)->dict:\n    artifacts=[]\n    for name in ("host","monitor","soak","listeners","media","audio","decision"):\n        path=files[name]\n        if path.is_symlink() or not path.is_file():\n            raise OSError(f"release evidence artifact is missing or unsafe: {name}")\n        digest=hashlib.sha256()\n        size=0\n        with path.open("rb") as handle:\n            for chunk in iter(lambda:handle.read(1024*1024),b""):\n                digest.update(chunk); size+=len(chunk)\n        artifacts.append({"name":name,"bytes":size,"sha256":digest.hexdigest()})\n    return {"schema_version":1,"generated_at":datetime.now(timezone.utc).isoformat(),\n        "decision":decision.get("decision","INVALID"),"gate_exit_code":gate_code,\n        "steps":steps,"artifacts":artifacts,\n        "scope":"SHA-256 integrity manifest for these local evidence files; hashes do not prove report authenticity or live service health"}\n\ndef run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
         soak_seconds:int=300,listeners:int=5,audio_seconds:int=30,
         command_timeout:int=7200,env:dict[str,str]|None=None)->dict:
     """Run all evidence producers in a fresh private directory and invoke the gate."""
@@ -63,7 +63,7 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
     _private_directory(run_dir)
     child_env=dict(os.environ if env is None else env); child_env["STREAM_URL"]=stream_url
     py=sys.executable
-    files={k:run_dir/(k+".json") for k in ("host","monitor","soak","listeners","media","audio","decision")}
+    files={k:run_dir/(k+".json") for k in ("host","monitor","soak","listeners","media","audio","decision")}\n    files["manifest"]=run_dir/"integrity-manifest.json"
     steps=[]
     host_tmp=run_dir/"host.stdout.tmp"
     with host_tmp.open("x",encoding="utf-8") as handle:
