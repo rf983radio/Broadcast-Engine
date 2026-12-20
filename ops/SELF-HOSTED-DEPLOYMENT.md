@@ -34,13 +34,13 @@ Public listeners
       v
 RF983-controlled public network address
       |
-      +---- Icecast listener :8000 /rf983.mp3
+      +---- Nginx TLS reverse proxy :443
+              |
+              +---- /stream -> loopback Icecast :8000 /rf983.mp3
+              |
+              +---- /api/live and /api/public/* -> loopback API :8783
       |
-      +---- TLS reverse proxy :443 (add only after host security review)
-      |
-      +---- loopback-only control API :8783
-      |
-      +---- FFmpeg playout publisher
+      +---- FFmpeg playout publisher -> loopback Icecast source
       |
       +---- SQLite + media + status + local backups
 ```
@@ -163,7 +163,7 @@ python3 ops/icecast_config_audit.py --json
 
 The audit checks the Icecast XML, safe file permissions, hostname, distinct
 strong source/admin passwords, configured listener port, separation from
-control API port 8783, the explicit public `/rf983.mp3` mount, and that the
+control API port 8783, the explicit Icecast `/rf983.mp3` mount, marked public within Icecast but exposed externally only through Nginx `/stream`, and that the
 publisher URL uses the same mount, port and source password. It is read-only
 and never prints secret values. It does not test public routing, TLS or decoded
 audio; use the production release evidence runner for those live checks.
