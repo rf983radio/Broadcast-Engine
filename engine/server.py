@@ -168,6 +168,10 @@ class Handler(BaseHTTPRequestHandler):
             if not self._require_operator():
                 return
             try:
+                if path == "/api/v2/playout/commands/latest":
+                    from playout_control import read_command_result
+                    self._send(200, read_command_result())
+                    return
                 if path == "/api/v2/diagnostics":
                     from automation_api import STORE
                     from diagnostics import build_report

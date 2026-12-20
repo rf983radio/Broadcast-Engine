@@ -20,6 +20,7 @@ from playout_status import RuntimeStatus
 from recovery import RestartPolicy, classify_failure
 from audio_monitor import SilenceMonitor, AudioQualityMonitor
 from icecast_metadata import update_icecast_metadata
+from playout_control import consume_command, command_paths
 
 SAMPLE_RATE = 44100
 CHANNELS = 2
@@ -231,6 +232,12 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                         raise RuntimeError("persistent stream publisher stopped")
                     chunk = decoder.stdout.read(CHUNK_BYTES)
                     if not chunk:
+                        break
+                    command_file, result_file = command_paths(status.path if status else None)
+                    if consume_command(current_item_id=decision.item_id, command_path=command_file, result_path=result_file):
+                        preempted = True
+                        print(f"Skipping current item {decision.item_id} on operator command", file=sys.stderr)
+                        _terminate(decoder)
                         break
                     encoder.stdin.write(chunk)
                     encoder.stdin.flush()
