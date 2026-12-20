@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 MAX_REPORT_BYTES = 2 * 1024 * 1024
+_REQUIRED_EVIDENCE = ("host", "monitor", "soak", "listeners", "media")
 
 
 def _load(path: str | Path) -> dict[str, Any]:
@@ -32,7 +34,7 @@ def _timestamp(value: Any, label: str) -> datetime:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError as exc:
         raise ValueError(f"{label} timestamp is invalid") from exc
-    if parsed.tzinfo is None:
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise ValueError(f"{label} timestamp must include a timezone")
     return parsed.astimezone(timezone.utc)
 
@@ -50,21 +52,46 @@ def _check(report: dict, name: str) -> dict:
     checks = report.get("checks")
     if not isinstance(checks, list):
         raise ValueError(f"{name} report has no checks list")
-    for item in checks:
-        if isinstance(item, dict) and item.get("name") == name:
-            return item
-    raise ValueError(f"{name} check is missing")
+    matches = [item for item in checks if isinstance(item, dict) and item.get("name") == name]
+    if len(matches) != 1:
+        raise ValueError(f"{name} check must appear exactly once")
+    return matches[0]
+
+
+def _finite_number(value: Any, label: str, *, positive: bool = False) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{label} must be a finite number")
+    number = float(value)
+    if not math.isfinite(number) or (positive and number <= 0):
+        raise ValueError(f"{label} must be a finite positive number" if positive
+                         else f"{label} must be finite")
+    return number
+
+
+def _count(value: Any, label: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"{label} must be a non-negative integer")
+    return value
 
 
 def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
                       max_age_hours: float = 24, min_soak_seconds: float = 300,
                       min_listeners: int = 2) -> dict:
     """Return a redacted go/no-go report; no source payloads or URLs are copied."""
+    if not isinstance(evidence, dict) or any(key not in evidence for key in _REQUIRED_EVIDENCE):
+        raise ValueError("all five evidence reports (host, monitor, soak, listeners, media) are required")
+    for key in _REQUIRED_EVIDENCE:
+        if not isinstance(evidence[key], dict):
+            raise ValueError(f"{key} evidence must be a JSON object")
+
     current = now or datetime.now(timezone.utc)
-    if current.tzinfo is None:
+    if not isinstance(current, datetime) or current.tzinfo is None or current.utcoffset() is None:
         raise ValueError("now must be timezone-aware")
-    if max_age_hours <= 0 or min_soak_seconds <= 0 or min_listeners < 2:
-        raise ValueError("age, soak and listener thresholds must be positive (minimum two listeners)")
+    current = current.astimezone(timezone.utc)
+    max_age_hours = _finite_number(max_age_hours, "max_age_hours", positive=True)
+    min_soak_seconds = _finite_number(min_soak_seconds, "min_soak_seconds", positive=True)
+    if isinstance(min_listeners, bool) or not isinstance(min_listeners, int) or min_listeners < 2:
+        raise ValueError("min_listeners must be an integer of at least two")
     max_age = timedelta(hours=max_age_hours)
     results: list[dict[str, Any]] = []
 
@@ -76,10 +103,7 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
     try:
         _fresh(host.get("generated_at"), "host acceptance", current, max_age)
         public = _check(host, "public_stream")
-        if public.get("ok") is not True:
-            host_ok = False
-        if host.get("ok") is not True:
-            host_ok = False
+        host_ok = host_ok and public.get("ok") is True
         add("host_acceptance", host_ok, "fresh host checks and public listener check passed" if host_ok else "host acceptance or public listener check failed")
     except (ValueError, TypeError) as exc:
         add("host_acceptance", False, str(exc))
@@ -100,39 +124,40 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
     soak = evidence["soak"]
     try:
         _fresh(soak.get("generated_at"), "stream soak", current, max_age)
-        duration = float(soak.get("duration_seconds", 0))
-        soak_ok = soak.get("ok") is True and int(soak.get("bytes_received", 0)) > 0 and duration >= min_soak_seconds
+        duration = _finite_number(soak.get("duration_seconds"), "stream soak duration")
+        received = _count(soak.get("bytes_received"), "stream bytes_received")
+        soak_ok = soak.get("ok") is True and received > 0 and duration >= min_soak_seconds
         add("continuous_stream_soak", soak_ok, "continuous byte delivery met the configured duration" if soak_ok else "stream soak failed, received no bytes, or was shorter than required")
     except (TypeError, ValueError, OverflowError):
-        add("continuous_stream_soak", False, "stream soak metrics are invalid")
+        add("continuous_stream_soak", False, "stream soak metrics or timestamp are invalid")
 
     listeners = evidence["listeners"]
     try:
         _fresh(listeners.get("generated_at"), "listener smoke test", current, max_age)
-        attempted = int(listeners.get("attempted_listeners", 0))
-        succeeded = int(listeners.get("successful_listeners", 0))
+        attempted = _count(listeners.get("attempted_listeners"), "attempted_listeners")
+        succeeded = _count(listeners.get("successful_listeners"), "successful_listeners")
         listener_ok = listeners.get("ok") is True and attempted >= min_listeners and succeeded == attempted
         add("concurrent_listener_smoke", listener_ok, f"{succeeded}/{attempted} listener probes succeeded" if listener_ok else "listener smoke test failed or did not meet the minimum sample size")
     except (TypeError, ValueError, OverflowError):
-        add("concurrent_listener_smoke", False, "listener metrics are invalid")
+        add("concurrent_listener_smoke", False, "listener metrics or timestamp are invalid")
 
     media = evidence["media"]
     try:
         _fresh(media.get("generated_at"), "media decode audit", current, max_age)
-        total = int(media.get("total", 0))
-        passed = int(media.get("passed", 0))
-        failed = int(media.get("failed", 0))
+        total = _count(media.get("total"), "media total")
+        passed = _count(media.get("passed"), "media passed")
+        failed = _count(media.get("failed"), "media failed")
         media_ok = total > 0 and passed == total and failed == 0
         add("media_decode_audit", media_ok, f"{passed}/{total} media files decoded successfully" if media_ok else "media library is empty or one or more files failed decode audit")
     except (TypeError, ValueError, OverflowError):
-        add("media_decode_audit", False, "media audit counts are invalid")
+        add("media_decode_audit", False, "media audit counts or timestamp are invalid")
 
     ok = all(item["ok"] for item in results)
     return {
         "schema_version": 1,
         "decision": "GO" if ok else "NO_GO",
         "ok": ok,
-        "generated_at": current.astimezone(timezone.utc).isoformat(),
+        "generated_at": current.isoformat(),
         "thresholds": {"max_evidence_age_hours": max_age_hours,
                        "minimum_stream_soak_seconds": min_soak_seconds,
                        "minimum_concurrent_listeners": min_listeners},
@@ -168,7 +193,7 @@ def main() -> int:
         result = evaluate_evidence(evidence, max_age_hours=args.max_age_hours,
                                    min_soak_seconds=args.min_soak_seconds,
                                    min_listeners=args.min_listeners)
-    except (OSError, ValueError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError, json.JSONDecodeError, OverflowError) as exc:
         print(f"NO_GO: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
     rendered = json.dumps(result, ensure_ascii=False, indent=2)
