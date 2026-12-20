@@ -18,6 +18,7 @@ from typing import Callable, Mapping
 from deployment_preflight import validate_environment
 from self_hosted_preflight import run_preflight
 from systemd_audit import audit_units
+from runtime_service_audit import audit_runtime_services
 from icecast_config_audit import audit_icecast_config
 
 _ENV_KEY = re.compile(r"^[A-Z][A-Z0-9_]*$")
@@ -78,6 +79,8 @@ def collect_readiness(
     host_check: Callable = run_preflight,
     deployment_check: Callable = validate_environment,
     units_check: Callable = audit_units,
+    require_running: bool = False,
+    runtime_check: Callable = audit_runtime_services,
     icecast_check: Callable = audit_icecast_config,
     icecast_config: str | Path = "/etc/icecast2/icecast.xml",
 ) -> dict:
@@ -107,18 +110,21 @@ def collect_readiness(
         "systemd_units": unit_report,
         "icecast_configuration": icecast_report,
     }
+    if require_running:
+        sections["runtime_services"] = runtime_check()
     failed = sum(1 for section in sections.values()
                  for item in section.get("checks", []) if not item.get("ok", False))
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "ready": failed == 0 and all(section.get("ready", False) for section in sections.values()),
         "passed": sum(1 for section in sections.values()
                       for item in section.get("checks", []) if item.get("ok", False)),
         "failed": failed,
         "sections": sections,
         "scope": (
-            "read-only local readiness report; does not start or change services, "
-            "configure DNS/TLS/firewall, decode public listener audio, or certify uptime"
+            "read-only local readiness report; optional runtime mode checks systemd "
+            "active/enabled state but never changes services, configures DNS/TLS/firewall, "
+            "decodes public listener audio, or certifies uptime"
         ),
     }
 
@@ -129,10 +135,14 @@ def main() -> int:
     parser.add_argument("--unit-dir", default="/etc/systemd/system")
     parser.add_argument("--icecast-config", default="/etc/icecast2/icecast.xml")
     parser.add_argument("--json", action="store_true")
+    parser.add_argument(
+        "--require-running", action="store_true",
+        help="also require all four runtime services and both backup timers to be active and enabled",
+    )
     args = parser.parse_args()
     report = collect_readiness(
         env_file=args.env_file, unit_dir=args.unit_dir,
-        icecast_config=args.icecast_config,
+        require_running=args.require_running, icecast_config=args.icecast_config,
     )
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
