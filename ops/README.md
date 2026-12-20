@@ -1,6 +1,23 @@
 # RF983 Radio operational checks
 
-## Point-in-time stream check
+## Part 9 — schedule-accurate playout
+
+The continuous playout loop checks the active schedule once per second while decoding
+media. When a Malayalam news item becomes due, it stops the current decoder and
+starts the bulletin on the next scheduling iteration. The persistent FFmpeg/Icecast
+encoder remains connected, so this transition does not intentionally create a new
+listener stream session.
+
+Programme playlist changes continue to take effect at media-item boundaries. An
+already-playing news item is not restarted by its own due entry. A newly due,
+different news item can preempt the current item according to the scheduler's
+news-first priority.
+
+The one-second schedule poll plus the bounded PCM read/write chunk means the
+transition is near-real-time, not hard real-time. Validate actual timing and audio
+continuity on the target host before relying on it for a live bulletin.
+
+ Point-in-time stream check
 
 `stream_healthcheck.py` performs a lightweight HTTP check against the
 configured audio stream endpoint. It verifies a successful response and
