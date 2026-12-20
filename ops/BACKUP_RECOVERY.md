@@ -40,3 +40,17 @@ The restore stages both files and atomically replaces each target. The two repla
 - The tools do not back up secrets or environment files. Keep the populated environment file root-owned with restrictive permissions and retain an encrypted recovery copy on RF983-controlled offline storage; no hosted secret-manager account is required.
 - Restore requires the engine to be stopped to avoid replacing a database that is open by the service.
 - Passing backup tests does not prove cloud deployment, audio continuity, or 24/7 broadcast readiness.
+
+
+## Isolated recovery rehearsal
+
+Run the rehearsal against a recent state/database bundle before a planned release or recovery exercise:
+
+```sh
+python3 ops/backup_recovery_drill.py /var/backups/rf983/rf983-backup-YYYYMMDDTHHMMSSffffffZ.zip
+python3 ops/backup_recovery_drill.py /var/backups/rf983/rf983-backup-YYYYMMDDTHHMMSSffffffZ.zip --json
+```
+
+The drill calls the existing archive verifier and restores both files only beneath a newly created temporary directory. It checks that the JSON state is an object, SQLite passes `PRAGMA quick_check`, and restored files have owner-only permissions on POSIX systems. Temporary files are removed automatically. It does not write to production paths, stop services, copy media, inspect secrets or contact external services.
+
+This rehearsal covers only the JSON/SQLite backup bundle. It does not validate the separate media archive, environment/configuration recovery, a full host rebuild, off-host availability or live broadcast continuity. Test media restore separately using the self-hosted media-backup workflow, and retain protected recovery copies under RF983 control.

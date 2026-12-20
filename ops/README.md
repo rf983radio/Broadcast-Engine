@@ -179,3 +179,8 @@ python3 ops/media_backup.py restore /var/backups/rf983/media/FILE.tar --destinat
 Restore refuses to overwrite an existing directory. Validate the restored
 library, then perform a maintenance-window cutover. This is local protection,
 not off-host disaster recovery.
+
+
+## Part 13 — isolated backup recovery rehearsal
+
+Before relying on a state/database backup, run `python3 ops/backup_recovery_drill.py /path/to/rf983-backup.zip`. The drill invokes the existing restore verifier using temporary targets, then checks restored JSON, SQLite integrity and owner-only permissions. Add `--json` for a machine-readable report. It does not replace live files or contact external services. See [Backup and recovery](BACKUP_RECOVERY.md) for its scope and limitations.
