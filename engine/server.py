@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""RF983 RADIO broadcast control API.
+
+This first milestone provides a small, dependency-free control plane. It does
+not produce or host audio; connect it to the verified Part 1 audio pipeline
+before claiming a live broadcast.
+"""
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import threading
+import time
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+ROOT = Path(__file__).resolve().parent
+DATA_DIR = Path(os.environ.get("RF983_DATA_DIR", ROOT / "data"))
+DATA_FILE = DATA_DIR / "state.json"
+HOST = os.environ.get("RF983_HOST", "127.0.0.1")
+PORT = int(os.environ.get("RF983_PORT", "8783"))
+OPERATOR_TOKEN = os.environ.get("RF983_OPERATOR_TOKEN", "")
+CORS_ORIGIN = os.environ.get("RF983_CORS_ORIGIN", "")
+
+_LOCK = threading.RLock()
+_DEFAULT = {
+    "playlists": [],
+    "programmes": [],
+    "news": [],
+    "tracks": [],
+    "now_playing": {
+        "title": None, "artist": None, "album": None,
+        "programme": None, "status": "offline", "updated_at": None
+    },
+    "events": []
+}
+
+
+def _load_state() -> dict[str, Any]:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    if not DATA_FILE.exists():
+        _save_state(_DEFAULT)
+        return json.loads(json.dumps(_DEFAULT))
+    try:
+        value = json.loads(DATA_FILE.read_text(encoding="utf-8"))
+        if not isinstance(value, dict):
+            raise ValueError("state must be a JSON object")
+        for key, default in _DEFAULT.items():
+            value.setdefault(key, json.loads(json.dumps(default)))
+        return value
+    except (OSError, json.JSONDecodeError, ValueError) as exc:
+        raise RuntimeError(f"Cannot load broadcast state: {exc}") from exc
+
+
+def _save_state(state: dict[str, Any]) -> None:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    temporary = DATA_FILE.with_suffix(".tmp")
+    temporary.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(temporary, DATA_FILE)
+
+
+_STATE = _load_state()
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _valid_text(value: Any, field: str, maximum: int = 200) -> str:
+    if not isinstance(value, str) or not value.strip() or len(value.strip()) > maximum:
+        raise ValueError(f"{field} must be a non-empty string of at most {maximum} characters")
+    return value.strip()
+
+
+def _operator_authorized(header: str | None) -> bool:
+    return bool(OPERATOR_TOKEN) and secrets.compare_digest(
+        header or "", f"Bearer {OPERATOR_TOKEN}"
+    )
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "RF983-Control/0.1"
+
+    def log_message(self, fmt: str, *args: Any) -> None:
+        # Keep logs useful without recording request headers or credentials.
+        super().log_message(fmt, *args)
+
+    def _send(self, status: int, payload: dict[str, Any]) -> None:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        if CORS_ORIGIN:
+            self.send_header("Access-Control-Allow-Origin", CORS_ORIGIN)
+            self.send_header("Vary", "Origin")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _body(self) -> dict[str, Any]:
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            raise ValueError("Invalid Content-Length")
+        if size < 1 or size > 256_000:
+            raise ValueError("Request body must be between 1 and 256000 bytes")
+        value = json.loads(self.rfile.read(size).decode("utf-8"))
+        if not isinstance(value, dict):
+            raise ValueError("Request body must be a JSON object")
+        return value
+
+    def _require_operator(self) -> bool:
+        if not _operator_authorized(self.headers.get("Authorization")):
+            self._send(401, {"error": "operator authentication required"})
+            return False
+        return True
+
+    def do_OPTIONS(self) -> None:
+        self.send_response(204)
+        if CORS_ORIGIN:
+            self.send_header("Access-Control-Allow-Origin", CORS_ORIGIN)
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+        self.end_headers()
+
+    def do_GET(self) -> None:
+        path = urlparse(self.path).path.rstrip("/") or "/"
+        with _LOCK:
+            if path == "/health":
+                self._send(200, {"ok": True, "service": "rf983-broadcast-control", "audio_pipeline": "not_connected"})
+            elif path == "/api/now-playing":
+                self._send(200, dict(_STATE["now_playing"]))
+            elif path == "/api/playlists":
+                self._send(200, {"items": _STATE["playlists"]})
+            elif path == "/api/programmes":
+                self._send(200, {"items": _STATE["programmes"]})
+            elif path == "/api/news":
+                self._send(200, {"items": _STATE["news"]})
+            elif path == "/api/events":
+                self._send(200, {"items": _STATE["events"][-50:]})
+            else:
+                self._send(404, {"error": "not found"})
+
+    def do_POST(self) -> None:
+        path = urlparse(self.path).path.rstrip("/")
+        if not self._require_operator():
+            return
+        try:
+            body = self._body()
+            with _LOCK:
+                if path == "/api/playlists":
+                    name = _valid_text(body.get("name"), "name")
+                    playlist = {"id": secrets.token_urlsafe(9), "name": name,
+                                "track_ids": body.get("track_ids", []), "created_at": _now()}
+                    if not isinstance(playlist["track_ids"], list) or not all(isinstance(x, str) for x in playlist["track_ids"]):
+                        raise ValueError("track_ids must be an array of strings")
+                    _STATE["playlists"].append(playlist)
+                    result = playlist
+                elif path == "/api/programmes":
+                    programme = {
+                        "id": secrets.token_urlsafe(9),
+                        "name": _valid_text(body.get("name"), "name"),
+                        "description": str(body.get("description", ""))[:1000],
+                        "start_time": _valid_text(body.get("start_time"), "start_time", 40),
+                        "end_time": _valid_text(body.get("end_time"), "end_time", 40),
+                        "timezone": _valid_text(body.get("timezone", "Asia/Kolkata"), "timezone", 80),
+                        "playlist_id": body.get("playlist_id"),
+                    }
+                    _STATE["programmes"].append(programme)
+                    result = programme
+                elif path == "/api/news":
+                    item = {"id": secrets.token_urlsafe(9),
+                            "title": _valid_text(body.get("title"), "title"),
+                            "language": "ml",
+                            "media_path": _valid_text(body.get("media_path"), "media_path", 500),
+                            "scheduled_at": _valid_text(body.get("scheduled_at"), "scheduled_at", 40)}
+                    _STATE["news"].append(item)
+                    result = item
+                elif path == "/api/now-playing":
+                    _STATE["now_playing"] = {
+                        "title": body.get("title"),
+                        "artist": body.get("artist"),
+                        "album": body.get("album"),
+                        "programme": body.get("programme"),
+                        "status": body.get("status", "on_air"),
+                        "updated_at": _now(),
+                    }
+                    result = _STATE["now_playing"]
+                else:
+                    self._send(404, {"error": "not found"})
+                    return
+                _STATE["events"].append({"at": _now(), "type": "operator_update", "resource": path})
+                _save_state(_STATE)
+            self._send(201, {"item": result})
+        except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            self._send(400, {"error": str(exc)})
+        except OSError:
+            self._send(500, {"error": "unable to persist state"})
+
+    def log_request(self, code: int | str = "-", size: int | str = "-") -> None:
+        super().log_request(code, size)
+
+
+def main() -> None:
+    if not OPERATOR_TOKEN:
+        raise SystemExit("Set RF983_OPERATOR_TOKEN before starting the operator API.")
+    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    server.daemon_threads = True
+    print(f"RF983 control API listening on http://{HOST}:{PORT}")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()
