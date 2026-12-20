@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 MAX_REPORT_BYTES = 2 * 1024 * 1024
-_REQUIRED_EVIDENCE = ("host", "monitor", "soak", "listeners", "media", "audio")
+_REQUIRED_EVIDENCE = ("host", "monitor", "soak", "listeners", "media")
 
 
 def _load(path: str | Path) -> dict[str, Any]:
@@ -76,11 +76,10 @@ def _count(value: Any, label: str) -> int:
 
 def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
                       max_age_hours: float = 24, min_soak_seconds: float = 300,
-                      min_listeners: int = 2,
-                      min_audio_seconds: float = 20) -> dict:
+                      min_listeners: int = 2, min_audio_seconds: float = 20) -> dict:
     """Return a redacted go/no-go report; no source payloads or URLs are copied."""
-    if not isinstance(evidence, dict) or any(key not in evidence for key in _REQUIRED_EVIDENCE):
-        raise ValueError("all five evidence reports (host, monitor, soak, listeners, media) are required")
+    if not isinstance(evidence, dict) or any(key not in evidence for key in (*_REQUIRED_EVIDENCE, "audio")):
+        raise ValueError("all six evidence reports (host, monitor, soak, listeners, media, audio) are required")
     for key in _REQUIRED_EVIDENCE:
         if not isinstance(evidence[key], dict):
             raise ValueError(f"{key} evidence must be a JSON object")
@@ -163,9 +162,7 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
     audio = evidence["audio"]
     try:
         _fresh(audio.get("checked_at"), "public audio decode", current, max_age)
-        requested = _finite_number(
-            audio.get("duration_requested_seconds"), "audio requested duration", positive=True
-        )
+        requested = _finite_number(audio.get("duration_requested_seconds"), "audio requested duration", positive=True)
         decoded = _finite_number(audio.get("duration_decoded_seconds"), "audio decoded duration")
         audio_ok = (
             audio.get("ok") is True
@@ -177,7 +174,7 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
             f"{decoded:.1f}/{requested:.1f} seconds decoded" if audio_ok
             else "fresh FFmpeg audio decode evidence is missing, failed, or below the required sample duration")
     except (TypeError, ValueError, OverflowError):
-        add("public_audio_decode", False, "public audio decode evidence or timestamp is invalid")
+        add("public_audio_decode", False, "public audio decode evidence is invalid")
 
     ok = all(item["ok"] for item in results)
     return {
