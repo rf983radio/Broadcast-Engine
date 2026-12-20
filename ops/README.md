@@ -2,9 +2,9 @@
 
 ## Point-in-time stream check
 
-This utility performs a lightweight HTTP check against the configured audio
-stream endpoint. It verifies a successful response and at least one byte; it
-does not decode audio or prove continuous operation.
+`stream_healthcheck.py` performs a lightweight HTTP check against the
+configured audio stream endpoint. It verifies a successful response and
+received bytes; it does not decode audio or prove continuous operation.
 
 ```sh
 export STREAM_URL="https://your-real-listener-url"
@@ -13,10 +13,20 @@ python3 ops/stream_healthcheck.py
 
 Optional timeout: `STREAM_CHECK_TIMEOUT` (default 10 seconds).
 
-Exit codes:
-- `0`: HTTP success and at least one response byte received.
-- `1`: request failed, non-success HTTP status, or empty response.
-- `2`: `STREAM_URL` is missing.
+## Public audio decode probe
+
+Use the independent FFmpeg probe to verify that a real listener endpoint
+contains decodable audio for a bounded sample window:
+
+```sh
+STREAM_URL="https://your-real-listener-url" \
+  python3 ops/audio_stream_probe.py --duration 30 --timeout 50 \
+  --report /tmp/rf983-audio-probe.json
+```
+
+The probe requires FFmpeg, one HTTP(S) listener connection and a decoded
+timeline reaching at least 90% of the requested duration. It does not record
+the URL in its report. See [Audio stream validation](AUDIO_STREAM_VALIDATION.md).
 
 ## Continuous stream soak check
 
@@ -28,6 +38,26 @@ STREAM_URL="https://your-real-listener-url" python3 ops/stream_soak_test.py --du
 
 The report includes elapsed time, bytes received, average transfer rate and
 connection count. It does not decode audio or test concurrent listeners.
+
+## Continuous public audio watchdog
+
+`stream_watchdog.py` repeatedly connects as a listener and asks FFmpeg to
+decode a short sample. It uses consecutive-failure and recovery thresholds,
+writes a private atomic status snapshot, records state transitions to JSONL,
+and can send optional webhook notifications.
+
+```sh
+STREAM_URL="https://your-real-listener-url" \
+python3 ops/stream_watchdog.py --interval 30 --sample-duration 8 --timeout 20 \
+  --status /var/lib/rf983/watchdog-status.json \
+  --events /var/log/rf983/watchdog-events.jsonl
+```
+
+For optional notifications, set `RF983_ALERT_WEBHOOK` in protected
+environment configuration. Review [Continuous stream watchdog](STREAM_WATCHDOG.md)
+and the sample [systemd unit](rf983-watchdog.service) before deployment.
+The watchdog does not automatically restart the publisher because a public
+listener failure may be caused by a network or streaming-server issue.
 
 ## Host and recovery checks
 
@@ -67,7 +97,7 @@ a hard failure.
 ## Part 4 playout supervision
 
 See [Part 4 — Playout supervision](../docs/part-4-playout-supervision.md).
-The new preflight validates the source configuration, FFmpeg MP3 encoder,
+The playout preflight validates the source configuration, FFmpeg MP3 encoder,
 default playlist and referenced media files before the dedicated systemd
 playout service starts. `host_acceptance.py` combines preflight, active
 runtime status, control API health and a public stream response check.
@@ -75,3 +105,8 @@ runtime status, control API health and a public stream response check.
 Neither utility proves live playback, continuous service, schedule transitions,
 listener capacity or 24/7 uptime. Keep source credentials and operator tokens
 in protected environment files; never commit them.
+
+
+## Part 7 — Independent stream monitor
+
+Install `ops/rf983-monitor.service` to continuously compare the playout heartbeat, local control health and public listener audio signature. The monitor writes a private atomic report and deduplicated local transition history; it does not send external alerts or restart the publisher. See [Part 7 monitor guide](../docs/part-7-independent-monitor.md).

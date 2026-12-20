@@ -15,8 +15,12 @@ def evaluate(snapshot: dict, *, checked_at: str | None = None) -> dict:
         severity, code, message = "critical", "playout_unavailable", "Playout is offline or its heartbeat is stale."
     elif state == "recovering" or error:
         severity, code, message = "critical", str(error or "playout_recovering")[:80], "Playout is recovering from an operational failure."
+    elif snapshot.get("audio_warning"):
+        severity, code, message = "warning", "sustained_audio_silence", "Decoded audio has remained below the configured level threshold."
+    elif snapshot.get("clipping_warning"):
+        severity, code, message = "warning", "sustained_audio_clipping", "Decoded audio contains sustained near-full-scale samples; inspect source gain and encoding."
     elif state == "playing":
-        severity, code, message = "healthy", "ok", "Playout reports an active media handoff."
+        severity, code, message = "healthy", "ok", "Playout reports an active media handoff with audio above the silence threshold."
     elif state in {"starting", "connecting", "idle"}:
         severity, code, message = "warning", f"playout_{state}", f"Playout is {state}; active audio handoff is not confirmed."
     else:
@@ -24,7 +28,14 @@ def evaluate(snapshot: dict, *, checked_at: str | None = None) -> dict:
     return {"status": "healthy" if severity == "healthy" else ("degraded" if severity == "warning" else "critical"),
             "severity": severity, "code": code, "message": message, "runtime_state": state,
             "stale": stale, "restart_count": max(0, int(snapshot.get("restart_count") or 0)),
-            "updated_at": snapshot.get("updated_at"), "checked_at": checked_at or _now()}
+            "updated_at": snapshot.get("updated_at"),
+            "audio_level_dbfs": snapshot.get("audio_level_dbfs"),
+            "silence_seconds": snapshot.get("silence_seconds", 0.0), "audio_warning": bool(snapshot.get("audio_warning")),
+            "peak_dbfs": snapshot.get("peak_dbfs"), "clipped_samples": snapshot.get("clipped_samples", 0),
+            "clipping_ratio": snapshot.get("clipping_ratio", 0.0),
+            "clipping_seconds": snapshot.get("clipping_seconds", 0.0),
+            "clipping_warning": bool(snapshot.get("clipping_warning")),
+            "checked_at": checked_at or _now()}
 
 class IncidentLedger:
     """SQLite incident ledger; repeated observations update rather than spam incidents."""

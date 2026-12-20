@@ -24,6 +24,11 @@ class EngineApiTests(unittest.TestCase):
         os.environ["RF983_MEDIA_ROOT"] = str(media)
         os.environ["RF983_AUTOMATION_DB"] = str(Path(cls.tmp.name) / "automation.sqlite3")
         os.environ["RF983_PLAYOUT_STATUS_FILE"] = str(Path(cls.tmp.name) / "playout-status.json")
+        os.environ["RF983_HEALTH_DB"] = str(Path(cls.tmp.name) / "health.sqlite3")
+        os.environ["RF983_PUBLIC_STREAM_URL"] = ""
+        os.environ["RF983_MONITOR_REPORT_FILE"] = str(Path(cls.tmp.name) / "monitor-report.json")
+        os.environ["RF983_WATCHDOG_STATUS_FILE"] = str(Path(cls.tmp.name) / "watchdog-status.json")
+        os.environ["RF983_WATCHDOG_EVENTS_FILE"] = str(Path(cls.tmp.name) / "watchdog-events.jsonl")
         import server
         cls.server_module = server
         cls.httpd = server.ThreadingHTTPServer(("127.0.0.1", 18783), server.Handler)
@@ -49,6 +54,18 @@ class EngineApiTests(unittest.TestCase):
         except HTTPError as exc:
             return exc.code, json.loads(exc.read())
 
+    def test_watchdog_api_requires_auth_and_missing_report_is_unavailable(self):
+        self.assertEqual(self.request("/api/v2/watchdog/status", auth=False)[0], 401)
+        self.assertEqual(self.request("/api/v2/watchdog/events?limit=20", auth=False)[0], 401)
+        status, payload = self.request("/api/v2/watchdog/status")
+        self.assertEqual(status, 200)
+        self.assertFalse(payload["available"])
+        self.assertEqual(payload["state"], "unknown")
+        status, events = self.request("/api/v2/watchdog/events?limit=20")
+        self.assertEqual(status, 200)
+        self.assertFalse(events["available"])
+        self.assertEqual(events["items"], [])
+
     def test_operator_studio_is_served_with_security_headers(self):
         with urlopen(self.base + "/operator") as response:
             page = response.read().decode("utf-8")
@@ -56,6 +73,10 @@ class EngineApiTests(unittest.TestCase):
             self.assertIn("OPERATOR STUDIO", page)
             self.assertIn("livebar", page)
             self.assertIn("/api/v2/playout/status", page)
+            self.assertIn("Independent broadcast monitor", page)
+            self.assertIn("/api/v2/monitor/status", page)
+            self.assertIn("Continuous public-stream watchdog", page)
+            self.assertIn("/api/v2/watchdog/status", page)
             self.assertIn("Content-Security-Policy", response.headers)
             self.assertEqual(response.headers.get("Cache-Control"), "no-store")
 
@@ -87,7 +108,9 @@ class EngineApiTests(unittest.TestCase):
         from playout_status import RuntimeStatus
         status_file = Path(os.environ["RF983_PLAYOUT_STATUS_FILE"])
         RuntimeStatus(status_file).update(
-            "playing", item_id="public-track-1", title="Public Test Song", kind="music"
+            "playing", item_id="public-track-1", title="Public Test Song", kind="music",
+            artist="RF983 Artist", language="en", programme="Evening Mix",
+            started_at="2026-12-20T18:00:00+05:30"
         )
         code, payload = self.request("/api/live")
         self.assertEqual(code, 200)
@@ -96,11 +119,29 @@ class EngineApiTests(unittest.TestCase):
         self.assertEqual(payload["item_id"], "public-track-1")
         self.assertFalse(payload["stale"])
         self.assertNotIn("error", payload)
+        legacy_now = self.request("/api/now-playing")[1]
+        self.assertEqual(legacy_now["title"], "Public Test Song")
+        self.assertEqual(legacy_now["artist"], "RF983 Artist")
+        public_code, public_now = self.request("/api/public/now-playing")
+        self.assertEqual(public_code, 200)
+        self.assertEqual(public_now["title"], "Public Test Song")
+        self.assertEqual(public_now["artist"], "RF983 Artist")
+        self.assertEqual(public_now["programme"], "Evening Mix")
+        self.assertFalse(public_now["stale"])
+        anonymous_code, anonymous_now = self.request("/api/public/now-playing", auth=False)
+        self.assertEqual(anonymous_code, 200)
+        self.assertEqual(anonymous_now["status"], "playing")
         health_code, health = self.request("/health")
         self.assertEqual(health_code, 200)
         self.assertEqual(health["audio_pipeline"], "connected")
         self.assertEqual(health["live_status"], "playing")
 
+    def test_public_stream_probe_requires_operator_auth_and_configuration(self):
+        self.assertEqual(self.request("/api/v2/stream/probe", auth=False)[0], 401)
+        status, payload = self.request("/api/v2/stream/probe")
+        self.assertEqual(status, 503)
+        self.assertFalse(payload["ok"])
+        self.assertIn("not configured", payload["message"])
     def test_authenticated_playout_status_endpoint(self):
         status_file = Path(os.environ["RF983_PLAYOUT_STATUS_FILE"])
         status_file.write_text(json.dumps({
@@ -210,6 +251,13 @@ class EngineApiTests(unittest.TestCase):
         self.assertEqual(status, 401)
         status, _ = self.request("/api/v2/tracks/not-real", "DELETE", auth=False)
         self.assertEqual(status, 401)
+
+    def test_monitor_api_requires_auth_and_returns_unavailable(self):
+        self.assertEqual(self.request("/api/v2/monitor/status", auth=False)[0], 401)
+        status, payload = self.request("/api/v2/monitor/status")
+        self.assertEqual(status, 200)
+        self.assertFalse(payload["available"])
+        self.assertEqual(self.request("/api/v2/monitor/history?limit=20")[0], 200)
 
 if __name__ == "__main__":
     unittest.main()

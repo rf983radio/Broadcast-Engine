@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""Continuously decode-check the RF983 public stream and record incidents.
+
+This is an external listener-side watchdog. It does not restart the publisher:
+a failed listener check cannot safely distinguish an encoder failure from a
+network, DNS, firewall, or listener-server outage.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable
+from urllib.parse import urlsplit
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def decode_sample(url: str, duration: float, timeout: float,
+                  ffmpeg: str = "ffmpeg",
+                  runner: Callable = subprocess.run) -> dict:
+    """Return a URL-free result after decoding one listener sample."""
+    parsed = urlsplit(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        raise ValueError("listener URL must be an absolute HTTP(S) URL")
+    if parsed.username or parsed.password or parsed.fragment:
+        raise ValueError("listener URL must not contain embedded credentials or fragments")
+    if not 1 <= duration <= 120:
+        raise ValueError("sample duration must be between 1 and 120 seconds")
+    if timeout <= duration or timeout > 600:
+        raise ValueError("timeout must exceed sample duration and be at most 600 seconds")
+
+    command = [
+        ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
+        "-rw_timeout", str(int(timeout * 1_000_000)),
+        "-i", url, "-t", str(duration), "-map", "0:a:0", "-vn",
+        "-progress", "pipe:1", "-nostats", "-f", "null", "-",
+    ]
+    started = time.monotonic()
+    try:
+        result = runner(command, capture_output=True, text=True,
+                        timeout=timeout + 5, check=False)
+    except subprocess.TimeoutExpired as exc:
+        raise TimeoutError("audio decode sample timed out") from exc
+    elapsed = max(time.monotonic() - started, 0.0)
+    decoded_us = []
+    for line in (result.stdout or "").splitlines():
+        key, sep, value = line.partition("=")
+        if sep and key == "out_time_us":
+            try:
+                decoded_us.append(int(value))
+            except ValueError:
+                pass
+    decoded = max(decoded_us, default=0) / 1_000_000
+    if result.returncode != 0:
+        raise RuntimeError(f"FFmpeg decode failed (exit {result.returncode})")
+    if decoded < duration * 0.90:
+        raise RuntimeError("audio decode sample ended or stalled before its acceptance window")
+    return {"ok": True, "decoded_seconds": round(decoded, 3),
+            "elapsed_seconds": round(elapsed, 3), "audio_decoded": True}
+
+
+class HealthMachine:
+    """Apply consecutive-failure/recovery hysteresis to probe outcomes."""
+    def __init__(self, failure_threshold: int = 2, recovery_threshold: int = 2):
+        if failure_threshold < 1 or recovery_threshold < 1:
+            raise ValueError("thresholds must be positive")
+        self.failure_threshold = failure_threshold
+        self.recovery_threshold = recovery_threshold
+        self.state = "starting"
+        self.failures = 0
+        self.successes = 0
+        self.last_error = None
+
+    def observe(self, ok: bool, error: str | None = None) -> dict | None:
+        previous = self.state
+        if ok:
+            self.successes += 1
+            self.failures = 0
+            self.last_error = None
+            if self.state in {"offline", "degraded", "recovering", "starting"}:
+                self.state = "healthy" if self.successes >= self.recovery_threshold or previous == "starting" else "recovering"
+        else:
+            self.failures += 1
+            self.successes = 0
+            self.last_error = error or "listener decode check failed"
+            self.state = "offline" if self.failures >= self.failure_threshold else "degraded"
+        if self.state == previous:
+            return None
+        return {"event": "state_changed", "from": previous, "to": self.state,
+                "at": utc_now(), "consecutive_failures": self.failures,
+                "consecutive_successes": self.successes,
+                "reason": self.last_error}
+
+
+def _atomic_json(path: Path, value: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(value, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    except Exception:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+
+
+def _append_event(path: Path, event: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND
+    fd = os.open(path, flags, 0o600)
+    try:
+        os.write(fd, (json.dumps(event, ensure_ascii=False) + "\n").encode("utf-8"))
+    finally:
+        os.close(fd)
+
+
+def _notify(webhook: str, event: dict, timeout: float = 5) -> bool:
+    """Best-effort generic JSON webhook; never log its URL or response body."""
+    request = urllib.request.Request(
+        webhook, data=json.dumps(event).encode("utf-8"),
+        headers={"Content-Type": "application/json", "User-Agent": "RF983-Watchdog/1.0"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return 200 <= response.status < 300
+    except (OSError, urllib.error.URLError, TimeoutError):
+        return False
+
+
+def run_watchdog(url: str, *, interval: float = 30, sample_duration: float = 8,
+                 timeout: float = 20, failure_threshold: int = 2,
+                 recovery_threshold: int = 2, status_path: str,
+                 event_path: str, webhook: str = "",
+                 probe: Callable = decode_sample,
+                 sleeper: Callable[[float], None] = time.sleep,
+                 stop: Callable[[], bool] = lambda: False,
+                 max_cycles: int | None = None) -> dict:
+    if interval < 1 or interval > 3600:
+        raise ValueError("interval must be between 1 and 3600 seconds")
+    machine = HealthMachine(failure_threshold, recovery_threshold)
+    status_file, events_file = Path(status_path), Path(event_path)
+    cycles = 0
+    _atomic_json(status_file, {"service": "rf983-stream-watchdog", "state": "starting",
+                               "updated_at": utc_now(), "checks": 0})
+    while not stop() and (max_cycles is None or cycles < max_cycles):
+        checked_at = utc_now()
+        try:
+            result = probe(url, sample_duration, timeout)
+            ok, error = bool(result.get("ok")), None
+        except Exception as exc:
+            ok, error = False, type(exc).__name__
+            result = {"ok": False}
+        transition = machine.observe(ok, error)
+        cycles += 1
+        snapshot = {
+            "service": "rf983-stream-watchdog", "state": machine.state,
+            "updated_at": utc_now(), "last_checked_at": checked_at,
+            "checks": cycles, "consecutive_failures": machine.failures,
+            "consecutive_successes": machine.successes,
+            "last_error": machine.last_error,
+            "last_probe": result if ok else {"ok": False},
+        }
+        _atomic_json(status_file, snapshot)
+        if transition:
+            _append_event(events_file, transition)
+            if webhook:
+                _notify(webhook, transition)
+        if max_cycles is None or cycles < max_cycles:
+            if not stop():
+                sleeper(interval)
+    snapshot["state"] = "stopped" if stop() else machine.state
+    snapshot["updated_at"] = utc_now()
+    _atomic_json(status_file, snapshot)
+    return snapshot
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--url", default=os.environ.get("STREAM_URL", ""))
+    parser.add_argument("--interval", type=float, default=30)
+    parser.add_argument("--sample-duration", type=float, default=8)
+    parser.add_argument("--timeout", type=float, default=20)
+    parser.add_argument("--failure-threshold", type=int, default=2)
+    parser.add_argument("--recovery-threshold", type=int, default=2)
+    parser.add_argument("--status", default=os.environ.get("RF983_WATCHDOG_STATUS", "/var/lib/rf983/watchdog-status.json"))
+    parser.add_argument("--events", default=os.environ.get("RF983_WATCHDOG_EVENTS", "/var/log/rf983/watchdog-events.jsonl"))
+    parser.add_argument("--webhook", default=os.environ.get("RF983_ALERT_WEBHOOK", ""))
+    args = parser.parse_args()
+    if not args.url:
+        parser.error("provide --url or set STREAM_URL")
+    if args.failure_threshold < 1 or args.recovery_threshold < 1:
+        parser.error("health thresholds must be positive")
+    stopped = False
+    def request_stop(signum, frame):
+        nonlocal stopped
+        stopped = True
+    signal.signal(signal.SIGTERM, request_stop)
+    signal.signal(signal.SIGINT, request_stop)
+    try:
+        snapshot = run_watchdog(
+            args.url, interval=args.interval, sample_duration=args.sample_duration,
+            timeout=args.timeout, failure_threshold=args.failure_threshold,
+            recovery_threshold=args.recovery_threshold, status_path=args.status,
+            event_path=args.events, webhook=args.webhook, stop=lambda: stopped,
+        )
+    except (OSError, ValueError) as exc:
+        print(f"FAIL: {exc}", file=sys.stderr)
+        return 2
+    print(json.dumps(snapshot, ensure_ascii=False, indent=2))
+    return 0 if snapshot["state"] in {"healthy", "stopped"} else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

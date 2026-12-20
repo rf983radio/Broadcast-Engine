@@ -40,6 +40,11 @@ Optional:
 - `RF983_FALLBACK_PATH`: relative path under the media root.
 - `RF983_PLAYOUT_LOCK`: default `RF983_DATA_DIR/playout.lock`.
 - `RF983_PLAYOUT_STATUS_FILE`: default `RF983_DATA_DIR/playout-status.json`.
+- `RF983_SILENCE_THRESHOLD_DBFS`: RMS silence threshold, default `-55` dBFS.
+- `RF983_SILENCE_HOLD_SECONDS`: sustained silence warning duration, default `15` seconds.
+- `RF983_CLIP_THRESHOLD`: signed 16-bit sample threshold for clipping detection, default `32760`.
+- `RF983_CLIP_RATIO`: minimum fraction of near-full-scale samples per PCM chunk, default `0.001` (0.1%).
+- `RF983_CLIP_HOLD_SECONDS`: continuous clipping duration before warning, default `2` seconds.
 
 Start from the repository root:
 
@@ -62,8 +67,10 @@ manager. The program does not print the source URL.
 - The output is MP3 at 128 kbit/s. Input files are decoded by FFmpeg and
   resampled to a common PCM format.
 - Item transitions are sequential PCM handoffs. This milestone does not
-  implement crossfades, loudness normalization, metadata/ICY title updates,
-  live microphone input, or operator skip/pause controls.
+  implement crossfades, loudness normalization, live microphone input, or
+  operator skip/pause controls. The runtime measures decoded PCM peak level and
+  sustained clipping, but does not alter gain or prove listener-side quality. Dynamic ICY metadata is an optional admin API
+  update at item transitions and depends on configured Icecast admin credentials.
 - A corrupt/unreadable item is skipped. Publisher failures use bounded exponential
   backoff with a 60-second ceiling. This is process-local recovery, not a
   process supervisor or distributed failover.
@@ -97,14 +104,14 @@ endpoint from an independent network.
 The runtime uses `engine/recovery.py` to apply bounded exponential backoff
 to publisher failures. The delay sequence starts at `retry_seconds`, doubles
 after each consecutive publisher failure and never exceeds 60 seconds. A
-successful publisher startup resets the sequence. Media decode failures are
-classified separately and skipped without restarting the shared publisher.
+The sequence resets after a media item completes successfully. Media decode failures are classified separately and skipped without restarting
+the shared publisher.
 
 The recovery controller is intentionally process-local. It does not supervise
 the Python process itself, coordinate multiple hosts, or replace systemd (or
 another host process supervisor). The restart counter is cumulative for the
-current runtime process; the delay counter resets after successful publisher
-startup.
+current runtime process; the delay counter resets after a media item
+completes successfully.
 
 
 ## Operator health and incident history
@@ -122,3 +129,65 @@ monitor, notification service, or proof that a remote listener can hear audio.
 The `playing` state confirms the local runtime is handing PCM to its encoder,
 not successful public delivery. Configure `RF983_HEALTH_DB` to move the
 incident database from its default `engine/data/health.sqlite3` location.
+
+## Audio-level and silence monitoring
+
+The decoder PCM handoff is measured as signed 16-bit little-endian RMS dBFS.
+The runtime publishes the latest measured level, continuous low-level duration,
+and a warning flag in its atomic status document. A silence interval is only
+flagged after the configured hold duration; normal audio resets the timer.
+The default threshold is -55 dBFS held for 15 seconds. Tune these values for
+the actual programme material: quiet intros, pauses, and intentionally silent
+content can otherwise produce warnings. This is a diagnostic, not automatic
+track skipping, loudness normalization, or a listener-side measurement.
+
+The Operator Studio displays the reported level and silence warning. The
+health API marks sustained silence as degraded and records it in the incident
+ledger when `/api/v2/health` is polled. Monitoring remains request-driven;
+there is no independent background alerting or external stream decoder yet.
+
+## Public stream verification
+
+The authenticated `GET /api/v2/stream/probe` route performs a bounded sample
+request to the host-configured `RF983_PUBLIC_STREAM_URL`. It reports HTTP status,
+content type, bytes received, time to sample, and whether the sample contains
+an MP3 frame or Ogg container signature. It never returns or stores audio bytes.
+The URL is configured on the engine host, not supplied by the API caller.
+
+The Operator Studio exposes an on-demand probe button. The endpoint returns
+503 when no public stream URL is configured. A successful probe demonstrates
+that a sample was delivered and had a recognisable container/frame signature;
+it does not decode the audio, verify programme correctness, test all listener
+networks, measure capacity, or establish continuous uptime. The probe is not
+a background monitor and does not automatically create incidents.
+## Now-playing and Icecast metadata
+
+The playout status document now includes the current title, artist when the
+catalogue provides one, language, active programme title, item kind and start
+timestamp. The public read-only endpoint `GET /api/public/now-playing` returns
+only these allowlisted fields and reports offline when the heartbeat is stale.
+It does not expose media paths, internal item errors, source URLs or secrets.
+
+To update listener-visible Icecast metadata automatically, configure both
+`RF983_ICECAST_ADMIN_USER` and `RF983_ICECAST_ADMIN_PASSWORD` on the playout
+host. At each item transition the runtime sends an Icecast `updinfo` request
+for the mount in `RF983_ICECAST_SOURCE_URL`, using `Title - Artist` when artist
+metadata exists. Metadata update failures are logged without stopping audio.
+If the credentials are absent, local/public now-playing metadata still updates
+but Icecast listener metadata is not changed. Confirm the admin endpoint and
+permissions with the actual Icecast version before enabling this in production.
+
+## Audio quality telemetry
+
+The decoder emits signed 16-bit little-endian PCM. During each media item the
+runtime measures RMS level and peak level, counts samples at or above the
+configured near-full-scale threshold, and tracks sustained clipping. A clipping
+warning requires the clipped-sample ratio to exceed the configured ratio for
+the configured hold duration; a clean chunk resets the timer. The values are
+written to the atomic playout status document and shown in Operator Studio.
+
+Health polling records `sustained_audio_clipping` as a degraded condition,
+separately from sustained silence. These diagnostics are measured before the
+persistent encoder, not from a decoded public listener stream. They do not
+normalise loudness, repair clipped source audio, inspect true-peak inter-sample
+overs, or guarantee what listeners receive.

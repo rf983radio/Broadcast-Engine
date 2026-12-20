@@ -1,0 +1,27 @@
+# Public programme and Malayalam news API
+
+The public website may read two unauthenticated, read-only endpoints:
+
+- `GET /api/public/schedule?from=<ISO-8601>&to=<ISO-8601>`
+- `GET /api/public/news?from=<ISO-8601>&to=<ISO-8601>`
+
+Both timestamps must include timezone offsets. The requested window must be
+positive and no longer than 14 days. Use `Asia/Kolkata` for station-local
+calendar windows.
+
+The schedule endpoint returns enabled one-off programmes and expanded enabled
+recurring programme occurrences. The news endpoint returns enabled scheduled
+news whose stored language is Malayalam (`ml`) only.
+
+Responses are projections, not raw database rows. They include only IDs,
+display titles, kinds, start/end timestamps and timezone; news additionally
+includes its fixed `ml` language marker. They never expose media paths,
+playlist IDs, operator audit records, filesystem locations or credentials.
+No endpoint supports writes. Existing `/api/v2/*` operator routes remain
+authenticated and unchanged.
+
+These endpoints expose scheduled metadata only. They do not create news,
+verify editorial accuracy, host audio, or prove that a scheduled item is
+currently being broadcast. The website must show an honest empty state when
+there are no approved/scheduled items. Configure `RF983_CORS_ORIGIN` to the
+exact public website origin when the API is deployed cross-origin.
