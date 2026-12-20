@@ -33,26 +33,33 @@ def verify_bundle(bundle: Path, work: Path) -> tuple[Path, Path]:
         if any(info.file_size > MAX_MEMBER_BYTES for info in infos):
             raise ValueError("backup member exceeds 2 GiB safety limit")
         work.mkdir(parents=True, exist_ok=True)
-        # Exact allow-listed member names above prevent path traversal.
+        # The exact allow-listed names above prevent archive path traversal.
         for name in EXPECTED:
             (work / name).write_bytes(archive.read(name))
 
     manifest = json.loads((work / "manifest.json").read_text(encoding="utf-8"))
-    if manifest.get("format") != "rf983-backup-v1" or set(manifest.get("files", {})) != {
-        "state.json", "automation.sqlite3"
-    }:
+    if not isinstance(manifest, dict) or manifest.get("format") != "rf983-backup-v1":
+        raise ValueError("unsupported backup manifest")
+    files = manifest.get("files")
+    if not isinstance(files, dict) or set(files) != {"state.json", "automation.sqlite3"}:
         raise ValueError("unsupported or incomplete backup manifest")
+
     state = work / "state.json"
     database = work / "automation.sqlite3"
     value = json.loads(state.read_text(encoding="utf-8"))
     if not isinstance(value, dict):
         raise ValueError("restored state must be a JSON object")
     for name, path in (("state.json", state), ("automation.sqlite3", database)):
-        metadata = manifest["files"][name]
-        if not isinstance(metadata, dict) or metadata.get("bytes") != path.stat().st_size:
-            raise ValueError(f"size mismatch: {name}")
+        metadata = files[name]
+        if not isinstance(metadata, dict):
+            raise ValueError(f"invalid manifest metadata: {name}")
+        # Verify content before size so changed-length tampering is reported
+        # consistently as an integrity failure.
         if _digest(path) != metadata.get("sha256"):
             raise ValueError(f"checksum mismatch: {name}")
+        if metadata.get("bytes") != path.stat().st_size:
+            raise ValueError(f"size mismatch: {name}")
+
     db = sqlite3.connect(f"file:{database.resolve()}?mode=ro", uri=True)
     try:
         result = db.execute("PRAGMA quick_check").fetchone()
@@ -77,7 +84,7 @@ def restore_bundle(bundle: Path, state_target: Path, database_target: Path) -> N
             shutil.copyfile(database, staged_db)
             os.chmod(staged_state, 0o600)
             os.chmod(staged_db, 0o600)
-            # Stop the service first. Each file replacement is atomic, not a
+            # Stop the service first. Each replacement is atomic, not a
             # cross-file transaction; verify the service after restoring both.
             os.replace(staged_db, database_target)
             os.replace(staged_state, state_target)
