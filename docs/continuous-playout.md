@@ -104,8 +104,8 @@ endpoint from an independent network.
 The runtime uses `engine/recovery.py` to apply bounded exponential backoff
 to publisher failures. The delay sequence starts at `retry_seconds`, doubles
 after each consecutive publisher failure and never exceeds 60 seconds. A
-successful publisher a successfully completed media item resets the sequence. Media decode failures are
-classified separately and skipped without restarting the shared publisher.
+The sequence resets after a media item completes successfully. Media decode failures are classified separately and skipped without restarting
+the shared publisher.
 
 The recovery controller is intentionally process-local. It does not supervise
 the Python process itself, coordinate multiple hosts, or replace systemd (or
