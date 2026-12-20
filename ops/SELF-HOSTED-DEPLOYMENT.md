@@ -1,0 +1,144 @@
+# RF983 RADIO — self-hosted deployment
+
+## Non-negotiable infrastructure policy
+
+The production radio stack is designed to run on servers that RF983 owns or
+directly administers. Do not create accounts with managed radio-streaming,
+managed database, hosted monitoring, serverless, or third-party cloud-platform
+providers for this project. Do not point the playout publisher at a hosted
+streaming provider.
+
+Use host-installed open-source software instead:
+
+- Linux + systemd for service supervision.
+- Python for the control and automation services.
+- FFmpeg/ffprobe for media decode and MP3 encoding.
+- Icecast installed on the RF983-controlled host for the listener mount.
+- SQLite on the persistent local data volume.
+- Local systemd timers and log files for backups and monitoring.
+
+This policy is an architecture constraint, not a claim that a server, power,
+internet transit, public IP address or domain registration is free. Public
+reachability requires an internet connection and an address/domain controlled
+by RF983. The project must not be declared ₹0 until the actual hosting and
+network arrangement is verified to have no incremental charge.
+
+## Supported topology
+
+For the initial single-host installation, keep the source and control planes
+on the same Linux server:
+
+```text
+Public listeners
+      |
+      v
+RF983-controlled public network address
+      |
+      +---- Icecast listener :8000 /rf983.mp3
+      |
+      +---- TLS reverse proxy :443 (add only after host security review)
+      |
+      +---- loopback-only control API :8783
+      |
+      +---- FFmpeg playout publisher
+      |
+      +---- SQLite + media + status + local backups
+```
+
+The Icecast source endpoint in `RF983_ICECAST_SOURCE_URL` must resolve to
+loopback, a private LAN address, or a `.local` host. The self-hosted preflight
+rejects public Internet addresses and ordinary hosted-provider hostnames for
+the source connection. The control API must remain on loopback.
+
+## Host prerequisites
+
+- Debian or Ubuntu Linux with systemd (validate the exact release before use).
+- A dedicated `rf983` service account.
+- Python 3.10 or newer.
+- FFmpeg with `libmp3lame`, ffprobe and Icecast 2 installed from the OS
+  distribution's package repository.
+- Persistent storage for media, SQLite, runtime state and backups.
+- Firewall rules controlled by the host administrator.
+
+No external application account, managed cloud control panel or hosted radio
+account is required by this topology.
+
+## Configure the host
+
+Follow [Part 3 Operations Runbook](PART3-OPERATIONS.md) to create the service
+account and persistent directories, then configure
+`/etc/rf983/rf983.env` from `ops/rf983.env.example`. Generate the operator
+token locally on the host:
+
+```sh
+python3 -c 'import secrets; print(secrets.token_urlsafe(48))'
+```
+
+Configure Icecast locally and set its source password. Keep the Icecast
+configuration root-owned and readable only by the required service group.
+Set the source URL to a loopback endpoint, for example:
+
+```sh
+RF983_ICECAST_SOURCE_URL=icecast://source:YOUR_LOCAL_SOURCE_PASSWORD@127.0.0.1:8000/rf983.mp3
+```
+
+Use a generated URL-safe password so it does not need URL encoding. Never
+commit the populated environment file or place secrets in logs, issue
+comments, shell history or chat.
+
+Install the existing hardened service units only after reviewing them on the
+target OS. Enable the Icecast package service, then the RF983 control,
+playout, monitor, watchdog and backup units as appropriate. Do not expose the
+operator API directly to the public Internet.
+
+## Self-hosted preflight
+
+Run the new check as the RF983 service account after installing dependencies,
+creating the persistent directories and starting Icecast:
+
+```sh
+sudo -u rf983 sh -c 'set -a; . /etc/rf983/rf983.env; set +a; python3 ops/self_hosted_preflight.py'
+python3 ops/self_hosted_preflight.py --json
+```
+
+The check validates Python, FFmpeg, ffprobe, systemd, Icecast installation
+and service state, MP3 encoder availability, loopback-only control binding,
+operator-token length, private/local Icecast source configuration, playlist
+configuration and persistent directory access. It never prints credentials.
+
+A pass means local prerequisites are present. It does not prove that the
+public listener is reachable, TLS is correctly configured, audio is audible,
+the ISP permits inbound traffic, the server has sufficient capacity, or the
+station can run continuously.
+
+## Network and security boundary
+
+- Keep port 8783 private; do not port-forward it.
+- Expose only the reviewed public listener and TLS reverse-proxy ports.
+- Configure the host firewall and router yourself; do not rely on a hosted
+  edge firewall account.
+- Use a TLS certificate and domain whose provisioning and renewal path has
+  been reviewed. A certificate authority or domain registrar may still be an
+  external dependency even when no application account is needed.
+- Restrict SSH to administrator access and use key-based authentication.
+- Keep source passwords, operator tokens and private keys out of Git.
+- Monitor disk, CPU, memory, bandwidth, service restarts and backup results.
+
+## Recovery and release evidence
+
+Use the local backup timer and verify-only restore workflow in
+[Backup and recovery](BACKUP_RECOVERY.md). Media files need their own backup
+plan; the current state bundle does not contain the media library.
+
+Before launch, run the actual host acceptance, independent monitor, stream
+soak, concurrent-listener test, media decode audit and public FFmpeg audio
+decode probe. Evaluate all six fresh reports with
+[Production release gate](PRODUCTION-RELEASE-GATE.md). Do not fabricate
+evidence or mark a deployment GO from a local preflight alone.
+
+## Current limitations
+
+This document describes the target self-hosted topology and its checks. It
+does not provision a server, configure a public DNS name, install Icecast,
+configure TLS, open a firewall, or prove public audio delivery. Those steps
+must be completed and tested on the RF983-controlled host.

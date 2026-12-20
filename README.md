@@ -57,6 +57,10 @@ See [Part 2 Automation Core](docs/part-2-automation-core.md).
 
 Start the server and open `http://127.0.0.1:8783/operator` for the local Operator Studio. The automation API is a control and planning layer. Its preview endpoint returns a decision; it does not start playback or write playback history. The operator audit feed records resource mutations and changed field names, not credentials or submitted field values.
 
+## Self-hosted infrastructure policy
+
+RF983 RADIO is designed for servers RF983 owns or directly administers. The target stack uses host-installed Linux/systemd, FFmpeg, Icecast and local SQLite; it must not depend on managed radio, database, monitoring or cloud-platform accounts. See [Self-hosted deployment](ops/SELF-HOSTED-DEPLOYMENT.md) and run `python3 ops/self_hosted_preflight.py` on the configured host. This local check is not proof of public reachability or zero-cost hosting.
+
 ## Part 3 operations kit
 
 See [Part 3 Operations Runbook](ops/PART3-OPERATIONS.md) for persistent data paths, fail-closed deployment preflight, hardened systemd startup, scheduled integrity-checked backups, verify-only restore, single-connection stream soak testing and bounded concurrent-listener smoke tests.
