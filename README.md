@@ -20,7 +20,7 @@ The repository contains a dependency-free operator control API, SQLite automatio
 - Audit feed for operator mutations; deleting a playlist referenced by a programme is rejected.
 - Responsive local Operator Studio at `/operator`, with catalogue, playlist, one-off programme, recurring programme and Malayalam-news controls, schedule conflict reports and audit history.
 - Dry-run next-play preview and media-library validation.
-- Integrity-checked JSON/SQLite backup and restore utilities.
+- Integrity-checked JSON/SQLite backup and restore utilities.\n- Continuous playout publisher recovery with bounded exponential backoff, success reset and credential-free failure codes.
 
 ## Run the control API locally
 
@@ -78,7 +78,7 @@ GitHub Actions runs engine and operations tests on Python 3.10–3.13.
 - Recurring programme planning and the Operator Studio are control/planning features, not connected to playback.
 - Schedule conflict reports are advisory; operators must resolve overlapping programmes.
 - No media decoder/codec validation; extension and file checks do not prove a file can play.
-- No live playback, crossfade, automatic transitions, fallback handoff, stream recovery or exactly-one-output-process enforcement yet.
+- No crossfade, loudness normalization, ICY metadata updates, operator skip/pause controls or distributed single-publisher enforcement. Publisher restart backoff is process-local and still needs real-host failure testing.
 - News language is an operator-supplied `ml` label; audio-language verification is not implemented.
 - SQLite is intended for one local engine process; multi-process concurrency and backup/restore need operational testing.
 - The API uses a shared bearer token, not a full session system. HTTPS, secret rotation, rate limiting, browser-session protections and security review are required before network exposure.
