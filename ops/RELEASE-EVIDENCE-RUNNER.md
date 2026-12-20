@@ -19,7 +19,7 @@ python3 ops/release_evidence_runner.py \
 ```
 
 - `STREAM_URL` is read from the process environment; it must be an absolute HTTP(S) listener URL without embedded credentials.
-- Defaults are a five-minute byte-delivery soak, five concurrent listeners and a 30-second FFmpeg decode. Set `--audio-seconds` as high as `86370` for a near-24-hour decoded-audio continuity run; set `--command-timeout` high enough to cover the full run (maximum `86400`).
+- Defaults are a five-minute byte-delivery soak, five concurrent listeners and a 30-second FFmpeg decode. Set `--audio-seconds` as high as `86365` for a near-24-hour decoded-audio continuity run; set `--command-timeout` high enough to cover the full run (maximum `86400`).
 - The soak duration is also the minimum duration required by the release gate.
 - Evidence output is stored locally in a new run directory. The output root must be owner-only on POSIX systems; JSON files are written atomically with mode `0600`.
 - Command output and errors are not copied into the summary, and the stream URL is never printed by the runner. The runner does not change services, systemd, firewall, Icecast or website configuration.
