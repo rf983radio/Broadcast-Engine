@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from full_operational_acceptance import _api_get, _newest, run_operational_acceptance
+from full_operational_acceptance import STATE_NAME, _api_get, _newest, run_operational_acceptance
 
 
 class FullOperationalAcceptanceTests(unittest.TestCase):
