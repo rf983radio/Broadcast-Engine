@@ -14,7 +14,7 @@ def _notify(message: str, environ: Mapping[str, str] | None = None) -> bool:
     if not address:
         return False
     if address.startswith("@"):
-        address = "\\0" + address[1:]
+        address = "\0" + address[1:]
     client = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
     try:
         client.settimeout(0.2)
@@ -51,7 +51,7 @@ class SystemdWatchdog:
 
     def ready(self) -> bool:
         """Tell systemd startup completed after the publisher is confirmed alive."""
-        return _notify("READY=1\\nSTATUS=RF983 publisher connected", self.environ)
+        return _notify("READY=1\nSTATUS=RF983 publisher connected", self.environ)
 
     def ping(self, *, force: bool = False) -> bool:
         """Send a watchdog heartbeat at most once per interval."""
