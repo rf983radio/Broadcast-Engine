@@ -36,6 +36,37 @@ class AutomationAdminTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_create_operations_roll_back_when_audit_append_fails(self):
+        from unittest.mock import patch
+        from audit_integrity import ensure_audit_chain
+        ensure_audit_chain(self.store)
+        extra = self.store.media_root / "extra.mp3"
+        extra.write_bytes(b"extra-track")
+        operations = [
+            lambda: self.store.add_track("Extra", "Artist", "ml", "film", "extra.mp3", 120,
+                                         audit_event=("create", "track", {})),
+            lambda: self.store.create_playlist("Extra playlist", [self.track_id],
+                                               audit_event=("create", "playlist", {})),
+            lambda: self.store.add_programme("Extra show", "2026-12-21T09:00:00+05:30",
+                "2026-12-21T10:00:00+05:30", "Asia/Kolkata", self.playlist_id,
+                audit_event=("create", "programme", {})),
+            lambda: self.store.add_news("Extra bulletin", "bulletin.mp3",
+                "2026-12-21T10:00:00+05:30", 120,
+                audit_event=("create", "news", {})),
+        ]
+        for operation in operations:
+            with self.subTest(operation=operation):
+                with patch("audit_integrity.append_audit_in_transaction",
+                           side_effect=RuntimeError("audit unavailable")):
+                    with self.assertRaisesRegex(RuntimeError, "audit unavailable"):
+                        operation()
+        with self.store._connect() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM tracks").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM playlists").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM programmes").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM news").fetchone()[0], 1)
+        self.assertTrue(verify_audit_chain(self.store)["valid"])
+
     def test_playlist_operational_summary(self):
         result = list_playlists(self.store)
         self.assertEqual(result[0]["name"], "Rotation")
