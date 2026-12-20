@@ -261,6 +261,19 @@ class AutomationStore:
                 result.append(ScheduledItem(row["id"], "news", row["title"],
                     start.isoformat(), end.isoformat(), "timestamp-offset",
                     media_path=row["media_path"], language=row["language"]))
+        # Recurring rules are expanded only around the requested instant; the
+        # schedule store remains the source of truth for local timezone rules.
+        from recurring import RecurringScheduleStore
+        recurring = RecurringScheduleStore(self.database)
+        window_start = (now - timedelta(seconds=1)).isoformat()
+        window_end = (now + timedelta(seconds=1)).isoformat()
+        for item in recurring.occurrences(window_start, window_end):
+            start = datetime.fromisoformat(item["start_at"])
+            end = datetime.fromisoformat(item["end_at"])
+            if start.astimezone(timezone.utc) <= now < end.astimezone(timezone.utc):
+                result.append(ScheduledItem(item["id"], "programme", item["title"],
+                    item["start_at"], item["end_at"], item["timezone"],
+                    playlist_id=item["playlist_id"]))
         # News wins over programme; programme wins over ordinary rotation.
         return sorted(result, key=lambda item: ({"news": 0, "programme": 1}.get(item.kind, 2), item.start_at))
 
