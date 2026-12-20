@@ -31,6 +31,7 @@ class EngineApiTests(unittest.TestCase):
         os.environ["RF983_MONITOR_REPORT_FILE"] = str(Path(cls.tmp.name) / "monitor-report.json")
         os.environ["RF983_WATCHDOG_STATUS_FILE"] = str(Path(cls.tmp.name) / "watchdog-status.json")
         os.environ["RF983_WATCHDOG_EVENTS_FILE"] = str(Path(cls.tmp.name) / "watchdog-events.jsonl")
+        os.environ["RF983_LISTENER_DB"] = str(Path(cls.tmp.name) / "listener-intelligence.sqlite3")
         import server
         cls.server_module = server
         cls.httpd = server.ThreadingHTTPServer(("127.0.0.1", 18783), server.Handler)
@@ -86,6 +87,20 @@ class EngineApiTests(unittest.TestCase):
         self.assertIn("public_audio_watchdog", sources)
         self.assertNotIn("secret.example", json.dumps(report))
         self.assertEqual(self.request("/api/v2/incident-timeline?limit=0")[0], 400)
+
+    def test_listener_summary_api_is_authenticated_and_bounded(self):
+        self.assertEqual(self.request("/api/v2/listeners/summary", auth=False)[0], 401)
+        status, empty = self.request("/api/v2/listeners/summary")
+        self.assertEqual(status, 200)
+        self.assertFalse(empty["available"])
+        from datetime import datetime, timezone
+        from listener_intelligence import ListenerStore
+        ListenerStore(os.environ["RF983_LISTENER_DB"]).record(6, datetime.now(timezone.utc))
+        status, report = self.request("/api/v2/listeners/summary?hours=24")
+        self.assertEqual(status, 200)
+        self.assertEqual(report["current_listeners"], 6)
+        self.assertFalse(report["privacy"]["stores_ip_addresses"])
+        self.assertEqual(self.request("/api/v2/listeners/summary?hours=721")[0], 400)
 
     def test_watchdog_api_requires_auth_and_missing_report_is_unavailable(self):
         self.assertEqual(self.request("/api/v2/watchdog/status", auth=False)[0], 401)

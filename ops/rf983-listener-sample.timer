@@ -1,0 +1,12 @@
+[Unit]
+Description=Collect RF983 aggregate listener telemetry every minute
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+AccuracySec=10s
+Persistent=true
+Unit=rf983-listener-sample.service
+
+[Install]
+WantedBy=timers.target
