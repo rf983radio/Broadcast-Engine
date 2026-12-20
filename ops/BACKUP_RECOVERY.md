@@ -30,13 +30,13 @@ sudo systemctl start rf983-control
 python3 ops/control_api_check.py
 ```
 
-The restore stages both files and atomically replaces each target. The two replacements are not a single filesystem transaction: keep the service stopped throughout restore. Preserve an off-host copy of backups; a backup on the same VM does not protect against account or disk loss.
+The restore stages both files and atomically replaces each target. The two replacements are not a single filesystem transaction: keep the service stopped throughout restore. For disaster recovery, preserve a separately verified copy on RF983-controlled offline or independently administered storage. A same-host backup does not protect against host or disk loss; no third-party hosted backup account is required or assumed.
 
 ## Scope and limitations
 
 - This is a local backup/restore utility, not off-site replication or a managed backup service.
 - SHA-256 detects accidental corruption/tampering only when the manifest and archive are stored securely; it is not a digital signature.
-- Media files are not copied. Back up the configured media directory separately and preserve the relative paths referenced by SQLite.
+- Media files are not part of this ZIP bundle. Use `ops/media_backup.py` and the weekly `rf983-media-backup.timer` for a separate SHA-256-verified media archive; restore it into a new directory and preserve the relative paths referenced by SQLite.
 - The tools do not back up secrets or environment files. Keep the populated environment file root-owned with restrictive permissions and retain an encrypted recovery copy on RF983-controlled offline storage; no hosted secret-manager account is required.
 - Restore requires the engine to be stopped to avoid replacing a database that is open by the service.
 - Passing backup tests does not prove cloud deployment, audio continuity, or 24/7 broadcast readiness.

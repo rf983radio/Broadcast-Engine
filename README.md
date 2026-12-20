@@ -71,7 +71,7 @@ RF983 RADIO is designed for servers RF983 owns or directly administers. The targ
 
 See [Part 3 Operations Runbook](ops/PART3-OPERATIONS.md) for persistent data paths, fail-closed deployment preflight, hardened systemd startup, scheduled integrity-checked backups, verify-only restore, single-connection stream soak testing and bounded concurrent-listener smoke tests.
 
-Backup bundles include JSON state and SQLite data, not media files. Stream checks measure byte delivery only; they do not decode audio or certify listener capacity. These tools do not constitute a live stream or completed cloud deployment.
+The state backup bundle includes JSON state and SQLite data; the separate weekly media archive covers the media library. Both are local to RF983-controlled storage and do not provide off-host disaster recovery. Stream soak and listener smoke checks measure byte delivery only; they do not decode audio or certify listener capacity. These tools do not constitute a live stream or a completed deployment.
 
 ## Part 3 operations kit
 

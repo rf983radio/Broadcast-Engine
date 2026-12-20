@@ -105,8 +105,10 @@ def run_preflight(
     media_dir = Path(values.get("RF983_MEDIA_ROOT", str(data_dir / "media")))
     database = Path(values.get("RF983_AUTOMATION_DB", str(data_dir / "automation.sqlite3")))
     backup_dir = Path(values.get("RF983_BACKUP_DIR", "/var/backups/rf983"))
+    media_backup_dir = Path(values.get("RF983_MEDIA_BACKUP_DIR", str(backup_dir / "media")))
     for name, path in (("data_directory", data_dir), ("media_directory", media_dir),
-                       ("database_parent", database.parent), ("backup_directory", backup_dir)):
+                       ("database_parent", database.parent), ("backup_directory", backup_dir),
+                       ("media_backup_directory", media_backup_dir)):
         try:
             ready = is_dir(path) and access(path, os.R_OK | os.W_OK | os.X_OK)
         except OSError:
