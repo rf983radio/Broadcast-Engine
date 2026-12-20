@@ -143,7 +143,7 @@ class RecurringScheduleStore:
             zone=ZoneInfo(rule["timezone"])
             first=date.fromisoformat(rule["effective_from"])
             last=date.fromisoformat(rule["effective_until"]) if rule["effective_until"] else None
-            day=start.astimezone(zone).date()
+            day=start.astimezone(zone).date() - timedelta(days=1)
             final=end.astimezone(zone).date()
             while day <= final:
                 if day.weekday()==rule["weekday"] and day>=first and (last is None or day<=last):
@@ -159,7 +159,7 @@ class RecurringScheduleStore:
                           "timezone":rule["timezone"],"playlist_id":rule["playlist_id"],
                           "weekday":rule["weekday"]})
                 day += timedelta(days=1)
-        output.sort(key=lambda item:item["start_at"])
+        output.sort(key=lambda item:parse_time(item["start_at"]).astimezone(ZoneInfo("UTC")) )
         return output
 
     def report(self, start_at: str, end_at: str) -> dict:
