@@ -12,7 +12,7 @@ The audit reads `/etc/icecast2/icecast.xml` by default and compares it with
 `RF983_ICECAST_SOURCE_URL`. It verifies the XML root, protected config-file
 permissions, a non-placeholder hostname, strong distinct source/admin
 passwords, the expected listener port, separation from the control API port,
-one explicit public `/rf983.mp3` mount, and exact publisher port/mount/password
+one explicit Icecast `/rf983.mp3` mount (public within Icecast; Nginx exposes it externally only as `/stream`), and exact publisher port/mount/password
 agreement.
 
 The report never includes passwords, source URLs or raw XML. It does not edit
