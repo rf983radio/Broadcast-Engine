@@ -83,10 +83,11 @@ def audit_units(unit_dir: str | Path) -> dict:
             actual = _last(service, key)
             add(f"{name}_{key}", actual == expected,
                 f"{key}={actual!r}; expected {expected!r}")
-        restart = _last(service, "Restart")
-        expected_restart = REQUIRED_RESTART[name]
-        add(f"{name}_Restart", restart == expected_restart,
-            f"Restart={restart!r}; expected {expected_restart!r}")
+        if name in REQUIRED_RESTART:
+            restart = _last(service, "Restart")
+            expected_restart = REQUIRED_RESTART[name]
+            add(f"{name}_Restart", restart == expected_restart,
+                f"Restart={restart!r}; expected {expected_restart!r}")
         start = _last(service, "ExecStart")
         add(f"{name}_ExecStart", bool(start and start.startswith("/usr/bin/python3 ")),
             "ExecStart uses the system Python interpreter" if start and start.startswith("/usr/bin/python3 ")
