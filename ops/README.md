@@ -147,3 +147,19 @@ in protected environment files; never commit them.
 ## Part 7 — Independent stream monitor
 
 Install `ops/rf983-monitor.service` to continuously compare the playout heartbeat, local control health and public listener audio signature. The monitor writes a private atomic report and deduplicated local transition history; it does not send external alerts or restart the publisher. See [Part 7 monitor guide](../docs/part-7-independent-monitor.md).
+
+
+## Self-hosted infrastructure policy and local preflight
+
+RF983 runtime services must run on infrastructure owned or directly controlled by the project. Do not add hosted radio, database, storage, monitoring, authentication, webhook or automation dependencies. See [Self-hosted infrastructure blueprint](../docs/self-hosted-infrastructure.md) and [Linux self-hosted deployment](DEPLOYMENT.md).
+
+Run the local host readiness check after configuring the RF983 environment and local Icecast service:
+
+```sh
+python3 ops/self_hosted_preflight.py
+python3 ops/self_hosted_preflight.py --json
+```
+
+The current preflight checks Python 3.10+, FFmpeg/ffprobe/systemctl/Icecast binaries, the FFmpeg MP3 encoder, loopback-only control bind, operator-token length, a credentialed private/local Icecast source URL, a configured default playlist, persistent data/media/database/backup directory access, and the local Icecast systemd service state. It does not print source credentials or make external network requests.
+
+A passing preflight is only a local prerequisite check. It does not verify public routing, TLS, actual decoded listener audio, schedule transitions, listener capacity, backup restoration or continuous uptime. Complete the production release gate against the real public listener before launch.
