@@ -33,11 +33,12 @@ def audit_icecast_config(
 
     path = Path(config_path)
     try:
+        is_symlink = path.is_symlink()
         metadata = path.stat()
-        regular = stat.S_ISREG(metadata.st_mode)
-        permissions_ok = not (stat.S_IMODE(metadata.st_mode) & 0o027)
-        add("config_is_regular_file", regular, "Icecast config is a regular file"
-            if regular else "Icecast config must be a regular file")
+        regular = stat.S_ISREG(metadata.st_mode) and not is_symlink
+        permissions_ok = regular and not (stat.S_IMODE(metadata.st_mode) & 0o027)
+        add("config_is_regular_file", regular, "Icecast config is a regular, non-symlink file"
+            if regular else "Icecast config must be a regular, non-symlink file")
         add("config_permissions", permissions_ok,
             "config is not group-writable or world-accessible"
             if permissions_ok else "config must not be group-writable or world-accessible")
@@ -116,14 +117,22 @@ def audit_icecast_config(
         if public_ok else "set public=1 on the RF983 listener mount")
 
     if source_url:
-        parsed = urlsplit(source_url)
-        source_shape_ok = (
-            parsed.scheme == "icecast"
-            and bool(parsed.hostname)
-            and parsed.port == expected_port
+        try:
+            parsed = urlsplit(source_url)
+            parsed_port = parsed.port
+            parsed_host = parsed.hostname
+        except ValueError:
+            parsed = None
+            parsed_port = None
+            parsed_host = None
+        source_shape_ok = bool(
+            parsed is not None
+            and parsed.scheme == "icecast"
+            and parsed_host
+            and parsed_port == expected_port
             and parsed.path == expected_mount
-            and bool(parsed.username)
-            and bool(parsed.password)
+            and parsed.username == "source"
+            and parsed.password
         )
         add("publisher_url_matches_mount", source_shape_ok,
             "publisher URL uses the expected local Icecast port and mount"

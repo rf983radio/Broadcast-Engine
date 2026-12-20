@@ -103,6 +103,20 @@ class IcecastConfigAuditTests(unittest.TestCase):
             report = audit_icecast_config(self.write_config(directory))
             self.assertFalse(report["ready"])
 
+    def test_malformed_publisher_url_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = audit_icecast_config(self.write_config(directory),
+                                          source_url="icecast://source:secret@host:not-a-port/rf983.mp3")
+            self.assertFalse(report["ready"])
+
+    def test_config_symlink_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = self.write_config(directory)
+            link = Path(directory) / "linked.xml"
+            link.symlink_to(target)
+            report = audit_icecast_config(link, source_url=URL)
+            self.assertFalse(report["ready"])
+
     def test_malformed_xml_fails_without_leaking_file_contents(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "icecast.xml"
