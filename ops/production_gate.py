@@ -90,8 +90,12 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
     current = current.astimezone(timezone.utc)
     max_age_hours = _finite_number(max_age_hours, "max_age_hours", positive=True)
     min_soak_seconds = _finite_number(min_soak_seconds, "min_soak_seconds", positive=True)
-    if isinstance(min_listeners, bool) or not isinstance(min_listeners, int) or min_listeners < 2:
-        raise ValueError("min_listeners must be an integer of at least two")
+    if max_age_hours > 720:
+        raise ValueError("max_age_hours cannot exceed 720 (30 days)")
+    if min_soak_seconds > 604800:
+        raise ValueError("min_soak_seconds cannot exceed 604800 (7 days)")
+    if isinstance(min_listeners, bool) or not isinstance(min_listeners, int) or not 2 <= min_listeners <= 100:
+        raise ValueError("min_listeners must be an integer from two to 100")
     max_age = timedelta(hours=max_age_hours)
     results: list[dict[str, Any]] = []
 
