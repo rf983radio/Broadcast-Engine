@@ -61,6 +61,9 @@ class CloudHostSnapshotTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             self.fixtures(root)
+            (root / "meminfo").write_text(
+                "MemTotal: 100000 kB\nMemAvailable: 5000 kB\n", encoding="utf-8"
+            )
             disk = Path(folder) / "disk"
             disk.mkdir()
             calls = []
