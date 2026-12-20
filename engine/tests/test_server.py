@@ -1,11 +1,14 @@
 import json
 import os
+import sys
 import tempfile
 import threading
 import unittest
 from pathlib import Path
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 class EngineApiTests(unittest.TestCase):
     @classmethod
@@ -43,7 +46,7 @@ class EngineApiTests(unittest.TestCase):
     def test_health_and_metadata(self):
         status, health = self.request("/health")
         self.assertEqual(status, 200)
-        self.assertFalse(health["audio_pipeline"] == "connected")
+        self.assertEqual(health["audio_pipeline"], "not_connected")
         self.assertEqual(self.request("/api/now-playing")[0], 200)
 
     def test_operator_auth_required(self):
