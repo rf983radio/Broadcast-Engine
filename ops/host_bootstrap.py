@@ -79,6 +79,40 @@ def build_plan(repo_root: str | Path, *, install_packages: bool = False) -> list
     return commands
 
 
+def run_package_install(
+    command: list[str],
+    *,
+    run: Callable = subprocess.run,
+    policy_path: str | Path = "/usr/sbin/policy-rc.d",
+):
+    """Install APT packages without allowing maintainer scripts to start daemons.
+
+    A pre-existing administrator policy is never replaced. If no policy exists,
+    a temporary policy-rc.d returns 101 (action denied) for service start
+    requests and is removed even when APT fails.
+    """
+    policy = Path(policy_path)
+    created_policy = False
+    try:
+        try:
+            descriptor = os.open(
+                str(policy), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o755
+            )
+        except FileExistsError:
+            # Respect the host administrator's existing service-start policy.
+            pass
+        else:
+            created_policy = True
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                handle.write("#!/bin/sh\\n# Temporary RF983 bootstrap guard\\nexit 101\\n")
+        environment = os.environ.copy()
+        environment["DEBIAN_FRONTEND"] = "noninteractive"
+        return run(command, check=False, env=environment)
+    finally:
+        if created_policy:
+            policy.unlink(missing_ok=True)
+
+
 def execute_plan(
     commands: list[list[str]],
     *,
@@ -100,7 +134,10 @@ def execute_plan(
             continue
         if command[0] == "install" and command[-1] == str(ENV_PATH) and exists(ENV_PATH):
             continue
-        result = run(command, check=False)
+        if command[:2] == ["apt-get", "install"]:
+            result = run_package_install(command, run=run)
+        else:
+            result = run(command, check=False)
         if result.returncode != 0:
             raise RuntimeError(f"Host setup command failed: {command[0]} (exit {result.returncode})")
 

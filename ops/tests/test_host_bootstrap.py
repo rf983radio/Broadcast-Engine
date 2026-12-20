@@ -1,11 +1,12 @@
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from host_bootstrap import DIRECTORIES, REPO_PATH, UNIT_NAMES, build_plan, execute_plan, package_commands
+from host_bootstrap import DIRECTORIES, REPO_PATH, UNIT_NAMES, build_plan, execute_plan, package_commands, run_package_install
 
 
 class HostBootstrapTests(unittest.TestCase):
@@ -83,6 +84,48 @@ class HostBootstrapTests(unittest.TestCase):
         execute_plan([["getent", "passwd", "rf983"],
                       ["useradd", "--system", "rf983"]], run=runner)
         self.assertEqual([c[0] for c in calls], ["getent", "useradd"])
+
+
+    def test_package_install_temporarily_blocks_service_autostart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            policy = Path(directory) / "policy-rc.d"
+            observed = []
+            def runner(command, **kwargs):
+                observed.append((command, policy.read_text(encoding="utf-8"), kwargs["env"]["DEBIAN_FRONTEND"]))
+                result = Mock()
+                result.returncode = 0
+                return result
+            result = run_package_install(["apt-get", "install", "-y", "icecast2"],
+                                         run=runner, policy_path=policy)
+            self.assertEqual(result.returncode, 0)
+            self.assertEqual(observed[0][1], "#!/bin/sh\\n# Temporary RF983 bootstrap guard\\nexit 101\\n")
+            self.assertEqual(observed[0][2], "noninteractive")
+            self.assertFalse(policy.exists())
+
+    def test_package_install_preserves_existing_service_policy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            policy = Path(directory) / "policy-rc.d"
+            policy.write_text("#!/bin/sh\\nexit 0\\n", encoding="utf-8")
+            def runner(command, **kwargs):
+                self.assertEqual(policy.read_text(encoding="utf-8"), "#!/bin/sh\\nexit 0\\n")
+                result = Mock()
+                result.returncode = 0
+                return result
+            run_package_install(["apt-get", "install", "-y", "nginx"],
+                                run=runner, policy_path=policy)
+            self.assertEqual(policy.read_text(encoding="utf-8"), "#!/bin/sh\\nexit 0\\n")
+
+    def test_package_install_removes_temporary_policy_after_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            policy = Path(directory) / "policy-rc.d"
+            def runner(command, **kwargs):
+                result = Mock()
+                result.returncode = 100
+                return result
+            result = run_package_install(["apt-get", "install", "-y", "ffmpeg"],
+                                         run=runner, policy_path=policy)
+            self.assertEqual(result.returncode, 100)
+            self.assertFalse(policy.exists())
 
 if __name__ == "__main__":
     unittest.main()

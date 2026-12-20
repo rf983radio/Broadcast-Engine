@@ -30,7 +30,7 @@ The plan prints the commands without executing them.
 sudo python3 ops/host_bootstrap.py --all
 ```
 
-The package phase installs Nginx locally as the self-hosted website and listener reverse proxy; it does not configure TLS or expose the site.
+The package phase installs Nginx locally as the self-hosted website and listener reverse proxy; it does not configure TLS or expose the site. During APT package installation, the helper creates a temporary `/usr/sbin/policy-rc.d` guard when no administrator policy already exists. The guard denies package-maintainer service start requests and is removed after APT exits, including on failure. A pre-existing administrator policy is left untouched. This prevents bootstrap from intentionally starting Icecast/Nginx before manual configuration.
 
 Or run the phases separately:
 
