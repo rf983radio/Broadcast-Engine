@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
 """Fail-closed readiness checks for the RF983 single-source playout service."""
 from __future__ import annotations
-import json, os, shutil, sqlite3, subprocess, sys
+import json, os, shutil, sqlite3, subprocess
 from pathlib import Path
 from urllib.parse import urlsplit
 
-
 def _result(name: str, ok: bool, detail: str) -> dict:
     return {"name": name, "ok": bool(ok), "detail": detail}
-
 
 def _valid_source_url(value: str) -> bool:
     try:
@@ -19,17 +17,18 @@ def _valid_source_url(value: str) -> bool:
     except ValueError:
         return False
 
-
 def run_preflight(env: dict[str, str] | None = None, *, which=shutil.which,
                   run=subprocess.run) -> dict:
     env = dict(os.environ if env is None else env)
     checks = []
     source = env.get("RF983_ICECAST_SOURCE_URL", "")
     playlist_id = env.get("RF983_DEFAULT_PLAYLIST_ID", "")
-    database = Path(env.get("RF983_AUTOMATION_DB", ""))
-    media_root = Path(env.get("RF983_MEDIA_ROOT", ""))
-    status_value = env.get("RF983_PLAYOUT_STATUS_FILE") or str(
-        Path(env.get("RF983_DATA_DIR", "engine/data")) / "playout-status.json")
+    db_value = env.get("RF983_AUTOMATION_DB", "")
+    media_value = env.get("RF983_MEDIA_ROOT", "")
+    database = Path(db_value) if db_value else Path("/__rf983_missing_database__")
+    media_root = Path(media_value) if media_value else Path("/__rf983_missing_media__")
+    data_dir = Path(env.get("RF983_DATA_DIR", "engine/data"))
+    status_value = env.get("RF983_LIVE_STATUS_FILE") or env.get("RF983_PLAYOUT_STATUS_FILE") or str(data_dir / "live_status.json")
     status_file = Path(status_value)
 
     source_ok = _valid_source_url(source)
@@ -54,8 +53,8 @@ def run_preflight(env: dict[str, str] | None = None, *, which=shutil.which,
             "FFmpeg libmp3lame encoder available" if encoder_ok else
             "FFmpeg could not confirm the libmp3lame encoder"))
 
-    db_ok = database.is_file() and database.stat().st_size > 0
-    media_ok = media_root.is_dir()
+    db_ok = bool(db_value) and database.is_file() and database.stat().st_size > 0
+    media_ok = bool(media_value) and media_root.is_dir()
     checks.append(_result("automation_database", db_ok,
         "Automation database exists" if db_ok else "Configured automation database is missing or empty"))
     checks.append(_result("media_root", media_ok,
@@ -85,8 +84,7 @@ def run_preflight(env: dict[str, str] | None = None, *, which=shutil.which,
         except (sqlite3.Error, OSError, ValueError):
             playlist_ok = media_items_ok = False
     checks.append(_result("playlist_ready", playlist_ok,
-        "Default playlist has enabled tracks" if playlist_ok else
-        "Default playlist is missing, empty or unreadable"))
+        "Default playlist has enabled tracks" if playlist_ok else "Default playlist is missing, empty or unreadable"))
     checks.append(_result("playlist_media", media_items_ok,
         "All enabled playlist media files exist and are non-empty" if media_items_ok else
         "One or more enabled playlist media files are missing or unsafe"))
@@ -98,12 +96,10 @@ def run_preflight(env: dict[str, str] | None = None, *, which=shutil.which,
         "Playout status file must be inside an existing writable directory"))
     return {"ok": all(item["ok"] for item in checks), "checks": checks}
 
-
 def main() -> int:
     report = run_preflight()
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0 if report["ok"] else 1
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

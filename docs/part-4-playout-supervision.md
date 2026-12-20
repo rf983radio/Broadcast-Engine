@@ -14,21 +14,20 @@ credentialed Icecast source URL shape without printing credentials; the
 default playlist ID; FFmpeg and its `libmp3lame` encoder; the automation
 database and media root; enabled tracks in the default playlist; every
 referenced media file's existence, non-zero size and containment under the
-media root; and a writable status directory.
-
-Run it as the service account with the same protected environment used by
-systemd. The unit's `ExecStartPre` is the authoritative host-side check.
+media root; and a writable status directory. It accepts the shared status
+path used by the live bridge (`RF983_LIVE_STATUS_FILE`) or the existing
+playout status path (`RF983_PLAYOUT_STATUS_FILE`).
 
 ## Environment
 
-Set these in `/etc/rf983/rf983.env`:
+The protected host environment must include:
 
 ```sh
 RF983_ICECAST_SOURCE_URL=icecast://source:REDACTED@127.0.0.1:8000/rf983
 RF983_DEFAULT_PLAYLIST_ID=YOUR_EXISTING_PLAYLIST_ID
 RF983_AUTOMATION_DB=/var/lib/rf983/automation.sqlite3
 RF983_MEDIA_ROOT=/var/lib/rf983/media
-RF983_PLAYOUT_STATUS_FILE=/var/lib/rf983/playout-status.json
+RF983_LIVE_STATUS_FILE=/var/lib/rf983/live_status.json
 ```
 
 Keep the environment file root-owned with mode 0600. Never commit the real

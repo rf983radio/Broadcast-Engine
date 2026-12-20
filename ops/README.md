@@ -13,11 +13,6 @@ python3 ops/stream_healthcheck.py
 
 Optional timeout: `STREAM_CHECK_TIMEOUT` (default 10 seconds).
 
-Exit codes:
-- `0`: HTTP success and at least one response byte received.
-- `1`: request failed, non-success HTTP status, or empty response.
-- `2`: `STREAM_URL` is missing.
-
 ## Continuous stream soak check
 
 After a real public listener URL exists, use one long-lived connection:
