@@ -2,7 +2,7 @@
 
 This is the controlled first-install helper for a Debian/Ubuntu server at
 `/opt/rf983/Broadcast-Engine`. It uses the host's own APT repositories and
-installs only local OS packages: Python 3, FFmpeg and Icecast 2.
+installs only local OS packages: Python 3, FFmpeg, Icecast 2 and Nginx.
 
 ## Before running
 
@@ -29,6 +29,8 @@ The plan prints the commands without executing them.
 ```sh
 sudo python3 ops/host_bootstrap.py --all
 ```
+
+The package phase installs Nginx locally as the self-hosted website and listener reverse proxy; it does not configure TLS or expose the site.
 
 Or run the phases separately:
 

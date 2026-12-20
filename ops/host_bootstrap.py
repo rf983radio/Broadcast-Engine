@@ -41,7 +41,7 @@ def package_commands(os_id: str) -> list[list[str]]:
         raise ValueError("Only Debian and Ubuntu hosts are currently supported")
     return [
         ["apt-get", "update"],
-        ["apt-get", "install", "-y", "python3", "ffmpeg", "icecast2"],
+        ["apt-get", "install", "-y", "python3", "ffmpeg", "icecast2", "nginx"],
     ]
 
 
@@ -62,7 +62,7 @@ def build_plan(repo_root: str | Path, *, install_packages: bool = False) -> list
         commands.extend(package_commands(os_id))
     commands.extend([
         ["getent", "passwd", "rf983"],
-        ["useradd", "--system", "--home-dir", "/var/lib/rf983",
+        ["useradd", "--system", "--user-group", "--home-dir", "/var/lib/rf983",
          "--shell", "/usr/sbin/nologin", "rf983"],
     ])
     for path, mode in DIRECTORIES:
