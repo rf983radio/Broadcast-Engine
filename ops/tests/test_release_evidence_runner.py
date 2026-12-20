@@ -83,8 +83,32 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             gate_call = next(call.args[0] for call in call.call_args_list if Path(call.args[0][1]).name == "production_gate.py")
             self.assertEqual(audio_call[audio_call.index("--max-silence-seconds") + 1], "3")
             self.assertEqual(gate_call[gate_call.index("--max-silence-seconds") + 1], "3")
-            self.assertEqual(gate_call[gate_call.index("--max-age-hours") + 1], "25")
+            self.assertEqual(gate_call[gate_call.index("--max-age-hours") + 1], "24")
             self.assertEqual(audio_call[audio_call.index("--duration") + 1], "3600")
+
+    def test_near_24_hour_decode_uses_25_hour_evidence_window(self):
+        with tempfile.TemporaryDirectory() as root:
+            media = Path(root) / "media"; media.mkdir(); output = Path(root) / "evidence"
+            def fake(command, env, timeout, stdout=None):
+                name = Path(command[1]).name
+                if name == "host_acceptance.py":
+                    stdout.write(json.dumps({"ok": True, "checks": []})); return 0
+                if name == "production_gate.py":
+                    decision = {"schema_version": 2, "decision": "GO", "ok": True,
+                                "checks": [{"name": "host", "ok": True}]}
+                    _write_json(Path(command[command.index("--report") + 1]), decision); return 0
+                flag = "--json-out" if "--json-out" in command else "--report"
+                _write_json(Path(command[command.index(flag) + 1]), {"ok": True}); return 0
+            with patch("release_evidence_runner._run", side_effect=fake) as call:
+                run_release_checks(stream_url="https://radio.example/stream", media_root=media,
+                    output_dir=output, audio_seconds=86365, command_timeout=86400,
+                    env={"PATH": os.environ.get("PATH", "")})
+            gate_call = next(call.args[0] for call in call.call_args_list
+                             if Path(call.args[0][1]).name == "production_gate.py")
+            self.assertEqual(gate_call[gate_call.index("--max-age-hours") + 1], "25")
+            audio_call = next(call.args[0] for call in call.call_args_list
+                              if Path(call.args[0][1]).name == "audio_stream_probe.py")
+            self.assertEqual(audio_call[audio_call.index("--timeout") + 1], "86380")
 
     def test_zero_exit_with_malformed_go_report_is_rejected(self):
         with tempfile.TemporaryDirectory() as root:
