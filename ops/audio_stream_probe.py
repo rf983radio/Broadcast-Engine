@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import shutil
@@ -81,7 +82,10 @@ def probe_stream(
         raise ValueError("duration must be between 1 and 3600 seconds")
     if timeout <= duration or timeout > 7200:
         raise ValueError("timeout must be greater than duration and no more than 7200 seconds")
-    if not 0.5 <= max_silence_seconds <= 120:
+    if (isinstance(max_silence_seconds, bool)
+            or not isinstance(max_silence_seconds, (int, float))
+            or not math.isfinite(max_silence_seconds)
+            or not 0.5 <= max_silence_seconds <= 120):
         raise ValueError("maximum silence must be between 0.5 and 120 seconds")
 
     executable = ffmpeg or shutil.which("ffmpeg")
