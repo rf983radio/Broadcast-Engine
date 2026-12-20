@@ -26,6 +26,8 @@ class RuntimeStatus:
 
     def update(self, state: str, *, item_id: str | None = None,
                title: str | None = None, kind: str | None = None,
+               artist: str | None = None, language: str | None = None,
+               programme: str | None = None, started_at: str | None = None,
                error: str | None = None, restart_count: int = 0,
                audio_level_dbfs: float | None = None, silence_seconds: float = 0.0,
                audio_warning: bool = False) -> dict:
@@ -40,6 +42,10 @@ class RuntimeStatus:
             "item_id": item_id,
             "title": title,
             "kind": kind,
+            "artist": artist,
+            "language": language,
+            "programme": programme,
+            "started_at": started_at,
             "error": error,
             "restart_count": restart_count,
             "audio_level_dbfs": audio_level_dbfs,
