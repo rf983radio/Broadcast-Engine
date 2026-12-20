@@ -1,0 +1,49 @@
+"""PCM level and sustained-silence monitoring for decoded playout audio."""
+from __future__ import annotations
+
+import math
+import struct
+import time
+
+
+def rms_dbfs(pcm: bytes) -> float | None:
+    """Return RMS level for signed 16-bit little-endian PCM, or None for no samples."""
+    sample_count = len(pcm) // 2
+    if sample_count == 0:
+        return None
+    if len(pcm) % 2:
+        pcm = pcm[:-1]
+        sample_count -= 1
+    samples = struct.unpack("<" + "h" * sample_count, pcm)
+    mean_square = sum(sample * sample for sample in samples) / sample_count
+    if mean_square <= 0:
+        return -120.0
+    return max(-120.0, 20.0 * math.log10(math.sqrt(mean_square) / 32768.0))
+
+
+class SilenceMonitor:
+    """Track continuous low-level audio without treating a single quiet chunk as failure."""
+    def __init__(self, threshold_dbfs: float = -55.0, hold_seconds: float = 15.0):
+        if not -120.0 <= threshold_dbfs <= 0:
+            raise ValueError("threshold_dbfs must be between -120 and 0")
+        if hold_seconds <= 0:
+            raise ValueError("hold_seconds must be positive")
+        self.threshold_dbfs = threshold_dbfs
+        self.hold_seconds = hold_seconds
+        self._silent_since: float | None = None
+
+    def observe(self, pcm: bytes, *, now: float | None = None) -> dict:
+        moment = time.monotonic() if now is None else now
+        level = rms_dbfs(pcm)
+        if level is None or level <= self.threshold_dbfs:
+            if self._silent_since is None:
+                self._silent_since = moment
+            duration = max(0.0, moment - self._silent_since)
+        else:
+            self._silent_since = None
+            duration = 0.0
+        return {
+            "audio_level_dbfs": round(level, 1) if level is not None else None,
+            "silence_seconds": round(duration, 1),
+            "audio_warning": bool(duration >= self.hold_seconds),
+        }
