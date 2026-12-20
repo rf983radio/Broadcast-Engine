@@ -155,3 +155,19 @@ that a sample was delivered and had a recognisable container/frame signature;
 it does not decode the audio, verify programme correctness, test all listener
 networks, measure capacity, or establish continuous uptime. The probe is not
 a background monitor and does not automatically create incidents.
+## Now-playing and Icecast metadata
+
+The playout status document now includes the current title, artist when the
+catalogue provides one, language, active programme title, item kind and start
+timestamp. The public read-only endpoint `GET /api/public/now-playing` returns
+only these allowlisted fields and reports offline when the heartbeat is stale.
+It does not expose media paths, internal item errors, source URLs or secrets.
+
+To update listener-visible Icecast metadata automatically, configure both
+`RF983_ICECAST_ADMIN_USER` and `RF983_ICECAST_ADMIN_PASSWORD` on the playout
+host. At each item transition the runtime sends an Icecast `updinfo` request
+for the mount in `RF983_ICECAST_SOURCE_URL`, using `Title - Artist` when artist
+metadata exists. Metadata update failures are logged without stopping audio.
+If the credentials are absent, local/public now-playing metadata still updates
+but Icecast listener metadata is not changed. Confirm the admin endpoint and
+permissions with the actual Icecast version before enabling this in production.
