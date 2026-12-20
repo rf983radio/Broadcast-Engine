@@ -33,11 +33,16 @@ sudo python3 /opt/rf983/Broadcast-Engine/ops/readiness_report.py --require-runni
 sudo python3 /opt/rf983/Broadcast-Engine/ops/readiness_report.py --require-running --json
 ```
 
-This adds a live, read-only `systemctl` audit. The control API, playout,
+This adds two live, read-only `systemctl` audits. The control API, playout,
 independent monitor, watchdog, state-backup timer and media-backup timer must
-all be active and enabled. A missing `systemctl`, timeout, inactive unit or
-disabled unit fails closed. The report discards command output and records
-only pass/fail details. It does not restart or enable anything.
+all be active and enabled. The effective security audit also checks all six
+loaded service configurations, including local drop-in overrides, service
+identity, filesystem hardening, restart policy and exact writable/read-only
+path boundaries. A missing property, timeout, inactive/disabled unit or policy
+drift fails closed. Raw unit output is discarded; only pass/fail details are
+reported. Nothing is restarted, enabled or changed.
+
+See [Effective systemd security audit](EFFECTIVE-SYSTEMD-AUDIT.md) for details.
 
 ## Safety boundary
 
