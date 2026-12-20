@@ -111,6 +111,12 @@ class AutomationStore:
             CREATE INDEX IF NOT EXISTS idx_programmes_time ON programmes(start_at,end_at);
             CREATE INDEX IF NOT EXISTS idx_news_time ON news(start_at);
             CREATE INDEX IF NOT EXISTS idx_history_track_time ON play_history(track_id,played_at);
+            CREATE TABLE IF NOT EXISTS operator_audit(
+              id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL,
+              action TEXT NOT NULL, resource TEXT NOT NULL, resource_id TEXT NOT NULL,
+              details_json TEXT NOT NULL DEFAULT '{}'
+            );
+            CREATE INDEX IF NOT EXISTS idx_operator_audit_at ON operator_audit(at);
             """)
 
     @staticmethod
