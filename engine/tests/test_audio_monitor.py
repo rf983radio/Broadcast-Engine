@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from audio_monitor import SilenceMonitor, rms_dbfs
+from audio_monitor import AudioQualityMonitor, SilenceMonitor, rms_dbfs
 
 
 class AudioMonitorTests(unittest.TestCase):
@@ -26,6 +26,30 @@ class AudioMonitorTests(unittest.TestCase):
         self.assertFalse(result["audio_warning"])
         self.assertEqual(result["silence_seconds"], 0.0)
 
+    def test_peak_and_clipping_metrics(self):
+        monitor = AudioQualityMonitor(clip_threshold=32000, max_clip_ratio=0.001, hold_seconds=2)
+        clean = struct.pack("<4h", 1000, -1000, 2000, -2000)
+        clipped = struct.pack("<4h", 32767, -32768, 32767, -32768)
+        self.assertIsNone(monitor.observe(b"") ["peak_dbfs"])
+        result = monitor.observe(clean, now=1)
+        self.assertFalse(result["clipping_warning"])
+        self.assertGreater(result["peak_dbfs"], -30)
+        first = monitor.observe(clipped, now=2)
+        self.assertEqual(first["clipped_samples"], 4)
+        self.assertFalse(first["clipping_warning"])
+        warning = monitor.observe(clipped, now=4.1)
+        self.assertTrue(warning["clipping_warning"])
+        reset = monitor.observe(clean, now=4.2)
+        self.assertFalse(reset["clipping_warning"])
+        self.assertEqual(reset["clipping_seconds"], 0.0)
+
+    def test_audio_quality_configuration_validation(self):
+        with self.assertRaises(ValueError):
+            AudioQualityMonitor(clip_threshold=0)
+        with self.assertRaises(ValueError):
+            AudioQualityMonitor(max_clip_ratio=1)
+        with self.assertRaises(ValueError):
+            AudioQualityMonitor(hold_seconds=0)
     def test_empty_and_invalid_configuration(self):
         self.assertIsNone(rms_dbfs(b""))
         with self.assertRaises(ValueError):
