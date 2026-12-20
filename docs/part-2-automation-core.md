@@ -112,7 +112,7 @@ All `/api/v2` routes require the existing operator bearer token.
 - `GET /api/v2/schedule?from=<ISO timestamp>&to=<ISO timestamp>` — time-window report with programme/news entries and overlapping-programme warnings.
 - `GET /api/v2/automation/next?playlist_id=<id>&at=<ISO timestamp>` — dry-run decision preview; it does not start playback or write play history.
 - `GET /api/v2/audit?limit=50` — recent operator mutations (maximum 200 entries).
-- `PUT /api/v2/tracks/<id>`, `/playlists/<id>`, `/programmes/<id>`, `/news/<id>` — validated partial updates. Playlist `track_ids` replaces the ordered playlist; omitting it leaves the order unchanged.
+- `PATCH /api/v2/tracks/<id>`, `/playlists/<id>`, `/programmes/<id>`, `/news/<id>` — validated partial updates (`PUT` is also accepted for compatibility). Playlist `track_ids` replaces the ordered playlist; omitting it leaves the order unchanged.
 - `DELETE /api/v2/tracks/<id>`, `/playlists/<id>`, `/programmes/<id>`, `/news/<id>` — remove a record. Deleting a playlist referenced by any programme is rejected.
 
 Mutations are authenticated, validated and recorded in the local SQLite operator audit table. Database uniqueness/foreign-key conflicts are returned as HTTP 409. Audit details record changed field names, not submitted values or credentials.
