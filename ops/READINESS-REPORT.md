@@ -6,7 +6,7 @@ The readiness report combines four read-only checks into one decision:
 2. Control API environment and filesystem validation.
 3. Host readiness (Python, FFmpeg MP3 encoder, Icecast, private source URL,
    service account paths and active Icecast service).
-4. Installed systemd service/timer static audit.
+4. Installed eight-unit systemd eight-unit service/timer static audit.
 
 Run it after host preparation and before enabling the RF983 services:
 
