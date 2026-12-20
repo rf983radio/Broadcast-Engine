@@ -401,5 +401,30 @@ class EngineApiTests(unittest.TestCase):
         self.assertTrue(any(x["action"] == "create" and x["resource"] == "track"
                             and x["resource_id"] == track["item"]["id"] for x in report["items"]))
 
+    def test_audit_integrity_failure_blocks_operator_mutations(self):
+        from automation import AutomationStore
+        from automation_api import dispatch
+        from audit_integrity import append_audit
+        with tempfile.TemporaryDirectory() as root:
+            media = Path(root) / "media"; media.mkdir()
+            isolated = AutomationStore(Path(root) / "audit.sqlite3", media)
+            append_audit(isolated, action="seed", resource="test", resource_id="1", details={})
+            with isolated._connect() as db:
+                db.execute("INSERT INTO operator_audit(at,action,resource,resource_id,details_json) VALUES(?,?,?,?,?)",
+                           ("2026-12-20T00:00:00+00:00", "tampered", "track", "forged", "{}"))
+            import automation_api
+            previous = automation_api.STORE
+            automation_api.STORE = isolated
+            try:
+                code, payload = dispatch("POST", "/api/v2/recurring-programmes", {
+                    "title": "Must not be created", "weekday": 0, "start_time": "08:00",
+                    "end_time": "09:00", "timezone": "Asia/Kolkata",
+                    "effective_from": "2026-12-20", "effective_until": "2026-12-27"
+                })
+            finally:
+                automation_api.STORE = previous
+            self.assertEqual(code, 503)
+            self.assertIn("integrity", payload["error"])
+
 if __name__ == "__main__":
     unittest.main()

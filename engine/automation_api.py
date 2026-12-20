@@ -34,6 +34,10 @@ def dispatch(method: str, raw_path: str, body: dict | None = None):
         return None
     body = body or {}
     try:
+        if method in {"POST", "PUT", "PATCH", "DELETE"}:
+            integrity = verify_audit_chain(STORE)
+            if not integrity["valid"]:
+                return 503, {"error": "operator audit integrity verification failed; mutations are disabled"}
         if method == "GET" and path == "/api/v2/stream/probe":
             stream_url = os.environ.get("RF983_PUBLIC_STREAM_URL", "")
             if not stream_url:
