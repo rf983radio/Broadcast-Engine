@@ -61,6 +61,17 @@ class AutomationAdminTests(unittest.TestCase):
         self.assertFalse(item["enabled"])
         self.assertEqual(self.store.list_tracks(), [])
 
+
+    def test_mutation_rolls_back_when_audit_append_fails(self):
+        from unittest.mock import patch
+        with patch("automation_admin.append_audit_in_transaction",
+                   side_effect=RuntimeError("audit store unavailable")):
+            with self.assertRaisesRegex(RuntimeError, "audit store unavailable"):
+                update_track(self.store, self.track_id, {"title": "Must not commit"})
+        track = self.store.list_tracks(enabled_only=False)[0]
+        self.assertEqual(track.title, "Song")
+        self.assertTrue(verify_audit_chain(self.store)["valid"])
+
     def test_playlist_track_order_can_be_replaced(self):
         second = self.store.add_track("Second", "Artist", "ml", "film", "bulletin.mp3", 90)
         item = update_playlist(self.store, self.playlist_id, {
