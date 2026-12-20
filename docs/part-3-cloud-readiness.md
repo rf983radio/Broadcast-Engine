@@ -13,7 +13,7 @@ Status: **Infrastructure preparation in progress; production deployment blocked.
 
 ### Broadcast Engine
 
-The current `main` branch contains a dependency-free Python control API, a separate SQLite automation domain, API adapters, tests, operational utilities and deployment documentation.
+The current `main` branch contains a dependency-free Python control API, SQLite automation domain, operator CRUD and schedule/audit APIs, recurring schedule domain work, local Operator Studio, tests, backup/restore utilities and operational documentation.
 
 The engine README explicitly states that it is **not yet a functioning audio broadcast engine**. The API health response reports `audio_pipeline=not_connected`. There is no public audio stream endpoint or website integration.
 
@@ -22,26 +22,27 @@ The automation planner and schedule logic are not an audio output system. Passin
 ## Branch reconciliation
 
 - `main` is the current authoritative baseline.
-- `part-1-foundation`, `part-3-cloud-readiness` and `part-3-ops-foundation` are behind the current `main` and should not be used as deployment bases without reconciliation.
-- `part-3-resilience-backup-v2` contains unique integrity-checked backup and restore work. This Part 3 branch ports that work onto the current baseline and adds tests, a verify-only restore mode, and operational scheduling. The older branch remains unmerged and is not the deployment base.
-- This branch is `part-3-mega-operations`; it is isolated from `main` pending CI and review.
+- Older Part 1 and Part 3 branches were behind main at the last comparison and must not be used as deployment bases without reconciliation.
+- `part-3-resilience-backup-v2` contains backup and restore work now present on main. This branch builds on the main versions rather than duplicating them.
+- The active development branch for this milestone is `part-3-ops-expansion`.
 
 ## Part 3 implementation in this branch
 
-1. **Persistent data contract:** explicit paths for JSON state, SQLite automation DB, media root and backup directory under documented locations.
-2. **Preflight validation:** verifies loopback-only API binding, port range, token length/placeholder rejection, CORS origin shape and filesystem permissions without printing secrets.
-3. **Integrity-checked backups:** snapshots SQLite using its online backup API, packages it with JSON state, and writes a SHA-256 manifest.
-4. **Restore safety:** verifies archive members, sizes, hashes, JSON shape and SQLite integrity before staging replacement files; supports verify-only mode.
-5. **Scheduled backup:** systemd oneshot service plus daily persistent timer, with a 14-bundle retention default.
-6. **Stream soak test:** one continuous HTTP connection, bounded duration, byte count and average bitrate report.
-7. **Automated CI:** engine and operations tests across Python 3.10–3.13 on the Part 3 branch and pull requests.
+1. **Persistent data contract:** explicit paths for JSON state, SQLite automation DB, media root and backup directory.
+2. **Fail-closed preflight:** validates loopback-only API binding, port range, token presence/length without printing it, CORS origin shape and persistent path access.
+3. **Startup gate:** systemd runs preflight before starting the control API.
+4. **Backup verification hardening:** restore validates exact archive members, member sizes, manifest structure, SHA-256 hashes, JSON shape and SQLite integrity before staging replacement files; supports verify-only mode.
+5. **Scheduled backup:** systemd oneshot service plus daily persistent timer, with 14-bundle retention.
+6. **Stream soak test:** one continuous HTTP connection, bounded duration, byte count and average transfer-rate report.
+7. **Concurrent-listener smoke test:** bounded parallel connection probes with response latency and byte-delivery metrics.
+8. **Automated CI:** engine and operations tests across Python 3.10–3.13 on this branch and pull requests.
 
 ## Operational caveats
 
 - Backup bundles include JSON state and the SQLite catalogue only. They do not include media files or off-host storage.
 - Restore replaces two files individually, not as one cross-file transaction. Stop the service and verify after restore.
 - The preflight checks configuration and filesystem access, not token entropy or complete API security.
-- The soak test checks byte continuity only; it does not decode audio, verify metadata or test concurrent listeners.
+- The soak and listener tools check byte delivery only; they do not decode audio, verify metadata or certify capacity.
 - The systemd units have not yet been installed on a real VM.
 - No cloud resources have been provisioned and no live deployment has been performed.
 
@@ -79,11 +80,11 @@ Production launch remains blocked until:
 | Player/engine integration | Blocked | No public listener URL |
 | Metadata and now-playing | Partial | Control API read model exists; not tied to actual playback |
 | Continuous playback reliability | Not started | No audio pipeline to recover |
-| Programme automation | Partial | Domain planner and schedule APIs exist; not connected to playback |
-| Operator studio | Partial | Protected API exists; no complete studio/session/role system |
+| Programme automation | Partial | Domain planner, recurring schedule and audit APIs exist; not connected to playback |
+| Operator studio | Partial | Local Operator Studio and protected APIs exist; no full user/session identity system |
 | Independent cloud deployment | Prepared only | No VM/account/region deployment |
 | Monitoring and recovery | Partial | API/stream checks and backup tools; host validation pending |
-| Listener/load testing | Blocked | No stream endpoint |
+| Listener/load testing | Prepared only | Smoke-test utility added; real stream absent |
 | Long-duration operational verification | Blocked | No stream endpoint |
 | Production-readiness review | Blocked | Acceptance gates above remain open |
 
@@ -91,7 +92,13 @@ Production launch remains blocked until:
 
 - Operations runbook: [ops/PART3-OPERATIONS.md](../ops/PART3-OPERATIONS.md)
 - Deployment preparation: [ops/DEPLOYMENT.md](../ops/DEPLOYMENT.md)
+- Backup recovery: [ops/BACKUP_RECOVERY.md](../ops/BACKUP_RECOVERY.md)
 - Control API service: [ops/rf983-control.service](../ops/rf983-control.service)
 - Daily backup service/timer: [ops/rf983-backup.service](../ops/rf983-backup.service), [ops/rf983-backup.timer](../ops/rf983-backup.timer)
 
 Do not describe the radio as deployed, on-air or production-ready until the launch gates are evidenced.
+
+
+## Part 3 operational tooling reconciliation
+
+The current repository also contains the Part 3 operations kit: loopback/token/filesystem preflight, SQLite online-snapshot plus JSON integrity-checked backup bundles, verify-only and controlled restore, daily systemd backup scheduling, and a bounded single-connection stream soak utility. These tools are host-preparation and recovery controls only. They do not supply an audio pipeline, listener endpoint, media backup, cloud deployment or production evidence. See [ops/PART3-OPERATIONS.md](../ops/PART3-OPERATIONS.md) and [ops/DEPLOYMENT.md](../ops/DEPLOYMENT.md).
