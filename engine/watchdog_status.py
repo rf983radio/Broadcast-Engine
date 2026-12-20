@@ -67,8 +67,23 @@ def read_status(path: Path = STATUS_FILE, *, now: datetime | None = None,
     result.update({"configured": True, "available": True, "stale": stale,
                    "age_seconds": round(max(0.0, age), 1)})
     probe = result.get("last_probe")
-    result["last_probe"] = ({k: probe[k] for k in ("ok", "decoded_seconds", "elapsed_seconds", "audio_decoded")
-                             if k in probe} if isinstance(probe, dict) else {})
+    safe_probe = {}
+    if isinstance(probe, dict):
+        for key in ("ok", "audio_decoded", "silence_checked"):
+            if type(probe.get(key)) is bool:
+                safe_probe[key] = probe[key]
+        for key in ("decoded_seconds", "silence_seconds",
+                    "max_silence_seconds", "silence_limit_seconds"):
+            number = probe.get(key)
+            if type(number) in (int, float) and 0 <= number <= 120:
+                safe_probe[key] = number
+        elapsed = probe.get("elapsed_seconds")
+        if type(elapsed) in (int, float) and 0 <= elapsed <= 605:
+            safe_probe["elapsed_seconds"] = elapsed
+        intervals = probe.get("silence_intervals")
+        if type(intervals) is int and 0 <= intervals <= 10_000:
+            safe_probe["silence_intervals"] = intervals
+    result["last_probe"] = safe_probe
     if stale:
         result["message"] = "Watchdog status is stale."
     return result

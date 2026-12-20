@@ -63,9 +63,14 @@ only a short state line to the service journal.
 
 ## Scope and limitations
 
-The stream probe validates a bounded HTTP audio signature sample; it does not
-decode the audio or prove programme correctness. The existing FFmpeg
-`ops/audio_stream_probe.py` remains the deeper manual decode acceptance test.
+The Part 7 monitor's stream probe validates a bounded HTTP audio signature
+sample; it does not decode audio. The separate continuous FFmpeg watchdog
+decodes each public-listener sample and now applies a -50 dB silence detector.
+It rejects a sample if one continuous silence interval exceeds the configured
+limit (3 seconds by default; configure `RF983_WATCHDOG_MAX_SILENCE_SECONDS`
+or the command-line override), even when FFmpeg successfully decodes the full
+timeline. This detects a silent-but-valid encoded feed. It does not assess
+loudness balance, clipping, programme content or editorial correctness.
 This monitor does not send email, SMS, push notifications, or third-party
 telemetry, and it does not automatically restart playout based on listener
 checks. It is an independent observer, not a failover controller. Host install,

@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -27,9 +28,42 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _silence_metrics(stderr: str, duration: float) -> dict:
+    """Measure detected continuous silence intervals from FFmpeg silencedetect output."""
+    start_pattern = re.compile(r"silence_start:\s*(-?\d+(?:\.\d+)?)")
+    end_pattern = re.compile(
+        r"silence_end:\s*(-?\d+(?:\.\d+)?).*?silence_duration:\s*(\d+(?:\.\d+)?)"
+    )
+    pending_start = None
+    intervals = []
+    for line in stderr.splitlines():
+        start = start_pattern.search(line)
+        if start:
+            try:
+                pending_start = max(0.0, min(duration, float(start.group(1))))
+            except ValueError:
+                pending_start = None
+        end = end_pattern.search(line)
+        if end and pending_start is not None:
+            try:
+                reported = max(0.0, float(end.group(2)))
+                intervals.append(reported)
+            except ValueError:
+                pass
+            pending_start = None
+    if pending_start is not None:
+        intervals.append(max(0.0, duration - pending_start))
+    return {
+        "silence_seconds": round(min(duration, sum(intervals)), 3),
+        "max_silence_seconds": round(min(duration, max(intervals, default=0.0)), 3),
+        "silence_intervals": len(intervals),
+    }
+
+
 def decode_sample(url: str, duration: float, timeout: float,
                   ffmpeg: str = "ffmpeg",
-                  runner: Callable = subprocess.run) -> dict:
+                  runner: Callable = subprocess.run,
+                  max_silence_seconds: float = 3.0) -> dict:
     """Return a URL-free result after decoding one listener sample."""
     parsed = urlsplit(url)
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
@@ -40,11 +74,14 @@ def decode_sample(url: str, duration: float, timeout: float,
         raise ValueError("sample duration must be between 1 and 120 seconds")
     if timeout <= duration or timeout > 600:
         raise ValueError("timeout must exceed sample duration and be at most 600 seconds")
+    if not 0.5 <= max_silence_seconds <= 120:
+        raise ValueError("maximum silence must be between 0.5 and 120 seconds")
 
     command = [
-        ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
+        ffmpeg, "-hide_banner", "-loglevel", "info", "-nostdin",
         "-rw_timeout", str(int(timeout * 1_000_000)),
         "-i", url, "-t", str(duration), "-map", "0:a:0", "-vn",
+        "-af", "silencedetect=noise=-50dB:d=0.5",
         "-progress", "pipe:1", "-nostats", "-f", "null", "-",
     ]
     started = time.monotonic()
@@ -67,8 +104,16 @@ def decode_sample(url: str, duration: float, timeout: float,
         raise RuntimeError(f"FFmpeg decode failed (exit {result.returncode})")
     if decoded < duration * 0.90:
         raise RuntimeError("audio decode sample ended or stalled before its acceptance window")
+    silence = _silence_metrics(result.stderr or "", duration)
+    if silence["max_silence_seconds"] > max_silence_seconds:
+        raise RuntimeError("public stream contains an excessive continuous silence interval")
     return {"ok": True, "decoded_seconds": round(decoded, 3),
-            "elapsed_seconds": round(elapsed, 3), "audio_decoded": True}
+            "elapsed_seconds": round(elapsed, 3), "audio_decoded": True,
+            "silence_seconds": silence["silence_seconds"],
+            "max_silence_seconds": silence["max_silence_seconds"],
+            "silence_intervals": silence["silence_intervals"],
+            "silence_limit_seconds": round(max_silence_seconds, 3),
+            "silence_checked": True}
 
 
 class HealthMachine:
@@ -149,7 +194,8 @@ def _notify(webhook: str, event: dict, timeout: float = 5) -> bool:
 
 def run_watchdog(url: str, *, interval: float = 30, sample_duration: float = 8,
                  timeout: float = 20, failure_threshold: int = 2,
-                 recovery_threshold: int = 2, status_path: str,
+                 recovery_threshold: int = 2, max_silence_seconds: float = 3.0,
+                 status_path: str,
                  event_path: str, webhook: str = "",
                  probe: Callable = decode_sample,
                  sleeper: Callable[[float], None] = time.sleep,
@@ -157,6 +203,8 @@ def run_watchdog(url: str, *, interval: float = 30, sample_duration: float = 8,
                  max_cycles: int | None = None) -> dict:
     if interval < 1 or interval > 3600:
         raise ValueError("interval must be between 1 and 3600 seconds")
+    if not 0.5 <= max_silence_seconds <= 120:
+        raise ValueError("maximum silence must be between 0.5 and 120 seconds")
     machine = HealthMachine(failure_threshold, recovery_threshold)
     status_file, events_file = Path(status_path), Path(event_path)
     cycles = 0
@@ -165,7 +213,7 @@ def run_watchdog(url: str, *, interval: float = 30, sample_duration: float = 8,
     while not stop() and (max_cycles is None or cycles < max_cycles):
         checked_at = utc_now()
         try:
-            result = probe(url, sample_duration, timeout)
+            result = probe(url, sample_duration, timeout, max_silence_seconds=max_silence_seconds)
             ok, error = bool(result.get("ok")), None
         except Exception as exc:
             ok, error = False, type(exc).__name__
@@ -202,6 +250,9 @@ def main() -> int:
     parser.add_argument("--timeout", type=float, default=20)
     parser.add_argument("--failure-threshold", type=int, default=2)
     parser.add_argument("--recovery-threshold", type=int, default=2)
+    parser.add_argument("--max-silence-seconds", type=float,
+                        default=float(os.environ.get("RF983_WATCHDOG_MAX_SILENCE_SECONDS", "3")),
+                        help="maximum continuous public-stream silence accepted (default: 3 seconds)")
     parser.add_argument("--status", default=os.environ.get("RF983_WATCHDOG_STATUS", "/var/lib/rf983/watchdog-status.json"))
     parser.add_argument("--events", default=os.environ.get("RF983_WATCHDOG_EVENTS", "/var/log/rf983/watchdog-events.jsonl"))
     parser.add_argument("--webhook", default=os.environ.get("RF983_ALERT_WEBHOOK", ""))
@@ -220,7 +271,8 @@ def main() -> int:
         snapshot = run_watchdog(
             args.url, interval=args.interval, sample_duration=args.sample_duration,
             timeout=args.timeout, failure_threshold=args.failure_threshold,
-            recovery_threshold=args.recovery_threshold, status_path=args.status,
+            recovery_threshold=args.recovery_threshold,
+            max_silence_seconds=args.max_silence_seconds, status_path=args.status,
             event_path=args.events, webhook=args.webhook, stop=lambda: stopped,
         )
     except (OSError, ValueError) as exc:
