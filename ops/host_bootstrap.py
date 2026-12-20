@@ -85,23 +85,19 @@ def execute_plan(
     run: Callable = subprocess.run,
     exists: Callable[[str | Path], bool] = Path.exists,
 ) -> None:
+    account_exists = False
     for command in commands:
-        # The account check is intentionally non-fatal; useradd is skipped
-        # when getent confirms the service account already exists.
         if command[0] == "getent":
             result = run(command, capture_output=True, text=True, check=False)
             if result.returncode == 0:
-                continue
-            if result.returncode != 2:
+                account_exists = True
+            elif result.returncode == 2:
+                account_exists = False
+            else:
                 raise RuntimeError("Unable to check the rf983 service account")
             continue
-        if command[0] == "useradd" and exists("/var/lib/rf983"):
-            # Directory may already exist from a prior run; check the account
-            # again rather than assuming the directory proves account state.
-            check = run(["getent", "passwd", "rf983"], capture_output=True,
-                        text=True, check=False)
-            if check.returncode == 0:
-                continue
+        if command[0] == "useradd" and account_exists:
+            continue
         if command[0] == "install" and command[-1] == str(ENV_PATH) and exists(ENV_PATH):
             continue
         result = run(command, check=False)
