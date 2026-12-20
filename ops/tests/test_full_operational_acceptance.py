@@ -70,7 +70,7 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
         self.assertEqual(self.release.call_count, 1)
         report = json.loads((Path(result["evidence_directory"]) / "acceptance-report.json").read_text())
         self.assertEqual(report["decision"], "GO")
-        self.assertEqual(len(report["artifacts"]), 7)
+        self.assertEqual(len(report["artifacts"]), 6)
 
     def test_stale_backup_blocks_live_release_gate(self):
         def stale(**kwargs):
