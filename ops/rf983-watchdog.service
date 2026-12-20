@@ -1,0 +1,22 @@
+[Unit]
+Description=RF983 RADIO public stream decode watchdog
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=rf983
+Group=rf983
+EnvironmentFile=/etc/rf983/rf983.env
+ExecStart=/usr/bin/python3 /opt/rf983/Broadcast-Engine/ops/stream_watchdog.py --interval 30 --sample-duration 8 --timeout 20 --status /var/lib/rf983/watchdog-status.json --events /var/log/rf983/watchdog-events.jsonl
+Restart=always
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/rf983 /var/log/rf983
+
+[Install]
+WantedBy=multi-user.target
