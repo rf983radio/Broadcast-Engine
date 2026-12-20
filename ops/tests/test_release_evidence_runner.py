@@ -83,7 +83,8 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             gate_call = next(call.args[0] for call in call.call_args_list if Path(call.args[0][1]).name == "production_gate.py")
             self.assertEqual(audio_call[audio_call.index("--max-silence-seconds") + 1], "3")
             self.assertEqual(gate_call[gate_call.index("--max-silence-seconds") + 1], "3")
-            self.assertEqual(gate_call[gate_call.index("--max-age-hours") + 1], "25")
+            # A 1-hour audio run retains the default minimum 24-hour evidence freshness window.
+            self.assertEqual(gate_call[gate_call.index("--max-age-hours") + 1], "24")
             self.assertEqual(audio_call[audio_call.index("--duration") + 1], "3600")
 
     def test_zero_exit_with_malformed_go_report_is_rejected(self):
