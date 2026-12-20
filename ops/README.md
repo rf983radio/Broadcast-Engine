@@ -235,3 +235,10 @@ The authenticated Operator Studio correlates engine health incidents, independen
 ## Full operational acceptance
 
 See [Full operational acceptance](FULL-OPERATIONAL-ACCEPTANCE.md) for the single fail-closed host, backup, recovery, audit, incident-source and public-audio acceptance command. It writes private local evidence and never changes production services or sends data to third parties.
+
+
+## Public endpoint configuration audit
+
+Run `python3 ops/public_endpoint_audit.py --json` before publishing the website configuration. It requires an explicit public HTTPS `/stream` URL and a comma-separated HTTPS origin allowlist containing that listener host. It rejects placeholder/local/private endpoints, wildcard origins, embedded credentials, query strings, fragments, paths on origins and nonstandard ports. See [Public endpoint audit](PUBLIC-ENDPOINT-AUDIT.md).
+
+This is a configuration-policy check only. It does not resolve DNS, verify TLS, test HTTP reachability, decode audio, prove uptime, or establish infrastructure ownership. A passing report is not a live-broadcast certification.
