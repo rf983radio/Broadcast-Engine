@@ -99,7 +99,7 @@ class AutomationTests(unittest.TestCase):
             "2026-12-01", "2027-01-31", other
         )
         decision = self.store.next_decision(
-            self.playlist, datetime(2026, 12, 21, 3, 30, tzinfo=timezone.utc),
+            self.playlist, datetime(2026, 12, 21, 3, 0, tzinfo=timezone.utc),
             cooldown_tracks=0
         )
         self.assertEqual(decision.item_id, self.b.id)
