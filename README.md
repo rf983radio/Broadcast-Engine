@@ -51,8 +51,8 @@ GitHub Actions runs the repository's configured Python compile and unit-test che
 - The website repository currently contains only its README; no Part 1 website source is available to preserve or integrate.
 - Automation domain logic is not yet wired into the HTTP API.
 - No recurring schedule rules, programme/news editing or deletion endpoints, browser-based operator studio, full user/session authentication, or role management yet. Schedule conflict reports are advisory and do not automatically resolve overlapping programmes.
-- No media decoder/codec validation; extension and file checks do not prove a file can play.
-- No live playback, crossfade, automatic transitions, fallback handoff, stream recovery or exactly-one-process enforcement yet.
+- Media audit is available in `ops/media_audit.py` (requires FFmpeg/ffprobe) to probe and fully decode supported files; this is a point-in-time integrity check, not proof of successful streaming.
+- No live playback, crossfade, automatic transitions, fallback handoff, stream recovery or exactly-one-process enforcement yet. The new deployment preflight checks prerequisites but does not implement or prove the audio pipeline.
 - News language is an operator-supplied `ml` label; audio-language verification is not implemented.
 - SQLite is intended for one local engine process; multi-process concurrency and backup/restore need operational testing.
 - The initial API uses a shared bearer token, not a full session system. HTTPS, secret rotation, rate limiting, browser-session protections and security review are required before network exposure.
