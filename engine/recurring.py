@@ -69,6 +69,12 @@ class RecurringScheduleStore:
             raise AutomationError("timezone and effective dates must be valid") from exc
         if last and last < first:
             raise AutomationError("effective_until cannot be before effective_from")
+        if playlist_id is not None:
+            if not isinstance(playlist_id, str) or not playlist_id:
+                raise AutomationError("playlist_id must be a non-empty string or null")
+            with self._connect() as db:
+                if db.execute("SELECT 1 FROM playlists WHERE id=?", (playlist_id,)).fetchone() is None:
+                    raise AutomationError("recurring programme references an unknown playlist")
         record_id = item_id or str(uuid.uuid4())
         with self._connect() as db:
             db.execute("""INSERT INTO recurring_programmes
@@ -117,6 +123,12 @@ class RecurringScheduleStore:
             raise AutomationError("effective_until cannot be before effective_from")
         if not isinstance(merged["enabled"],(bool,int)) or merged["enabled"] not in (0,1,False,True):
             raise AutomationError("enabled must be a boolean")
+        if merged["playlist_id"] is not None:
+            if not isinstance(merged["playlist_id"], str) or not merged["playlist_id"]:
+                raise AutomationError("playlist_id must be a non-empty string or null")
+            with self._connect() as db:
+                if db.execute("SELECT 1 FROM playlists WHERE id=?", (merged["playlist_id"],)).fetchone() is None:
+                    raise AutomationError("recurring programme references an unknown playlist")
         with self._connect() as db:
             db.execute("""UPDATE recurring_programmes SET title=?,weekday=?,start_time=?,end_time=?,
                 timezone=?,effective_from=?,effective_until=?,playlist_id=?,enabled=? WHERE id=?""",
