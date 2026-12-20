@@ -97,3 +97,8 @@ Production launch remains blocked until:
 - Daily backup service/timer: [ops/rf983-backup.service](../ops/rf983-backup.service), [ops/rf983-backup.timer](../ops/rf983-backup.timer)
 
 Do not describe the radio as deployed, on-air or production-ready until the launch gates are evidenced.
+
+
+## Part 3 operational tooling reconciliation
+
+The current repository also contains the Part 3 operations kit: loopback/token/filesystem preflight, SQLite online-snapshot plus JSON integrity-checked backup bundles, verify-only and controlled restore, daily systemd backup scheduling, and a bounded single-connection stream soak utility. These tools are host-preparation and recovery controls only. They do not supply an audio pipeline, listener endpoint, media backup, cloud deployment or production evidence. See [ops/PART3-OPERATIONS.md](../ops/PART3-OPERATIONS.md) and [ops/DEPLOYMENT.md](../ops/DEPLOYMENT.md).
