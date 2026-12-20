@@ -144,7 +144,8 @@ def _public_listener_health() -> dict[str, Any]:
     """Expose only fresh independent listener-decode state, never probe URLs."""
     try:
         from watchdog_status import read_status
-        report = read_status()
+        watchdog_path = Path(os.environ.get("RF983_WATCHDOG_STATUS_FILE", "/var/lib/rf983/watchdog-status.json"))
+        report = read_status(watchdog_path)
         if not report.get("available"):
             return {"status": "unknown", "verified": False, "checked_at": None}
         if report.get("stale"):
