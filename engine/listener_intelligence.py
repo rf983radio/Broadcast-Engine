@@ -13,7 +13,7 @@ from contextlib import closing
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 from ipaddress import ip_address
 from typing import Any
 
@@ -21,6 +21,13 @@ DEFAULT_DB = "/var/lib/rf983/listener-intelligence.sqlite3"
 DEFAULT_RETENTION_DAYS = 30
 MAX_RETENTION_DAYS = 365
 MAX_RESPONSE_BYTES = 1_000_000
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    """Never follow an Icecast status endpoint redirect off the local host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 def _utc(value: datetime | None = None) -> datetime:
@@ -75,7 +82,7 @@ def fetch_listener_count(status_url: str, mount: str, *, timeout: float = 4.0) -
         raise ValueError("timeout must be between 0.1 and 15 seconds")
     request = Request(safe_url, headers={"Accept": "application/json", "User-Agent": "RF983-Listener-Intelligence/1"})
     try:
-        with urlopen(request, timeout=timeout) as response:
+        with build_opener(_NoRedirect).open(request, timeout=timeout) as response:
             final = _safe_local_status_url(response.geturl())
             if final != safe_url or int(response.status) != 200:
                 raise ValueError("Icecast stats endpoint returned an unexpected response")
