@@ -97,8 +97,8 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
     if min_soak_seconds > 604800:
         raise ValueError("min_soak_seconds cannot exceed 604800 (7 days)")
     min_audio_seconds = _finite_number(min_audio_seconds, "min_audio_seconds", positive=True)
-    if min_audio_seconds > 3600:
-        raise ValueError("min_audio_seconds cannot exceed 3600 (one hour)")
+    if min_audio_seconds > 86400:
+        raise ValueError("min_audio_seconds cannot exceed 86400 (24 hours)")
     max_silence_seconds = _finite_number(max_silence_seconds, "max_silence_seconds", positive=True)
     if not 0.5 <= max_silence_seconds <= 120:
         raise ValueError("max_silence_seconds must be between 0.5 and 120")
@@ -193,7 +193,7 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
         audio_ok = (
             audio.get("ok") is True
             and audio.get("audio_decoded") is True
-            and min_audio_seconds <= requested <= 3600
+            and min_audio_seconds <= requested <= 86400
             and decoded >= requested * 0.90
             and silence_ok
         )
