@@ -50,7 +50,8 @@ def _valid_go_report(report:dict)->bool:
     return (report.get("schema_version")==2 and report.get("decision")=="GO"
         and report.get("ok") is True and isinstance(checks,list) and bool(checks)
         and all(isinstance(item,dict) and isinstance(item.get("name"),str)
-            and item["name"] and item.get("ok") is True for item in checks))
+            and item["name"] and item.get("ok") is True for item in checks)
+        and len({item["name"] for item in checks})==len(checks))
 
 def _artifact_manifest(run_dir:Path,files:dict,*,gate_code:int,decision:dict,steps:list)->dict:
     artifacts=[]
