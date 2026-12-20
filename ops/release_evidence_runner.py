@@ -81,7 +81,7 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
     if not media_root.is_dir(): raise ValueError("media root must be an existing directory")
     if not 1<=soak_seconds<=86400 or not 2<=listeners<=100:
         raise ValueError("soak/listener thresholds are outside supported bounds")
-    if not 20<=audio_seconds<=3600: raise ValueError("audio_seconds must be between 20 and 3600")
+    if not 20<=audio_seconds<=86370: raise ValueError("audio_seconds must be between 20 and 86370 (23h 59m 30s) so the timeout can include shutdown margin")
     if not max(60,soak_seconds+30,audio_seconds+35)<=command_timeout<=86400:
         raise ValueError("command_timeout must cover selected checks and be <= 86400")
     _private_directory(output_dir)
