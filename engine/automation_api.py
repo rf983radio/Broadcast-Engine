@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 from automation import AutomationError, AutomationStore, parse_time
 from automation_admin import (_audit, delete_resource, list_audit, list_news, list_playlists, list_programmes, schedule_report, update_news, update_playlist, update_programme, update_track)
 from recurring import RecurringScheduleStore
+from playout_status import RuntimeStatus
 
 ROOT = Path(__file__).resolve().parent
 STORE = AutomationStore(
@@ -29,6 +30,9 @@ def dispatch(method: str, raw_path: str, body: dict | None = None):
         return None
     body = body or {}
     try:
+        if method == "GET" and path == "/api/v2/playout/status":
+            status_path = os.environ.get("RF983_PLAYOUT_STATUS_FILE", str(ROOT / "data" / "playout-status.json"))
+            return 200, RuntimeStatus.read(status_path)
         if method == "GET" and path == "/api/v2/tracks":
             return 200, {"items": [asdict(x) for x in STORE.list_tracks()]}
         if method == "GET" and path == "/api/v2/playlists":
