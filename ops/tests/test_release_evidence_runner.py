@@ -47,9 +47,9 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             media = Path(root) / "media"; media.mkdir()
             with patch("release_evidence_runner._run", return_value=1):
-                with self.assertRaisesRegex(ValueError, "86370"):
+                with self.assertRaisesRegex(ValueError, "86365"):
                     run_release_checks(stream_url="https://radio.example/live", media_root=media,
-                        output_dir=Path(root) / "out", audio_seconds=86371)
+                        output_dir=Path(root) / "out", audio_seconds=86366)
 
     def test_runs_all_six_producers_and_gate(self):
         with tempfile.TemporaryDirectory() as root:
