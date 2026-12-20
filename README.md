@@ -73,12 +73,13 @@ GitHub Actions runs engine and operations tests on Python 3.10–3.13.
 
 ## Known limitations and remaining work
 
-- No audio pipeline, public stream endpoint or website integration is implemented.
+- The playout runtime is implemented but still requires real-host Icecast and independent listener validation; no public stream endpoint or website integration is configured.
 - The website repository currently contains only its README; no Part 1 website source is available to preserve or integrate.
-- Recurring programme planning and the Operator Studio are control/planning features, not connected to playback.
+- Recurring programme planning and the Operator Studio remain control/planning features; scheduling-to-playout behaviour requires target-host validation.
 - Schedule conflict reports are advisory; operators must resolve overlapping programmes.
 - No media decoder/codec validation; extension and file checks do not prove a file can play.
-- No crossfade, loudness normalization, ICY metadata updates, operator skip/pause controls or distributed single-publisher enforcement. Publisher restart backoff is process-local and still needs real-host failure testing.
+- No crossfade, loudness normalization, dynamic ICY metadata updates, operator skip/pause controls or distributed single-publisher enforcement. Publisher restart backoff is process-local and still needs real-host failure testing.
+- Health and incident history are recorded on authenticated health polls; there is no background alerting or listener-side silence detector.
 - News language is an operator-supplied `ml` label; audio-language verification is not implemented.
 - SQLite is intended for one local engine process; multi-process concurrency and backup/restore need operational testing.
 - The API uses a shared bearer token, not a full session system. HTTPS, secret rotation, rate limiting, browser-session protections and security review are required before network exposure.
