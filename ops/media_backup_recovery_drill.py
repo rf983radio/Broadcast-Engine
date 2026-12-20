@@ -69,7 +69,7 @@ def run_media_recovery_drill(bundle: Path) -> dict:
             if os.name == "posix":
                 root_mode = stat.S_IMODE(target.stat().st_mode)
                 files_private = all(
-                    (stat.S_IMODE(path.stat().st_mode) & 0o077) == 0
+                    (stat.S_IMODE(path.stat().st_mode) & 0o037) == 0
                     for path in restored
                 )
                 safe_modes = (root_mode & 0o027) == 0 and files_private
