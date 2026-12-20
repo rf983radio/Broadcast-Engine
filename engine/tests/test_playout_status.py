@@ -70,6 +70,10 @@ class RuntimeStatusTests(unittest.TestCase):
             result = RuntimeStatus.read(path, max_bytes=64)
             self.assertEqual(result["state"], "unknown")
             self.assertTrue(result["stale"])
+            path.write_text(json.dumps({"state": "playing", "updated_at": 123}), encoding="utf-8")
+            result = RuntimeStatus.read(path)
+            self.assertEqual(result["state"], "unknown")
+            self.assertTrue(result["stale"])
 
     def test_invalid_state_and_restart_count_rejected(self):
         with tempfile.TemporaryDirectory() as folder:
