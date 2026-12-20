@@ -192,3 +192,14 @@ Run `python3 ops/systemd_audit.py` before enabling RF983 services. The read-only
 ## Unified deployment readiness report
 
 Run `python3 ops/readiness_report.py` after host preparation and before enabling RF983 services. It combines environment-file permission/parsing checks, control environment and filesystem validation, host prerequisite checks and the installed systemd unit audit into one fail-closed report. Use `--json` for machine-readable output. See [Unified readiness report](READINESS-REPORT.md). The command is read-only and does not certify public audio or uptime.
+
+
+## Part 15 — local Icecast configuration audit
+
+Before enabling playout, run `python3 ops/icecast_config_audit.py`. This
+read-only check compares the local Icecast XML with
+`RF983_ICECAST_SOURCE_URL`: strong distinct source/admin passwords, protected
+config permissions, listener port, private control API port separation,
+explicit public `/rf983.mp3` mount, and exact publisher password agreement.
+It never prints credentials or changes the service. See
+[Icecast configuration audit](ICECAST-CONFIG-AUDIT.md).

@@ -42,6 +42,8 @@ class ReadinessReportTests(unittest.TestCase):
                 deployment_check=lambda env, check_filesystem: [],
                 units_check=lambda directory: {"ready": True, "checks": [
                     {"name": "units", "ok": True, "detail": "ok"}]},
+                icecast_check=lambda path, source_url: {"ready": True, "checks": [
+                    {"name": "icecast", "ok": True, "detail": "ok"}]},
             )
             self.assertEqual(seen["RF983_HOST"], "localhost")
             self.assertTrue(report["ready"])
@@ -58,6 +60,8 @@ class ReadinessReportTests(unittest.TestCase):
                 deployment_check=lambda env, check_filesystem: ["token missing"],
                 units_check=lambda directory: {"ready": True, "checks": [
                     {"name": "unit", "ok": True, "detail": "ok"}]},
+                icecast_check=lambda path, source_url: {"ready": True, "checks": [
+                    {"name": "icecast", "ok": True, "detail": "ok"}]},
             )
             self.assertFalse(report["ready"])
             self.assertGreaterEqual(report["failed"], 2)
@@ -74,6 +78,7 @@ class ReadinessReportTests(unittest.TestCase):
                     {"name": "token", "ok": False, "detail": "token invalid"}]},
                 deployment_check=lambda env, check_filesystem: ["token invalid"],
                 units_check=lambda directory: {"ready": True, "checks": []},
+                icecast_check=lambda path, source_url: {"ready": True, "checks": []},
             )
             self.assertNotIn(secret, str(report))
 

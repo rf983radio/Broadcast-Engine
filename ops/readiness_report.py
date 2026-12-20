@@ -18,6 +18,7 @@ from typing import Callable, Mapping
 from deployment_preflight import validate_environment
 from self_hosted_preflight import run_preflight
 from systemd_audit import audit_units
+from icecast_config_audit import audit_icecast_config
 
 _ENV_KEY = re.compile(r"^[A-Z][A-Z0-9_]*$")
 
@@ -77,6 +78,8 @@ def collect_readiness(
     host_check: Callable = run_preflight,
     deployment_check: Callable = validate_environment,
     units_check: Callable = audit_units,
+    icecast_check: Callable = audit_icecast_config,
+    icecast_config: str | Path = "/etc/icecast2/icecast.xml",
 ) -> dict:
     file_env, file_checks = load_environment_file(env_file)
     merged_env = dict(file_env)
@@ -93,11 +96,16 @@ def collect_readiness(
 
     host_report = host_check(merged_env)
     unit_report = units_check(unit_dir)
+    icecast_report = icecast_check(
+        icecast_config,
+        source_url=merged_env.get("RF983_ICECAST_SOURCE_URL"),
+    )
     sections = {
         "environment_file": {"ready": all(x["ok"] for x in file_checks), "checks": file_checks},
         "deployment_environment": {"ready": not deployment_problems, "checks": deployment_checks},
         "host_preflight": host_report,
         "systemd_units": unit_report,
+        "icecast_configuration": icecast_report,
     }
     failed = sum(1 for section in sections.values()
                  for item in section.get("checks", []) if not item.get("ok", False))
@@ -119,9 +127,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--env-file", default="/etc/rf983/rf983.env")
     parser.add_argument("--unit-dir", default="/etc/systemd/system")
+    parser.add_argument("--icecast-config", default="/etc/icecast2/icecast.xml")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
-    report = collect_readiness(env_file=args.env_file, unit_dir=args.unit_dir)
+    report = collect_readiness(
+        env_file=args.env_file, unit_dir=args.unit_dir,
+        icecast_config=args.icecast_config,
+    )
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
     else:
