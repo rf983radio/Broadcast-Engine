@@ -1,5 +1,7 @@
 # RF983 Radio operational checks
 
+Operator API security controls and deployment caveats are documented in [Operator API protection](../docs/operator-api-protection.md).
+
 ## Part 9 — schedule-accurate playout
 
 The continuous playout loop checks the active schedule once per second while decoding

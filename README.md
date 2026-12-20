@@ -7,7 +7,7 @@ The repository contains a dependency-free operator control API, SQLite automatio
 ## Implemented
 
 - Dependency-free Python HTTP control API with health and now-playing read endpoints.
-- Operator-token protected v2 automation routes.
+- Operator-token protected v2 automation routes with bounded per-peer request throttling.
 - SQLite catalogue for tracks, ordered playlists, programmes, Malayalam news, playback history and operator audit events.
 - Media path validation against traversal, missing/empty files and unsupported extensions.
 - Optional FFprobe-backed media integrity preflight with bounded per-file timeouts, audio-stream checks and sanitized reports.
@@ -45,6 +45,10 @@ python engine/server.py
 ```
 
 All operator routes require `Authorization: Bearer <token>`. Keep the service bound to localhost until a properly secured deployment/reverse-proxy design is completed. Never commit the token.
+
+## Operator API protection
+
+See [Operator API protection](docs/operator-api-protection.md) for the process-local request rate limit, strict JSON request-body validation and security response headers. This is an additional guardrail, not a substitute for HTTPS, a trusted reverse proxy, firewall rules or external edge rate limiting.
 
 ## Automation core
 
@@ -95,7 +99,7 @@ GitHub Actions runs engine and operations tests on Python 3.10–3.13.
 - Health and incident history are recorded on authenticated health polls; there is no background alerting or listener-side stream decoder.
 - News language is an operator-supplied `ml` label; audio-language verification is not implemented.
 - SQLite is intended for one local engine process; multi-process concurrency and backup/restore need operational testing.
-- The API uses a shared bearer token, not a full session system. HTTPS, secret rotation, rate limiting, browser-session protections and security review are required before network exposure.
+- The API uses a shared bearer token, not a full session system. HTTPS, secret rotation, browser-session protections and security review are required before network exposure. The built-in operator rate limiter is process-local; configure equivalent limits at the reverse proxy or edge, especially when requests arrive through a shared proxy address.
 - Backup bundles do not include media files or off-host recovery.
 - The stream probe checks a bounded sample for HTTP delivery and basic container framing; it does not decode audio or certify capacity. The operations soak and listener tools check byte delivery only.
 - systemd units, timer behaviour, backup restore and stream tests still require validation on the actual target host.
