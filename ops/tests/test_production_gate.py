@@ -70,10 +70,11 @@ class ProductionGateTests(unittest.TestCase):
         self.assertFalse(result["checks"][3]["ok"])
 
     def test_empty_or_corrupt_media_library_fails(self):
-        self.evidence["media"] = {"total": 0, "passed": 0, "failed": 0}
+        self.evidence["media"] = {"generated_at": self.now.isoformat(), "total": 0, "passed": 0, "failed": 0}
         self.assertFalse(self.evaluate()["checks"][4]["ok"])
-        self.evidence["media"] = {"total": 3, "passed": 2, "failed": 1}
+        self.evidence["media"] = {"generated_at": self.now.isoformat(), "total": 3, "passed": 2, "failed": 1}
         self.assertFalse(self.evaluate()["checks"][4]["ok"])
+
 
     def test_missing_audio_evidence_fails_closed(self):
         del self.evidence["audio"]
@@ -101,6 +102,8 @@ class ProductionGateTests(unittest.TestCase):
     def test_audio_threshold_is_validated(self):
         with self.assertRaises(ValueError):
             self.evaluate(min_audio_seconds=0)
+        with self.assertRaises(ValueError):
+            self.evaluate(min_audio_seconds=float("inf"))
 
     def test_redacted_output_does_not_copy_urls_or_source_reports(self):
         rendered = str(self.evaluate())
@@ -108,10 +111,57 @@ class ProductionGateTests(unittest.TestCase):
         self.assertNotIn("https://", rendered)
 
     def test_thresholds_are_validated(self):
+        for value in (0, -1, float("nan"), float("inf"), True):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.evaluate(min_soak_seconds=value)
+        for value in (0, -1, float("nan"), float("inf"), True):
+            with self.subTest(max_age=value), self.assertRaises(ValueError):
+                self.evaluate(max_age_hours=value)
+        for value in (1, True, 2.5, 101):
+            with self.subTest(listeners=value), self.assertRaises(ValueError):
+                self.evaluate(min_listeners=value)
         with self.assertRaises(ValueError):
-            self.evaluate(min_listeners=1)
+            self.evaluate(max_age_hours=721)
         with self.assertRaises(ValueError):
-            self.evaluate(min_soak_seconds=0)
+            self.evaluate(min_soak_seconds=604801)
+
+    def test_future_timestamps_fail_closed(self):
+        future = "2026-12-20T12:02:00+00:00"
+        self.evidence["media"]["generated_at"] = future
+        self.assertFalse(self.evaluate()["checks"][4]["ok"])
+
+    def test_boolean_and_negative_metrics_are_not_accepted_as_counts(self):
+        self.evidence["listeners"]["attempted_listeners"] = True
+        self.assertFalse(self.evaluate()["checks"][3]["ok"])
+        self.evidence["listeners"]["attempted_listeners"] = -2
+        self.assertFalse(self.evaluate()["checks"][3]["ok"])
+        self.evidence["listeners"]["attempted_listeners"] = 5
+        self.evidence["media"]["total"] = True
+        self.assertFalse(self.evaluate()["checks"][4]["ok"])
+
+    def test_inconsistent_listener_and_media_counts_fail(self):
+        self.evidence["listeners"]["successful_listeners"] = 6
+        self.assertFalse(self.evaluate()["checks"][3]["ok"])
+        self.evidence["listeners"]["successful_listeners"] = 5
+        self.evidence["media"]["total"] = 10
+        self.evidence["media"]["passed"] = 12
+        self.assertFalse(self.evaluate()["checks"][4]["ok"])
+
+    def test_duplicate_required_host_check_fails_closed(self):
+        self.evidence["host"]["checks"].append({"name": "public_stream", "ok": True})
+        self.assertFalse(self.evaluate()["checks"][0]["ok"])
+
+    def test_missing_or_malformed_evidence_fails_explicitly(self):
+        with self.assertRaises(ValueError):
+            evaluate_evidence({}, now=self.now)
+        malformed = dict(self.evidence)
+        malformed["media"] = []
+        with self.assertRaises(ValueError):
+            evaluate_evidence(malformed, now=self.now)
+
+    def test_naive_now_is_rejected(self):
+        with self.assertRaises(ValueError):
+            evaluate_evidence(self.evidence, now=datetime(2026, 12, 20, 12, 0))
 
 
 if __name__ == "__main__":
