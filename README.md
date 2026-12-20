@@ -34,7 +34,7 @@ All write requests require `Authorization: Bearer <token>`. Keep the service bou
 
 See [Part 2 Automation Core](docs/part-2-automation-core.md).
 
-The automation domain is now exposed through authenticated `/api/v2` operator routes. It remains **not connected to an audio pipeline**; the preview endpoint only returns a planning decision.
+The automation domain is exposed through authenticated `/api/v2` operator routes. Playlist and schedule reports are read-only operational views; the preview endpoint only returns a planning decision and never starts playback.
 
 ## Tests
 
@@ -43,14 +43,14 @@ python -m compileall -q engine ops
 python -m unittest discover -s engine/tests -v
 ```
 
-GitHub Actions runs the same checks on Python 3.11 and 3.12.
+GitHub Actions runs the repository's configured Python compile and unit-test checks.
 
 ## Known limitations and remaining Part 2 work
 
 - No audio pipeline, public stream endpoint or website integration is implemented.
 - The website repository currently contains only its README; no Part 1 website source is available to preserve or integrate.
 - Automation domain logic is not yet wired into the HTTP API.
-- No recurring schedule rules, programme/news editing or deletion endpoints, operator UI, full user/session authentication, or role management yet.
+- No recurring schedule rules, programme/news editing or deletion endpoints, browser-based operator studio, full user/session authentication, or role management yet. Schedule conflict reports are advisory and do not automatically resolve overlapping programmes.
 - No media decoder/codec validation; extension and file checks do not prove a file can play.
 - No live playback, crossfade, automatic transitions, fallback handoff, stream recovery or exactly-one-process enforcement yet.
 - News language is an operator-supplied `ml` label; audio-language verification is not implemented.
