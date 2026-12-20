@@ -1,0 +1,115 @@
+# RF983 RADIO — Part 3 Operations Runbook
+
+## Scope and current service boundary
+
+This runbook hardens the existing Linux-host control-plane deployment. The current `engine/server.py` still reports `audio_pipeline=not_connected`; it does not publish audio. These controls improve deployment safety and data recoverability, but they do not create a live radio stream.
+
+## Persistent data contract
+
+Use one persistent data root owned by the `rf983` service account:
+
+- `/var/lib/rf983/state.json` — control API JSON state.
+- `/var/lib/rf983/automation.sqlite3` — Part 2 SQLite catalogue, schedules and audit data.
+- `/var/lib/rf983/media/` — media root referenced by the automation catalogue.
+- `/var/backups/rf983/` — private backup bundles.
+
+Set all four paths explicitly in `/etc/rf983/rf983.env`. The systemd control unit uses `ProtectSystem=strict`; the application checkout is read-only. The explicit SQLite path prevents the database from defaulting under the source checkout.
+
+## One-time host preparation
+
+Run only after a zero-cost VM has been approved and the OS reviewed. These commands assume Debian/Ubuntu and the documented checkout path.
+
+```sh
+sudo useradd --system --home /var/lib/rf983 --shell /usr/sbin/nologin rf983
+sudo install -d -o root -g rf983 -m 0750 /etc/rf983
+sudo install -d -o rf983 -g rf983 -m 0750 /var/lib/rf983
+sudo install -d -o rf983 -g rf983 -m 0750 /var/lib/rf983/media
+sudo install -d -o rf983 -g rf983 -m 0700 /var/backups/rf983
+sudo install -o root -g rf983 -m 0640 ops/rf983.env.example /etc/rf983/rf983.env
+sudoedit /etc/rf983/rf983.env
+```
+
+Generate the operator token on the host with `python3 -c 'import secrets; print(secrets.token_urlsafe(48))'`. Never put the token in Git, chat, shell history, issue comments or logs. Keep `RF983_HOST=127.0.0.1`; the preflight rejects a public bind address.
+
+## Preflight and service startup
+
+Run as the service account after creating directories and setting the environment file:
+
+```sh
+sudo -u rf983 sh -c 'set -a; . /etc/rf983/rf983.env; set +a; python3 /opt/rf983/Broadcast-Engine/ops/deployment_preflight.py'
+sudo install -o root -g root -m 0644 ops/rf983-control.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now rf983-control.service
+sudo systemctl status rf983-control.service
+python3 ops/control_api_check.py
+```
+
+The service runs the preflight automatically before starting. The control API check is not a stream check. `--require-audio` must fail until a real audio pipeline is implemented and the health contract is updated.
+
+## Scheduled integrity-checked backups
+
+The bundle contains the JSON state and a SQLite online-backup snapshot, with a manifest of SHA-256 digests and file sizes. It does not include the media library; media requires a separate rights-aware backup and storage plan.
+
+```sh
+sudo install -o root -g root -m 0644 ops/rf983-backup.service /etc/systemd/system/
+sudo install -o root -g root -m 0644 ops/rf983-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now rf983-backup.timer
+sudo systemctl start rf983-backup.service
+sudo systemctl list-timers rf983-backup.timer
+```
+
+Bundles are mode 0600 and retention defaults to 14. The timer runs daily at 02:20 host-local time with a randomized delay of up to 15 minutes. The backup service has read-only access to the data root and write access only to the backup directory. This is local backup, not off-host disaster recovery.
+
+## Verify and restore
+
+Verify a bundle without changing live files:
+
+```sh
+sudo -u rf983 python3 ops/restore_bundle.py /var/backups/rf983/FILE.zip --verify-only
+```
+
+Restore only during a maintenance window, with the service stopped:
+
+```sh
+sudo systemctl stop rf983-control.service
+sudo -u rf983 python3 ops/restore_bundle.py /var/backups/rf983/FILE.zip
+sudo systemctl start rf983-control.service
+python3 ops/control_api_check.py
+```
+
+Restore replaces the two files individually, not as one cross-file transaction. Stop the service first and verify API health and automation data after restoration. Keep a known-good copy before any restore.
+
+## Stream soak test
+
+Once Part 2 supplies a real public listener URL, run one long-lived HTTP connection:
+
+```sh
+STREAM_URL='https://YOUR-REAL-LISTENER-URL' python3 ops/stream_soak_test.py --duration 3600 --timeout 15 --report /tmp/rf983-soak.json
+```
+
+The tool reports bytes, average transfer rate, elapsed time and one connection. It checks byte delivery only; it does not decode MP3/AAC, validate programme metadata or establish listener capacity. Use a real decoder and separate concurrent-listener tests before launch.
+
+## Security and operational gates
+
+- Keep the operator API loopback-only until a reviewed TLS proxy, operator identity/session model, rate limiting, audit logging and CSRF protections are implemented.
+- Do not expose the shared bearer-token API directly to a browser.
+- Do not commit populated environment files, source passwords, keys or media credentials.
+- Monitor disk space, backup success, service restart count, process memory, CPU and egress.
+- A successful control API health response does not imply audio is on air.
+- No deployment, audio continuity, recovery, listener-load or 24/7 claim is valid until tested on the actual host with the actual stream.
+
+## Part 3 evidence checklist
+
+| Check | Evidence required |
+|---|---|
+| Host preflight | Clean preflight output with secrets redacted |
+| Service boot/restart | systemd status and restart test |
+| Persistent DB path | Automation DB resolves under `/var/lib/rf983` |
+| Backup creation | Timestamped ZIP, mode 0600 |
+| Backup integrity | `restore_bundle.py --verify-only` succeeds |
+| Restore | Disposable restore test and verified rows/state |
+| Stream continuity | Timed soak report from a real listener URL |
+| Audio correctness | Independent decode/playback test |
+| Concurrent listeners | Load-test results and resource metrics |
+| Long-duration operation | Timestamped soak and recovery evidence |

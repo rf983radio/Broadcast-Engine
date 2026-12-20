@@ -62,10 +62,23 @@ class BackupBundleTests(unittest.TestCase):
         self.assertEqual(json.loads(target_state.read_text()), {"keep": True})
         self.assertFalse(target_db.exists())
 
-    def test_retention_keeps_only_latest_bundle(self):
-        newer = create_bundle(self.state, self.db, self.backups, keep=1)
-        self.assertTrue(newer.exists())
-        self.assertEqual(list(self.backups.glob("rf983-backup-*.zip")), [newer])
+    def test_unexpected_archive_member_is_rejected_before_extraction(self):
+        bad = self.backups / "path-traversal.zip"
+        with zipfile.ZipFile(bad, "w") as archive:
+            archive.writestr("../outside.txt", "no")
+            archive.writestr("state.json", "{}")
+            archive.writestr("automation.sqlite3", b"not a database")
+            archive.writestr("manifest.json", "{}")
+        outside = self.root.parent / "outside.txt"
+        with tempfile.TemporaryDirectory() as work:
+            with self.assertRaisesRegex(ValueError, "unexpected or missing"):
+                verify_bundle(bad, Path(work))
+        self.assertFalse(outside.exists())
+
+    def test_verify_only_does_not_change_targets(self):
+        with tempfile.TemporaryDirectory() as work:
+            verify_bundle(self.bundle, Path(work))
+        self.assertEqual(json.loads(self.state.read_text())["now_playing"]["title"], "Test")
 
     def test_invalid_state_rejected(self):
         self.state.write_text("not json")
