@@ -5,16 +5,15 @@ from datetime import datetime, timezone
 from typing import Any
 
 from automation import AutomationError, AutomationStore, NEWS_LANGUAGE, parse_time
+from audit_integrity import append_audit
 
 
 def _audit(store: AutomationStore, action: str, resource: str, resource_id: str,
            details: dict[str, Any] | None = None) -> None:
-    with store._connect() as db:
-        db.execute(
-            "INSERT INTO operator_audit(at,action,resource,resource_id,details_json) VALUES(?,?,?,?,?)",
-            (datetime.now(timezone.utc).isoformat(), action, resource, resource_id,
-             __import__("json").dumps(details or {}, ensure_ascii=False, sort_keys=True)),
-        )
+    append_audit(
+        store, action=action, resource=resource, resource_id=resource_id,
+        details=details or {}, at=datetime.now(timezone.utc).isoformat(),
+    )
 
 
 def list_playlists(store: AutomationStore) -> list[dict[str, Any]]:
@@ -209,9 +208,17 @@ def list_audit(store: AutomationStore, limit: int = 50) -> list[dict[str, Any]]:
             (limit,),
         ).fetchall()
     import json
+
+    def safe_details(raw: str) -> dict[str, Any]:
+        try:
+            value = json.loads(raw)
+        except (TypeError, ValueError):
+            return {"integrity_error": "malformed_details_json"}
+        return value if isinstance(value, dict) else {"integrity_error": "details_not_object"}
+
     return [{"id": r["id"], "at": r["at"], "action": r["action"],
              "resource": r["resource"], "resource_id": r["resource_id"],
-             "details": json.loads(r["details_json"])} for r in rows]
+             "details": safe_details(r["details_json"])} for r in rows]
 
 
 def schedule_report(store: AutomationStore, start_value: str, end_value: str) -> dict[str, Any]:
