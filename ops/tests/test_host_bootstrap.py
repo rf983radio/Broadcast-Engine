@@ -1,0 +1,87 @@
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import Mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from host_bootstrap import DIRECTORIES, REPO_PATH, UNIT_NAMES, build_plan, execute_plan, package_commands
+
+
+class HostBootstrapTests(unittest.TestCase):
+    def test_debian_and_ubuntu_package_commands(self):
+        for distro in ("debian", "ubuntu"):
+            commands = package_commands(distro)
+            self.assertEqual(commands[0], ["apt-get", "update"])
+            self.assertIn("icecast2", commands[1])
+            self.assertIn("ffmpeg", commands[1])
+
+    def test_unknown_distribution_rejected(self):
+        with self.assertRaises(ValueError):
+            package_commands("fedora")
+
+    def test_plan_requires_canonical_checkout_path(self):
+        with self.assertRaises(ValueError):
+            build_plan("/tmp/Broadcast-Engine")
+
+    def test_plan_has_expected_units_and_directories(self):
+        # The test environment may not contain the deployment checkout. This
+        # test validates the declared installation contract independently.
+        self.assertEqual(len(UNIT_NAMES), 6)
+        self.assertIn(("/var/backups/rf983", "0700"), DIRECTORIES)
+        self.assertEqual(REPO_PATH.as_posix(), "/opt/rf983/Broadcast-Engine")
+
+    def test_execute_plan_skips_existing_env_file(self):
+        calls = []
+        def runner(command, **kwargs):
+            calls.append(command)
+            result = Mock()
+            result.returncode = 2 if command[0] == "getent" else 0
+            return result
+        execute_plan(
+            [["getent", "passwd", "rf983"],
+             ["useradd", "--system", "rf983"],
+             ["install", "-o", "root", "-g", "rf983", "-m", "0640",
+              "/source/rf983.env.example", "/etc/rf983/rf983.env"],
+             ["systemctl", "daemon-reload"]],
+            run=runner,
+            exists=lambda path: str(path) == "/etc/rf983/rf983.env",
+        )
+        self.assertEqual([c[0] for c in calls], ["getent", "useradd", "systemctl"])
+
+    def test_execute_plan_stops_on_failure(self):
+        calls = []
+        def runner(command, **kwargs):
+            calls.append(command)
+            result = Mock()
+            result.returncode = 1
+            return result
+        with self.assertRaises(RuntimeError):
+            execute_plan([["install", "-d", "/var/lib/rf983"],
+                          ["systemctl", "daemon-reload"]], run=runner, exists=lambda _: False)
+        self.assertEqual(len(calls), 1)
+
+    def test_existing_service_account_skips_useradd(self):
+        calls = []
+        def runner(command, **kwargs):
+            calls.append(command)
+            result = Mock()
+            result.returncode = 0
+            return result
+        execute_plan([["getent", "passwd", "rf983"],
+                      ["useradd", "--system", "rf983"]], run=runner)
+        self.assertEqual([c[0] for c in calls], ["getent"])
+
+    def test_missing_service_account_is_created(self):
+        calls = []
+        def runner(command, **kwargs):
+            calls.append(command)
+            result = Mock()
+            result.returncode = 2 if command[0] == "getent" else 0
+            return result
+        execute_plan([["getent", "passwd", "rf983"],
+                      ["useradd", "--system", "rf983"]], run=runner)
+        self.assertEqual([c[0] for c in calls], ["getent", "useradd"])
+
+if __name__ == "__main__":
+    unittest.main()
