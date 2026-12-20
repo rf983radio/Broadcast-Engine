@@ -2,24 +2,31 @@
 
 ## Part 2 development status
 
-The repository now has an initial control API and a separate automation domain core. It is **not yet a functioning audio broadcast engine**: it does not create, encode, relay, or host an audio stream.
+The repository contains a dependency-free operator control API and SQLite automation domain. It is **not yet a functioning audio broadcast engine**: it does not create, encode, relay, or host an audio stream.
 
 ## Implemented
 
 - Dependency-free Python HTTP control API with health and now-playing read endpoints.
-- Operator-token protected playlist, programme, news and metadata writes.
-- JSON state persistence for the initial control API.
-- SQLite automation store for tracks, ordered playlists, programmes, news and playback history.
-- Media path validation that rejects path traversal, missing/empty files and unsupported extensions.
-- Multilingual playlist track metadata and recent-track cooldown rotation.
-- Malayalam-only news records and news-over-programme schedule priority.
-- Programme playlist selection using timezone-aware one-off schedule windows.
-- Single next-play decision planner and optional validated fallback selection.
-- Unit test suite and GitHub Actions workflow for Python 3.11 and 3.12.
+- Operator-token protected v2 automation routes.
+- SQLite catalogue for tracks, ordered playlists, programmes, Malayalam news, playback history and operator audit events.
+- Media path validation against traversal, missing/empty files and unsupported extensions.
+- Multilingual playlist metadata and recent-track cooldown rotation.
+- Malayalam-only news scheduling and news-over-programme priority.
+- One-off timezone-aware programme windows and playlist selection.
+- Weekly recurring programme rules with local timezone, effective dates and overnight windows.
+- Bounded recurring occurrence expansion, overlap reports and recurring playlist selection in the next-play planner.
+- Schedule reports with overlapping-programme warnings.
+- Validated create, update and delete operations for tracks, playlists, programmes and news.
+- Audit feed for operator mutations; deleting a playlist referenced by a programme is rejected.
+- Responsive local Operator Studio at `/operator`, with catalogue, playlist, one-off programme, recurring programme and Malayalam-news controls, schedule conflict reports and audit history.
+- Dry-run next-play preview and media-library validation.
+- Integrity-checked JSON/SQLite backup and restore utilities.
+- FFmpeg-backed media inventory, metadata probe and full decode audit (requires FFmpeg/ffprobe).
+- Deployment prerequisite preflight, including protected token/configuration checks and SQLite integrity checks.
 
 ## Run the control API locally
 
-Python 3.11+ is recommended. No third-party packages are required.
+Python 3.11+ is recommended. No third-party packages are required for the control API.
 
 ```sh
 export RF983_OPERATOR_TOKEN='replace-with-a-long-random-secret'
@@ -28,33 +35,45 @@ export RF983_PORT='8783'
 python engine/server.py
 ```
 
-All write requests require `Authorization: Bearer <token>`. Keep the service bound to localhost until a properly secured deployment/reverse-proxy design is completed. Never commit the token.
+All operator routes require `Authorization: Bearer <token>`. Keep the service bound to localhost until a properly secured deployment/reverse-proxy design is completed. Never commit the token.
 
 ## Automation core
 
 See [Part 2 Automation Core](docs/part-2-automation-core.md).
 
-The automation domain is exposed through authenticated `/api/v2` operator routes. Playlist and schedule reports are read-only operational views; the preview endpoint only returns a planning decision and never starts playback.
+Start the server and open `http://127.0.0.1:8783/operator` for the local Operator Studio. The automation API is a control and planning layer. Its preview endpoint returns a decision; it does not start playback or write playback history. The operator audit feed records resource mutations and changed field names, not credentials or submitted field values.
+
+## Part 3 operations kit
+
+See [Part 3 Operations Runbook](ops/PART3-OPERATIONS.md) for persistent data paths, fail-closed deployment preflight, hardened systemd startup, scheduled integrity-checked backups, verify-only restore, single-connection stream soak testing and bounded concurrent-listener smoke tests.
+
+See [Media audit and deployment preflight](ops/MEDIA_AND_PREFLIGHT.md) for the FFmpeg-backed media decode audit and the deployment prerequisite checker. Media audit is a point-in-time integrity check, not proof of successful streaming.
+
+Backup bundles include JSON state and SQLite data, not media files. Stream checks measure byte delivery only; they do not decode audio or certify listener capacity. These tools do not constitute a live stream or completed cloud deployment.
 
 ## Tests
 
 ```sh
 python -m compileall -q engine ops
 python -m unittest discover -s engine/tests -v
+python -m unittest discover -s ops/tests -v
 ```
 
-GitHub Actions runs the repository's configured Python compile and unit-test checks.
+GitHub Actions runs engine and operations tests on Python 3.10–3.13.
 
-## Known limitations and remaining Part 2 work
+## Known limitations and remaining work
 
 - No audio pipeline, public stream endpoint or website integration is implemented.
 - The website repository currently contains only its README; no Part 1 website source is available to preserve or integrate.
-- Automation domain logic is not yet wired into the HTTP API.
-- No recurring schedule rules, programme/news editing or deletion endpoints, browser-based operator studio, full user/session authentication, or role management yet. Schedule conflict reports are advisory and do not automatically resolve overlapping programmes.
-- Media audit is available in `ops/media_audit.py` (requires FFmpeg/ffprobe) to probe and fully decode supported files; this is a point-in-time integrity check, not proof of successful streaming.
-- No live playback, crossfade, automatic transitions, fallback handoff, stream recovery or exactly-one-process enforcement yet. The new deployment preflight checks prerequisites but does not implement or prove the audio pipeline.
+- Recurring programme planning and the Operator Studio are control/planning features, not connected to playback.
+- Schedule conflict reports are advisory; operators must resolve overlapping programmes.
+- Media audit verifies supported files can be probed and decoded; it does not verify copyright, language, editorial suitability, loudness, clipping or subjective quality.
+- No live playback, crossfade, automatic transitions, fallback handoff, stream recovery or exactly-one-output-process enforcement yet.
 - News language is an operator-supplied `ml` label; audio-language verification is not implemented.
 - SQLite is intended for one local engine process; multi-process concurrency and backup/restore need operational testing.
-- The initial API uses a shared bearer token, not a full session system. HTTPS, secret rotation, rate limiting, browser-session protections and security review are required before network exposure.
+- The API uses a shared bearer token, not a full session system. HTTPS, secret rotation, rate limiting, browser-session protections and security review are required before network exposure.
+- Backup bundles do not include media files or off-host recovery.
+- The stream soak and listener tools check byte delivery only; they do not decode audio or certify capacity.
+- systemd units, timer behaviour, backup restore and stream tests still require validation on the actual target host.
 
-Do not interpret passing domain/API tests as proof of a live broadcast or 24/7 reliability. Cloud deployment and production launch remain Part 3 work.
+Passing domain/API/operations tests is not proof of a live broadcast or 24/7 reliability. Cloud deployment and production launch remain gated by the missing website and audio pipeline.
