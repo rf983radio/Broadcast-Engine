@@ -10,6 +10,7 @@ The repository contains a dependency-free operator control API, SQLite automatio
 - Operator-token protected v2 automation routes.
 - SQLite catalogue for tracks, ordered playlists, programmes, Malayalam news, playback history and operator audit events.
 - Media path validation against traversal, missing/empty files and unsupported extensions.
+- Optional FFprobe-backed media integrity preflight with bounded per-file timeouts, audio-stream checks and sanitized reports.
 - Multilingual playlist metadata and recent-track cooldown rotation.
 - Malayalam-only news scheduling and news-over-programme priority.
 - Schedule-aware playout that checks for due Malayalam news during active media and preempts it without reconnecting the persistent Icecast encoder.
@@ -66,6 +67,8 @@ See [Part 3 Operations Runbook](ops/PART3-OPERATIONS.md) for:
 
 These are host-readiness tools, not an audio broadcaster or a completed cloud deployment. Backup bundles do not include media files; media needs a separately approved, rights-aware storage and backup plan.
 
+Run `python3 ops/media_preflight.py /var/lib/rf983/media` before enabling a new media batch. The optional FFprobe check detects supported files that do not contain a plausible audio stream; see [Media Integrity Preflight](docs/media-integrity-preflight.md). It does not verify language, rights, audio quality or public listener playback.
+
 
 ## Tests
 
@@ -83,7 +86,7 @@ GitHub Actions runs engine and operations tests on Python 3.10–3.13.
 - The public website source is present in the separate RF983-Radio repository. Live website-to-engine integration still depends on deployed API/stream URLs, CORS configuration, and target-host validation.
 - Scheduled programme playlist changes take effect at media-item boundaries; due Malayalam news can preempt active media within the bounded schedule polling interval. Exact timing and target-host behaviour still require live validation.
 - Schedule conflict reports are advisory; operators must resolve overlapping programmes.
-- No media decoder/codec validation; extension and file checks do not prove a file can play.
+- The optional FFprobe preflight validates audio-stream structure when installed, but the normal catalogue still performs filesystem checks only. It does not prove that content is the intended language or that the file will play correctly through the live encoder.
 - No crossfade, loudness normalization, operator skip/pause controls or distributed single-publisher enforcement. Dynamic Icecast metadata requires host-configured admin credentials and validation against the actual server. PCM silence and clipping monitoring are local decoded-PCM diagnostics, not external listener measurements; they do not normalise gain or repair clipped source audio. Publisher restart backoff is process-local and still needs real-host failure testing.
 - Health and incident history are recorded on authenticated health polls; there is no background alerting or listener-side stream decoder.
 - News language is an operator-supplied `ml` label; audio-language verification is not implemented.
