@@ -29,7 +29,8 @@ class SelfHostedPreflightTests(unittest.TestCase):
 
     def preflight(self, **kwargs):
         return run_preflight(self.env, which=self.which, run=self.run,
-                             python_version=(3, 12), **kwargs)
+                             python_version=(3, 12), is_dir=lambda path: True,
+                             access=lambda path, mode: True, **kwargs)
 
     def test_complete_private_host_passes(self):
         report = self.preflight()
@@ -93,8 +94,10 @@ class SelfHostedPreflightTests(unittest.TestCase):
         self.assertFalse(next(x for x in report["checks"] if x["name"] == "icecast_service")["ok"])
 
     def test_missing_data_directory_fails(self):
-        with unittest.mock.patch("self_hosted_preflight.Path.is_dir", return_value=False):
-            self.assertFalse(self.preflight()["ready"])
+        report = run_preflight(self.env, which=self.which, run=self.run,
+                               python_version=(3, 12), is_dir=lambda path: False,
+                               access=lambda path, mode: True)
+        self.assertFalse(report["ready"])
 
     def test_missing_mp3_encoder_fails(self):
         def no_encoder(args, **kwargs):
