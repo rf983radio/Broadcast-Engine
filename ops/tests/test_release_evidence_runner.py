@@ -1,0 +1,64 @@
+import json,os,stat,sys,tempfile,unittest
+from pathlib import Path
+from unittest.mock import patch
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from release_evidence_runner import _private_directory,_write_json,run_release_checks
+
+class ReleaseEvidenceRunnerTests(unittest.TestCase):
+    def test_rejects_non_http_listener(self):
+        with tempfile.TemporaryDirectory() as root:
+            media=Path(root)/"media"; media.mkdir()
+            with self.assertRaises(ValueError): run_release_checks(stream_url="icecast://localhost/live",media_root=media,output_dir=Path(root)/"out")
+    def test_rejects_embedded_credentials(self):
+        with tempfile.TemporaryDirectory() as root:
+            media=Path(root)/"media"; media.mkdir()
+            with self.assertRaises(ValueError): run_release_checks(stream_url="https://user:secret@example.test/live",media_root=media,output_dir=Path(root)/"out")
+    def test_rejects_missing_media_root(self):
+        with tempfile.TemporaryDirectory() as root:
+            with self.assertRaises(ValueError): run_release_checks(stream_url="https://radio.example/live",media_root=Path(root)/"missing",output_dir=Path(root)/"out")
+    def test_rejects_insecure_existing_evidence_directory(self):
+        if os.name!="posix": self.skipTest("POSIX permissions")
+        with tempfile.TemporaryDirectory() as root:
+            output=Path(root)/"out"; output.mkdir(mode=0o755); output.chmod(0o755)
+            with self.assertRaises(PermissionError): _private_directory(output)
+    def test_json_report_is_owner_only_and_atomic(self):
+        with tempfile.TemporaryDirectory() as root:
+            target=Path(root)/"report.json"; _write_json(target,{"ok":True})
+            self.assertEqual(json.loads(target.read_text()),{"ok":True})
+            self.assertFalse(target.with_name("report.json.tmp").exists())
+            if os.name=="posix": self.assertEqual(stat.S_IMODE(target.stat().st_mode),0o600)
+    def test_runs_all_six_producers_and_gate(self):
+        with tempfile.TemporaryDirectory() as root:
+            media=Path(root)/"media"; media.mkdir(); output=Path(root)/"evidence"
+            def fake(command,env,timeout,stdout=None):
+                name=Path(command[1]).name
+                if name=="host_acceptance.py": stdout.write(json.dumps({"ok":True,"checks":[]})); return 0
+                if name=="continuous_monitor.py":
+                    _write_json(Path(command[command.index("--report")+1]),{"ok":True,"checked_at":"2026-12-20T00:00:00+00:00"}); return 0
+                if name in {"stream_soak_test.py","listener_load_test.py","media_audit.py","audio_stream_probe.py"}:
+                    flag="--json-out" if "--json-out" in command else "--report"
+                    _write_json(Path(command[command.index(flag)+1]),{"ok":True}); return 0
+                if name=="production_gate.py":
+                    _write_json(Path(command[command.index("--report")+1]),{"decision":"GO"}); return 0
+                raise AssertionError(name)
+            with patch("release_evidence_runner._run",side_effect=fake) as call:
+                result=run_release_checks(stream_url="https://radio.example/stream",media_root=media,output_dir=output,env={"PATH":os.environ.get("PATH","")})
+            self.assertTrue(result["ok"]); self.assertEqual(call.call_count,7)
+            self.assertEqual(len(result["steps"]),6); self.assertTrue(Path(result["decision_report"]).is_file())
+    def test_nonzero_producer_forces_failed_evidence(self):
+        with tempfile.TemporaryDirectory() as root:
+            media=Path(root)/"media"; media.mkdir(); output=Path(root)/"evidence"
+            def fake(command,env,timeout,stdout=None):
+                name=Path(command[1]).name
+                if name=="host_acceptance.py": stdout.write(json.dumps({"ok":True,"checks":[]})); return 1
+                if name=="production_gate.py":
+                    host=Path(command[command.index("--host-report")+1])
+                    self.assertFalse(json.loads(host.read_text())["ok"])
+                    _write_json(Path(command[command.index("--report")+1]),{"decision":"NO_GO"}); return 1
+                flag="--json-out" if "--json-out" in command else "--report"
+                _write_json(Path(command[command.index(flag)+1]),{"ok":True}); return 0
+            with patch("release_evidence_runner._run",side_effect=fake):
+                result=run_release_checks(stream_url="https://radio.example/stream",media_root=media,output_dir=output,env={"PATH":os.environ.get("PATH","")})
+            self.assertFalse(result["ok"])
+
+if __name__=="__main__": unittest.main()

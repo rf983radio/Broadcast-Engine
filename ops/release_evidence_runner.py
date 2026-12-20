@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Run RF983's six production evidence checks and produce one redacted decision."""
+from __future__ import annotations
+import argparse, json, os, stat, subprocess, sys
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import urlsplit
+ROOT=Path(__file__).resolve().parents[1]
+OPS=ROOT/"ops"
+
+def _private_directory(path:Path)->None:
+    if path.is_symlink(): raise PermissionError("evidence directory must not be a symbolic link")
+    path.mkdir(parents=True,exist_ok=True,mode=0o700)
+    if os.name=="posix" and stat.S_IMODE(path.stat().st_mode)&0o077:
+        raise PermissionError("evidence directory must be owner-only (mode 0700)")
+
+def _write_json(path:Path,payload:dict)->None:
+    temp=path.with_name(path.name+".tmp")
+    fd=os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+    try:
+        with os.fdopen(fd,"w",encoding="utf-8") as handle:
+            json.dump(payload,handle,ensure_ascii=False,indent=2); handle.write("\n")
+            handle.flush(); os.fsync(handle.fileno())
+        os.replace(temp,path)
+        if os.name=="posix": os.chmod(path,0o600)
+    finally: temp.unlink(missing_ok=True)
+
+def _load_json(path:Path)->dict:
+    with path.open("r",encoding="utf-8") as handle: value=json.load(handle)
+    if not isinstance(value,dict): raise ValueError("report must be a JSON object")
+    return value
+
+def _run(command:list[str],env:dict[str,str],timeout:int,stdout=None)->int:
+    previous=os.umask(0o077)
+    try:
+        result=subprocess.run(command,env=env,stdin=subprocess.DEVNULL,
+            stdout=stdout if stdout is not None else subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,timeout=timeout,check=False)
+        return result.returncode
+    finally: os.umask(previous)
+
+def _failed_report(name:str,code:int|None=None)->dict:
+    detail="check did not produce a valid report" if code is None else "check process returned a non-zero exit status"
+    return {"ok":False,"generated_at":datetime.now(timezone.utc).isoformat(),
+            "checks":[{"name":name,"ok":False,"detail":detail}]}
+
+def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
+        soak_seconds:int=300,listeners:int=5,audio_seconds:int=30,
+        command_timeout:int=7200,env:dict[str,str]|None=None)->dict:
+    """Run all evidence producers in a fresh private directory and invoke the gate."""
+    parsed=urlsplit(stream_url)
+    if parsed.scheme not in {"http","https"} or not parsed.hostname:
+        raise ValueError("STREAM_URL must be an absolute HTTP(S) listener URL")
+    if parsed.username or parsed.password: raise ValueError("STREAM_URL must not contain embedded credentials")
+    if not media_root.is_dir(): raise ValueError("media root must be an existing directory")
+    if not 1<=soak_seconds<=86400 or not 2<=listeners<=100:
+        raise ValueError("soak/listener thresholds are outside supported bounds")
+    if not 20<=audio_seconds<=3600: raise ValueError("audio_seconds must be between 20 and 3600")
+    if not max(60,soak_seconds+30,audio_seconds+35)<=command_timeout<=86400:
+        raise ValueError("command_timeout must cover selected checks and be <= 86400")
+    _private_directory(output_dir)
+    run_dir=output_dir/("run-"+datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ"))
+    _private_directory(run_dir)
+    child_env=dict(os.environ if env is None else env); child_env["STREAM_URL"]=stream_url
+    py=sys.executable
+    files={k:run_dir/(k+".json") for k in ("host","monitor","soak","listeners","media","audio","decision")}
+    steps=[]
+    host_tmp=run_dir/"host.stdout.tmp"
+    with host_tmp.open("x",encoding="utf-8") as handle:
+        try: code=_run([py,str(OPS/"host_acceptance.py")],child_env,min(command_timeout,120),stdout=handle)
+        except subprocess.TimeoutExpired: code=124
+    try:
+        report=_load_json(host_tmp)
+        if code!=0: report["ok"]=False
+        _write_json(files["host"],report)
+    except (OSError,ValueError,json.JSONDecodeError): _write_json(files["host"],_failed_report("host_acceptance",code))
+    finally: host_tmp.unlink(missing_ok=True)
+    steps.append({"name":"host_acceptance","exit_code":code})
+    commands=[
+      ("monitor",[py,str(OPS/"continuous_monitor.py"),"--once","--report",str(files["monitor"])],120),
+      ("soak",[py,str(OPS/"stream_soak_test.py"),"--duration",str(soak_seconds),"--report",str(files["soak"])],min(command_timeout,soak_seconds+45)),
+      ("listeners",[py,str(OPS/"listener_load_test.py"),"--listeners",str(listeners),"--report",str(files["listeners"])],min(command_timeout,120)),
+      ("media",[py,str(OPS/"media_audit.py"),str(media_root),"--json-out",str(files["media"])],command_timeout),
+      ("audio",[py,str(OPS/"audio_stream_probe.py"),"--duration",str(audio_seconds),"--timeout",str(audio_seconds+15),"--report",str(files["audio"])],min(command_timeout,audio_seconds+30))]
+    for name,command,timeout in commands:
+        try: code=_run(command,child_env,timeout)
+        except subprocess.TimeoutExpired: code=124
+        try:
+            report=_load_json(files[name])
+            if code!=0:
+                report["ok"]=False
+                if name=="monitor":
+                    report["checks"]=[{"name":"runner_exit","ok":False,"detail":"monitor process failed"}]
+                elif name=="media":
+                    total=report.get("total")
+                    if isinstance(total,int) and not isinstance(total,bool) and total>0:
+                        report["passed"]=0
+                        report["failed"]=total
+            _write_json(files[name],report)
+        except (OSError,ValueError,json.JSONDecodeError): _write_json(files[name],_failed_report(name,code))
+        steps.append({"name":name,"exit_code":code})
+    gate=[py,str(OPS/"production_gate.py"),
+      "--host-report",str(files["host"]),"--monitor-report",str(files["monitor"]),
+      "--soak-report",str(files["soak"]),"--listener-report",str(files["listeners"]),
+      "--media-report",str(files["media"]),"--audio-report",str(files["audio"]),
+      "--min-soak-seconds",str(soak_seconds),"--min-listeners",str(listeners),
+      "--min-audio-seconds",str(audio_seconds),"--report",str(files["decision"])]
+    try: gate_code=_run(gate,child_env,120)
+    except subprocess.TimeoutExpired: gate_code=124
+    try: decision=_load_json(files["decision"])
+    except (OSError,ValueError,json.JSONDecodeError):
+        decision=_failed_report("production_gate",gate_code); _write_json(files["decision"],decision); gate_code=2
+    return {"ok":gate_code==0 and decision.get("decision")=="GO","gate_exit_code":gate_code,
+      "steps":steps,"decision_report":str(files["decision"]),"evidence_directory":str(run_dir),
+      "note":"Evidence files are private local artifacts; review them on the RF983 host."}
+
+def main()->int:
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--media-root",default="/var/lib/rf983/media")
+    parser.add_argument("--output-dir",default="/var/lib/rf983/release-evidence")
+    parser.add_argument("--soak-seconds",type=int,default=300)
+    parser.add_argument("--listeners",type=int,default=5)
+    parser.add_argument("--audio-seconds",type=int,default=30)
+    parser.add_argument("--command-timeout",type=int,default=7200)
+    args=parser.parse_args()
+    try:
+        result=run_release_checks(stream_url=os.environ.get("STREAM_URL","").strip(),
+          media_root=Path(args.media_root),output_dir=Path(args.output_dir),
+          soak_seconds=args.soak_seconds,listeners=args.listeners,
+          audio_seconds=args.audio_seconds,command_timeout=args.command_timeout)
+    except (OSError,ValueError) as exc:
+        print(f"RF983 release checks could not start: {exc}",file=sys.stderr); return 2
+    print(json.dumps(result,indent=2)); return 0 if result["ok"] else 1
+
+if __name__=="__main__": raise SystemExit(main())
