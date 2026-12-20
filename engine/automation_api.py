@@ -14,6 +14,7 @@ from recurring import RecurringScheduleStore
 from playout_status import RuntimeStatus
 from health import IncidentLedger, evaluate
 from stream_probe import probe_stream
+from audit_integrity import verify_audit_chain
 
 ROOT = Path(__file__).resolve().parent
 STORE = AutomationStore(
@@ -33,6 +34,10 @@ def dispatch(method: str, raw_path: str, body: dict | None = None):
         return None
     body = body or {}
     try:
+        if method in {"POST", "PUT", "PATCH", "DELETE"}:
+            integrity = verify_audit_chain(STORE)
+            if not integrity["valid"]:
+                return 503, {"error": "operator audit integrity verification failed; mutations are disabled"}
         if method == "GET" and path == "/api/v2/stream/probe":
             stream_url = os.environ.get("RF983_PUBLIC_STREAM_URL", "")
             if not stream_url:
@@ -77,6 +82,8 @@ def dispatch(method: str, raw_path: str, body: dict | None = None):
             return 200, RECURRING.report(start, end)
         if method == "GET" and path == "/api/v2/news":
             return 200, {"items": list_news(STORE)}
+        if method == "GET" and path == "/api/v2/audit/verify":
+            return 200, verify_audit_chain(STORE)
         if method == "GET" and path == "/api/v2/audit":
             params = parse_qs(parsed.query)
             limit = int((params.get("limit") or ["50"])[0])
@@ -105,9 +112,12 @@ def dispatch(method: str, raw_path: str, body: dict | None = None):
                 body.get("title"), body.get("artist"), body.get("language"),
                 body.get("category"), body.get("path"), body.get("duration_seconds")
             )
+            _audit(STORE, "create", "track", track.id,
+                   {"fields": ["title", "artist", "language", "category", "path", "duration_seconds"]})
             return 201, {"item": asdict(track)}
         if method == "POST" and path == "/api/v2/playlists":
             playlist_id = STORE.create_playlist(body.get("name"), body.get("track_ids", []))
+            _audit(STORE, "create", "playlist", playlist_id, {"fields": ["name", "track_ids"]})
             return 201, {"id": playlist_id}
         if method == "POST" and path == "/api/v2/programmes":
             programme_id = STORE.add_programme(
@@ -115,6 +125,8 @@ def dispatch(method: str, raw_path: str, body: dict | None = None):
                 body.get("timezone", "Asia/Kolkata"), body.get("playlist_id"),
                 body.get("description", "")
             )
+            _audit(STORE, "create", "programme", programme_id,
+                   {"fields": ["title", "start_at", "end_at", "timezone", "playlist_id", "description"]})
             return 201, {"id": programme_id}
         if method == "POST" and path == "/api/v2/recurring-programmes":
             item = RECURRING.create(
@@ -132,6 +144,8 @@ def dispatch(method: str, raw_path: str, body: dict | None = None):
                 body.get("title"), body.get("path"), body.get("start_at"),
                 body.get("duration_seconds"), body.get("language", "ml")
             )
+            _audit(STORE, "create", "news", news_id,
+                   {"fields": ["title", "path", "start_at", "duration_seconds", "language"]})
             return 201, {"id": news_id, "language": "ml"}
         parts = [unquote(part) for part in path.split("/") if part]
         if len(parts) == 4 and parts[:3] == ["api", "v2", "recurring-programmes"] and method in {"PUT", "PATCH"}:
