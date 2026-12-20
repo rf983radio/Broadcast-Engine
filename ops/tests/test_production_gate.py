@@ -150,7 +150,6 @@ class ProductionGateTests(unittest.TestCase):
                 self.evaluate(max_silence_seconds=value)
 
     def test_accepts_24_hour_minimum_decode_threshold(self):
-        # The evidence fixture must meet the same 24-hour threshold being tested.
         self.evidence["audio"]["duration_requested_seconds"] = 86400
         self.evidence["audio"]["duration_decoded_seconds"] = 86400
         result = self.evaluate(min_audio_seconds=86400)
