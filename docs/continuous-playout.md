@@ -140,3 +140,18 @@ The Operator Studio displays the reported level and silence warning. The
 health API marks sustained silence as degraded and records it in the incident
 ledger when `/api/v2/health` is polled. Monitoring remains request-driven;
 there is no independent background alerting or external stream decoder yet.
+
+## Public stream verification
+
+The authenticated `GET /api/v2/stream/probe` route performs a bounded sample
+request to the host-configured `RF983_PUBLIC_STREAM_URL`. It reports HTTP status,
+content type, bytes received, time to sample, and whether the sample contains
+an MP3 frame or Ogg container signature. It never returns or stores audio bytes.
+The URL is configured on the engine host, not supplied by the API caller.
+
+The Operator Studio exposes an on-demand probe button. The endpoint returns
+503 when no public stream URL is configured. A successful probe demonstrates
+that a sample was delivered and had a recognisable container/frame signature;
+it does not decode the audio, verify programme correctness, test all listener
+networks, measure capacity, or establish continuous uptime. The probe is not
+a background monitor and does not automatically create incidents.
