@@ -213,9 +213,9 @@ The static unit audit cannot detect local systemd drop-in overrides. Run `python
 ## Part 17 — systemd stalled-playout watchdog
 
 The continuous playout service is a systemd `Type=notify` unit with a
-30-second watchdog. The runtime reports readiness after the local publisher
-survives startup and sends progress heartbeats during active playout, scheduling
-and idle waits. A blocked local loop is terminated and restarted by systemd;
+30-second watchdog. The runtime reports readiness after its local supervisor initializes,
+even while Icecast is temporarily unavailable, and sends progress heartbeats
+during publisher retries, active playout, scheduling and idle waits. A blocked local loop is terminated and restarted by systemd;
 ordinary publisher failures continue to use the runtime's bounded retry policy.
 This does not restart playout for a listener-only watchdog failure and does not
 prove that public audio is healthy. After updating the host checkout, run
