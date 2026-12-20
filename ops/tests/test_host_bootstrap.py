@@ -29,8 +29,9 @@ class HostBootstrapTests(unittest.TestCase):
     def test_plan_has_expected_units_and_directories(self):
         # The test environment may not contain the deployment checkout. This
         # test validates the declared installation contract independently.
-        self.assertEqual(len(UNIT_NAMES), 6)
+        self.assertEqual(len(UNIT_NAMES), 8)
         self.assertIn(("/var/backups/rf983", "0700"), DIRECTORIES)
+        self.assertIn(("/var/backups/rf983/media", "0700"), DIRECTORIES)
         self.assertEqual(REPO_PATH.as_posix(), "/opt/rf983/Broadcast-Engine")
 
     def test_execute_plan_skips_existing_env_file(self):
