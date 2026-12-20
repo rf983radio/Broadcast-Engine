@@ -252,6 +252,18 @@ class EngineApiTests(unittest.TestCase):
         status, _ = self.request("/api/v2/tracks/not-real", "DELETE", auth=False)
         self.assertEqual(status, 401)
 
+    def test_playout_commands_require_auth_and_target_live_track(self):
+        from playout_status import RuntimeStatus
+        status_path = Path(os.environ["RF983_PLAYOUT_STATUS_FILE"])
+        RuntimeStatus(status_path).update("playing", item_id="live-track-1", title="Live Song")
+        self.assertEqual(self.request("/api/v2/playout/commands", "POST", {"action": "skip"}, auth=False)[0], 401)
+        code, queued = self.request("/api/v2/playout/commands", "POST", {"action": "skip"})
+        self.assertEqual(code, 202)
+        self.assertEqual(queued["target_item_id"], "live-track-1")
+        self.assertEqual(self.request("/api/v2/playout/commands", "POST", {"action": "pause"})[0], 400)
+        self.assertEqual(self.request("/api/v2/playout/commands/latest", auth=False)[0], 401)
+        self.assertEqual(self.request("/api/v2/playout/commands/latest")[0], 200)
+
     def test_monitor_api_requires_auth_and_returns_unavailable(self):
         self.assertEqual(self.request("/api/v2/monitor/status", auth=False)[0], 401)
         status, payload = self.request("/api/v2/monitor/status")
