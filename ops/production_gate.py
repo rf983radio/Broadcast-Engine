@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -58,13 +59,15 @@ def _check(report: dict, name: str) -> dict:
 
 def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
                       max_age_hours: float = 24, min_soak_seconds: float = 300,
-                      min_listeners: int = 2) -> dict:
+                      min_listeners: int = 2,
+                      min_audio_seconds: float = 20) -> dict:
     """Return a redacted go/no-go report; no source payloads or URLs are copied."""
     current = now or datetime.now(timezone.utc)
     if current.tzinfo is None:
         raise ValueError("now must be timezone-aware")
-    if max_age_hours <= 0 or min_soak_seconds <= 0 or min_listeners < 2:
-        raise ValueError("age, soak and listener thresholds must be positive (minimum two listeners)")
+    if (max_age_hours <= 0 or min_soak_seconds <= 0 or min_listeners < 2
+            or not 1 <= min_audio_seconds <= 3600):
+        raise ValueError("age, soak and audio thresholds must be positive; minimum two listeners required")
     max_age = timedelta(hours=max_age_hours)
     results: list[dict[str, Any]] = []
 
@@ -127,19 +130,38 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
     except (TypeError, ValueError, OverflowError):
         add("media_decode_audit", False, "media audit counts are invalid")
 
+    audio = evidence.get("audio", {})
+    try:
+        _fresh(audio.get("checked_at"), "public audio decode", current, max_age)
+        requested = float(audio.get("duration_requested_seconds", 0))
+        decoded = float(audio.get("duration_decoded_seconds", 0))
+        audio_ok = (
+            audio.get("ok") is True
+            and audio.get("audio_decoded") is True
+            and math.isfinite(requested) and math.isfinite(decoded)
+            and min_audio_seconds <= requested <= 3600
+            and decoded >= requested * 0.90
+        )
+        add("public_audio_decode", audio_ok,
+            f"{decoded:.1f}/{requested:.1f} seconds decoded" if audio_ok
+            else "fresh FFmpeg audio decode evidence is missing, failed, or below the required sample duration")
+    except (TypeError, ValueError, OverflowError):
+        add("public_audio_decode", False, "public audio decode evidence is invalid")
+
     ok = all(item["ok"] for item in results)
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "decision": "GO" if ok else "NO_GO",
         "ok": ok,
         "generated_at": current.astimezone(timezone.utc).isoformat(),
         "thresholds": {"max_evidence_age_hours": max_age_hours,
                        "minimum_stream_soak_seconds": min_soak_seconds,
-                       "minimum_concurrent_listeners": min_listeners},
+                       "minimum_concurrent_listeners": min_listeners,
+                       "minimum_decoded_audio_seconds": min_audio_seconds},
         "checks": results,
         "limitations": [
             "A listener smoke test is not a capacity certification.",
-            "Byte delivery and stream probes do not replace independent audio decoding.",
+            "The decoded audio sample proves only a bounded listener-path sample, not the full programme or future uptime.",
             "A GO decision applies only to the supplied evidence and does not prove future uptime or zero-cost hosting.",
         ],
     }
@@ -152,6 +174,8 @@ def main() -> int:
     parser.add_argument("--soak-report", required=True)
     parser.add_argument("--listener-report", required=True)
     parser.add_argument("--media-report", required=True)
+    parser.add_argument("--audio-report", required=True, help="fresh report from ops/audio_stream_probe.py")
+    parser.add_argument("--min-audio-seconds", type=float, default=20)
     parser.add_argument("--max-age-hours", type=float, default=24)
     parser.add_argument("--min-soak-seconds", type=float, default=300)
     parser.add_argument("--min-listeners", type=int, default=2)
@@ -164,10 +188,12 @@ def main() -> int:
             "soak": _load(args.soak_report),
             "listeners": _load(args.listener_report),
             "media": _load(args.media_report),
+            "audio": _load(args.audio_report),
         }
         result = evaluate_evidence(evidence, max_age_hours=args.max_age_hours,
                                    min_soak_seconds=args.min_soak_seconds,
-                                   min_listeners=args.min_listeners)
+                                   min_listeners=args.min_listeners,
+                                   min_audio_seconds=args.min_audio_seconds)
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"NO_GO: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
