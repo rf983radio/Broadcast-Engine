@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from automation import AutomationError, AutomationStore, NEWS_LANGUAGE, parse_time
-from audit_integrity import append_audit
+from audit_integrity import append_audit, append_audit_in_transaction, ensure_audit_chain
 
 
 def _audit(store: AutomationStore, action: str, resource: str, resource_id: str,
@@ -55,7 +55,9 @@ def update_track(store: AutomationStore, item_id: str, changes: dict[str, Any]) 
     allowed = {"title", "artist", "language", "category", "path", "duration_seconds", "enabled"}
     if not changes or set(changes) - allowed:
         raise AutomationError("track update contains no fields or unsupported fields")
+    ensure_audit_chain(store)
     with store._connect() as db:
+        db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT * FROM tracks WHERE id=?", (item_id,)).fetchone()
         if row is None:
             raise AutomationError("track not found")
@@ -81,7 +83,7 @@ def update_track(store: AutomationStore, item_id: str, changes: dict[str, Any]) 
             (values["title"], values["artist"], values["language"], values["category"],
              values["path"], values["duration_seconds"], values["enabled"], item_id),
         )
-    _audit(store, "update", "track", item_id, {"fields": sorted(changes)})
+        append_audit_in_transaction(db, action="update", resource="track", resource_id=item_id, details={"fields": sorted(changes)})
     return {"id": item_id, "title": values["title"], "artist": values["artist"],
             "language": values["language"], "category": values["category"],
             "path": values["path"], "duration_seconds": values["duration_seconds"],
@@ -91,7 +93,9 @@ def update_track(store: AutomationStore, item_id: str, changes: dict[str, Any]) 
 def update_playlist(store: AutomationStore, item_id: str, changes: dict[str, Any]) -> dict[str, Any]:
     if not changes or set(changes) - {"name", "track_ids"}:
         raise AutomationError("playlist update accepts name and/or track_ids")
+    ensure_audit_chain(store)
     with store._connect() as db:
+        db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT id,name FROM playlists WHERE id=?", (item_id,)).fetchone()
         if row is None:
             raise AutomationError("playlist not found")
@@ -111,7 +115,7 @@ def update_playlist(store: AutomationStore, item_id: str, changes: dict[str, Any
             db.executemany("INSERT INTO playlist_tracks VALUES(?,?,?)",
                            [(item_id, track_id, pos) for pos, track_id in enumerate(ids)])
         db.execute("UPDATE playlists SET name=? WHERE id=?", (name, item_id))
-    _audit(store, "update", "playlist", item_id, {"fields": sorted(changes)})
+        append_audit_in_transaction(db, action="update", resource="playlist", resource_id=item_id, details={"fields": sorted(changes)})
     return {"id": item_id, "name": name}
 
 
@@ -119,7 +123,9 @@ def update_programme(store: AutomationStore, item_id: str, changes: dict[str, An
     allowed = {"title", "description", "start_at", "end_at", "timezone", "playlist_id", "enabled"}
     if not changes or set(changes) - allowed:
         raise AutomationError("programme update contains no fields or unsupported fields")
+    ensure_audit_chain(store)
     with store._connect() as db:
+        db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT * FROM programmes WHERE id=?", (item_id,)).fetchone()
         if row is None:
             raise AutomationError("programme not found")
@@ -149,7 +155,7 @@ def update_programme(store: AutomationStore, item_id: str, changes: dict[str, An
             (values["title"], values["description"], start.isoformat(), end.isoformat(),
              values["timezone"], values["playlist_id"], int(values["enabled"]), item_id),
         )
-    _audit(store, "update", "programme", item_id, {"fields": sorted(changes)})
+        append_audit_in_transaction(db, action="update", resource="programme", resource_id=item_id, details={"fields": sorted(changes)})
     return {"id": item_id, "title": values["title"], "enabled": bool(values["enabled"])}
 
 
@@ -159,7 +165,9 @@ def update_news(store: AutomationStore, item_id: str, changes: dict[str, Any]) -
         raise AutomationError("news update contains no fields or unsupported fields")
     if changes.get("language", NEWS_LANGUAGE) != NEWS_LANGUAGE:
         raise AutomationError("RF983 news scheduling accepts Malayalam (ml) content only")
+    ensure_audit_chain(store)
     with store._connect() as db:
+        db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT * FROM news WHERE id=?", (item_id,)).fetchone()
         if row is None:
             raise AutomationError("news item not found")
@@ -178,7 +186,7 @@ def update_news(store: AutomationStore, item_id: str, changes: dict[str, Any]) -
             (values["title"], str(media.relative_to(store.media_root)), start.isoformat(),
              duration, int(values["enabled"]), item_id),
         )
-    _audit(store, "update", "news", item_id, {"fields": sorted(changes)})
+        append_audit_in_transaction(db, action="update", resource="news", resource_id=item_id, details={"fields": sorted(changes)})
     return {"id": item_id, "title": values["title"], "language": "ml",
             "enabled": bool(values["enabled"])}
 
@@ -188,7 +196,9 @@ def delete_resource(store: AutomationStore, resource: str, item_id: str) -> None
               "programme": "programmes", "news": "news"}
     if resource not in tables:
         raise AutomationError("unsupported resource")
+    ensure_audit_chain(store)
     with store._connect() as db:
+        db.execute("BEGIN IMMEDIATE")
         if resource == "playlist" and db.execute(
             "SELECT 1 FROM programmes WHERE playlist_id=? LIMIT 1", (item_id,)
         ).fetchone():
@@ -196,7 +206,7 @@ def delete_resource(store: AutomationStore, resource: str, item_id: str) -> None
         cursor = db.execute(f"DELETE FROM {tables[resource]} WHERE id=?", (item_id,))
         if cursor.rowcount == 0:
             raise AutomationError(f"{resource} not found")
-    _audit(store, "delete", resource, item_id)
+        append_audit_in_transaction(db, action="delete", resource=resource, resource_id=item_id, details={})
 
 
 def list_audit(store: AutomationStore, limit: int = 50) -> list[dict[str, Any]]:
