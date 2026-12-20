@@ -83,6 +83,21 @@ class AutomationTests(unittest.TestCase):
         self.assertEqual(decision.item_id, self.b.id)
         self.assertEqual(decision.kind, "music")
 
+    def test_recurring_programme_selects_assigned_playlist(self):
+        from recurring import RecurringScheduleStore
+        other = self.store.create_playlist("Weekly show", [self.b.id])
+        RecurringScheduleStore(self.store.database).create(
+            "Weekly Malayalam Hour", 0, "08:00", "09:00", "Asia/Kolkata",
+            "2026-12-01", "2027-01-31", other
+        )
+        decision = self.store.next_decision(
+            self.playlist, datetime(2026, 12, 21, 3, 30, tzinfo=timezone.utc),
+            cooldown_tracks=0
+        )
+        self.assertEqual(decision.item_id, self.b.id)
+        self.assertEqual(decision.kind, "music")
+        self.assertEqual(decision.reason, "scheduled playlist rotation")
+
     def test_fallback_for_empty_playlist(self):
         empty = self.store.create_playlist("No tracks", [])
         decision = self.store.next_decision(empty,
