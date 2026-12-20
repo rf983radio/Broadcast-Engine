@@ -123,6 +123,30 @@ class EngineApiTests(unittest.TestCase):
         self.assertEqual(self.request("/api/v2/programmes")[0], 200)
         self.assertEqual(self.request("/api/v2/news")[0], 200)
 
+    def test_recurring_programme_api_expansion_update_and_delete(self):
+        status, created = self.request("/api/v2/recurring-programmes", "POST", {
+            "title": "Weekly Malayalam Hour", "weekday": 0,
+            "start_time": "08:00", "end_time": "09:00",
+            "timezone": "Asia/Kolkata", "effective_from": "2026-12-01",
+            "effective_until": "2027-01-31"
+        })
+        self.assertEqual(status, 201)
+        item_id = created["item"]["id"]
+        status, report = self.request(
+            "/api/v2/recurring-programmes/occurrences?from=2026-12-20T00:00:00%2B05:30&to=2026-12-22T00:00:00%2B05:30"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(report["counts"]["occurrences"], 1)
+        status, updated = self.request(
+            "/api/v2/recurring-programmes/" + item_id, "PATCH", {"title": "Updated Weekly Hour"}
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(updated["item"]["title"], "Updated Weekly Hour")
+        self.assertEqual(self.request("/api/v2/audit")[0], 200)
+        status, deleted = self.request("/api/v2/recurring-programmes/" + item_id, "DELETE")
+        self.assertEqual(status, 200)
+        self.assertTrue(deleted["deleted"])
+
     def test_v2_operator_crud_and_audit(self):
         status, created = self.request("/api/v2/tracks", "POST", {
             "title": "CRUD Track", "artist": "RF983", "language": "ml",
