@@ -88,7 +88,8 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
     _private_directory(run_dir)
     child_env=dict(os.environ if env is None else env); child_env["STREAM_URL"]=stream_url
     py=sys.executable
-    files={k:run_dir/(k+".json") for k in ("host","monitor","soak","listeners","media","audio","decision")}\n    files["manifest"]=run_dir/"integrity-manifest.json"
+    files={k:run_dir/(k+".json") for k in ("host","monitor","soak","listeners","media","audio","decision")}
+    files["manifest"]=run_dir/"integrity-manifest.json"
     steps=[]
     host_tmp=run_dir/"host.stdout.tmp"
     with host_tmp.open("x",encoding="utf-8") as handle:
