@@ -56,10 +56,10 @@ sudo install -o root -g root -m 0644 ops/rf983-backup.timer /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now rf983-backup.timer
 sudo systemctl start rf983-backup.service
-sudo systemctl list-timers rf983-backup.timer
+sudo systemctl list-timers rf983-backup.timer rf983-media-backup.timer
 ```
 
-Bundles are mode 0600 and retention defaults to 14. The timer runs daily at 02:20 host-local time with a randomized delay of up to 15 minutes. The backup service has read-only access to the data root and write access only to the backup directory. This is local backup, not off-host disaster recovery.
+State bundles are mode 0600 and retention defaults to 14. The state timer runs daily at 02:20 host-local time with a randomized delay of up to 15 minutes. The backup service has read-only access to the data root and write access only to the backup directory. This is local backup, not off-host disaster recovery.
 
 ## Verify and restore
 
@@ -79,6 +79,25 @@ python3 ops/control_api_check.py
 ```
 
 Restore replaces the two files individually, not as one cross-file transaction. Stop the service first and verify API health and automation data after restoration. Keep a known-good copy before any restore.
+
+## Weekly media-library backup
+
+The host bootstrap also installs `rf983-media-backup.service` and `rf983-media-backup.timer`. The timer runs weekly and stores a SHA-256-verified, uncompressed tar archive under `/var/backups/rf983/media`. Audio is generally already compressed, so the archive avoids an expensive second compression pass. Retention defaults to four archives.
+
+```sh
+sudo systemctl enable --now rf983-media-backup.timer
+sudo systemctl start rf983-media-backup.service
+sudo systemctl list-timers rf983-backup.timer rf983-media-backup.timer
+python3 ops/media_backup.py verify /var/backups/rf983/media/FILE.tar
+```
+
+To restore, use a new destination directory; the utility refuses to overwrite an existing media tree:
+
+```sh
+sudo -u rf983 python3 ops/media_backup.py restore /var/backups/rf983/media/FILE.tar --destination /var/lib/rf983/media-restored
+```
+
+Verify the restored library and perform any cutover in a maintenance window. The archive remains on the same host/storage boundary; it does not protect against total host or disk loss.
 
 ## Stream soak test
 
@@ -117,7 +136,8 @@ The tool opens one short sample connection per worker and reports successful/fai
 | Service boot/restart | systemd status and restart test |
 | Persistent DB path | Automation DB resolves under `/var/lib/rf983` |
 | Backup creation | Timestamped ZIP, mode 0600 |
-| Backup integrity | `restore_bundle.py --verify-only` succeeds |
+| Backup integrity | `restore_bundle.py --verify-only` and `media_backup.py verify` succeed |
+| Media restore | Verified archive restores into a new directory with relative paths preserved |
 | Restore | Disposable restore test and verified rows/state |
 | Stream continuity | Timed soak report from a real listener URL |
 | Concurrent listeners | Listener smoke-test report plus host resource metrics |

@@ -35,7 +35,10 @@ def _media_files(source: Path) -> tuple[Path, list[Path]]:
     if not root.is_dir():
         raise ValueError("media source must be a directory")
     files: list[Path] = []
-    for current, directories, names in os.walk(root, followlinks=False):
+    def walk_error(error: OSError) -> None:
+        raise error
+
+    for current, directories, names in os.walk(root, followlinks=False, onerror=walk_error):
         current_path = Path(current)
         for name in list(directories):
             path = current_path / name
@@ -62,7 +65,7 @@ def _safe_member_name(name: str) -> bool:
     if not name or "\\" in name or name.startswith("/"):
         return False
     path = PurePosixPath(name)
-    return not any(part in {"", ".", ".."} for part in path.parts) and path.parts[:1] == ("media",)
+    return len(path.parts) >= 2 and not any(part in {"", ".", ".."} for part in path.parts) and path.parts[:1] == ("media",)
 
 
 def verify_media_backup(bundle: Path) -> dict:
@@ -76,6 +79,8 @@ def verify_media_backup(bundle: Path) -> dict:
         manifest_members = [member for member in members if member.name == "manifest.json"]
         if len(manifest_members) != 1 or not manifest_members[0].isfile():
             raise ValueError("media archive must contain exactly one regular manifest.json")
+        if manifest_members[0].size > 16 * 1024 * 1024:
+            raise ValueError("media manifest exceeds the 16 MiB safety limit")
         media_members = [member for member in members if member.name != "manifest.json"]
         for member in media_members:
             if not member.isfile() or not _safe_member_name(member.name):
@@ -128,9 +133,11 @@ def verify_media_backup(bundle: Path) -> dict:
                     count += len(chunk)
             if count != metadata["bytes"] or digest.hexdigest() != metadata["sha256"]:
                 raise ValueError(f"media checksum mismatch: {member.name}")
-        if manifest.get("file_count") != len(media_members):
+        file_count = manifest.get("file_count")
+        manifest_total = manifest.get("total_bytes")
+        if isinstance(file_count, bool) or not isinstance(file_count, int) or file_count != len(media_members):
             raise ValueError("media manifest file count does not match")
-        if manifest.get("total_bytes") != total_size:
+        if isinstance(manifest_total, bool) or not isinstance(manifest_total, int) or manifest_total != total_size:
             raise ValueError("media manifest total size does not match")
         return manifest
 
@@ -139,10 +146,12 @@ def create_media_backup(source: Path, destination: Path, keep: int = 4) -> Path:
     if keep < 1:
         raise ValueError("keep must be at least 1")
     root, files = _media_files(source)
-    destination.mkdir(parents=True, exist_ok=True)
+    if destination.is_symlink():
+        raise ValueError("media backup destination must not be a symbolic link")
     destination_root = destination.resolve()
     if destination_root == root or root in destination_root.parents:
         raise ValueError("media backup destination must be outside the media source")
+    destination.mkdir(parents=True, exist_ok=True)
     entries = []
     for path in files:
         entries.append({
@@ -204,8 +213,10 @@ def restore_media_backup(bundle: Path, destination: Path) -> None:
                 with source, target.open("xb") as output:
                     shutil.copyfileobj(source, output, length=CHUNK_SIZE)
                 os.chmod(target, 0o640)
-        if len(list(staging.rglob("*"))) < manifest["file_count"]:
+        restored_files = [path for path in staging.rglob("*") if path.is_file()]
+        if len(restored_files) != manifest["file_count"]:
             raise ValueError("restored media tree is incomplete")
+        os.chmod(staging, 0o750)
         os.replace(staging, destination)
     finally:
         if staging.exists():

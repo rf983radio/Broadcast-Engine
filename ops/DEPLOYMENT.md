@@ -26,6 +26,7 @@ Copy rf983.env.example to /etc/rf983/rf983.env, set a locally generated operator
 - RF983_AUTOMATION_DB=/var/lib/rf983/automation.sqlite3
 - RF983_MEDIA_ROOT=/var/lib/rf983/media
 - RF983_BACKUP_DIR=/var/backups/rf983
+- RF983_MEDIA_BACKUP_DIR=/var/backups/rf983/media
 - RF983_PLAYOUT_STATUS_FILE=/var/lib/rf983/playout-status.json
 - RF983_RUNTIME_STATUS_FILE=/var/lib/rf983/runtime-status.json
 
@@ -48,7 +49,7 @@ Install and validate the service units from ops/ for the control API, continuous
 
 ## Backups
 
-The integrity-checked backup bundle includes JSON state and an SQLite online snapshot. It does not automatically include the media library or provide off-host disaster recovery. Define and test a separate media backup plan on RF983-controlled storage before launch. Verify bundles before restore and perform restores only in a maintenance window.
+The daily integrity-checked state bundle includes JSON state and an SQLite online snapshot. A separate weekly media-backup timer writes an uncompressed tar archive with per-file SHA-256 verification to RF983-controlled `/var/backups/rf983/media`. The media archive rejects symlinks and unsafe paths and restores only into a new directory; it never overwrites the live library. Both backup types remain on the same host/storage boundary and are not off-host disaster recovery. Verify archives before restore and perform media cutovers only in a maintenance window.
 
 ## Verification still required
 
