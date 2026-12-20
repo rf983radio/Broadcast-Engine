@@ -23,6 +23,7 @@ class EngineApiTests(unittest.TestCase):
         (media / "fixture.mp3").write_bytes(b"fake-audio-fixture")
         os.environ["RF983_MEDIA_ROOT"] = str(media)
         os.environ["RF983_AUTOMATION_DB"] = str(Path(cls.tmp.name) / "automation.sqlite3")
+        os.environ["RF983_PLAYOUT_STATUS_FILE"] = str(Path(cls.tmp.name) / "playout-status.json")
         import server
         cls.server_module = server
         cls.httpd = server.ThreadingHTTPServer(("127.0.0.1", 18783), server.Handler)
@@ -79,6 +80,19 @@ class EngineApiTests(unittest.TestCase):
     def test_v2_automation_routes_require_authentication(self):
         status, _ = self.request("/api/v2/tracks", auth=False)
         self.assertEqual(status, 401)
+
+    def test_authenticated_playout_status_endpoint(self):
+        status_file = Path(os.environ["RF983_PLAYOUT_STATUS_FILE"])
+        status_file.write_text(json.dumps({
+            "state": "playing", "updated_at": "2026-12-20T10:00:00+00:00",
+            "item_id": "track-1", "title": "Fixture Song", "kind": "music",
+            "restart_count": 0
+        }), encoding="utf-8")
+        code, payload = self.request("/api/v2/playout/status")
+        self.assertEqual(code, 200)
+        self.assertEqual(payload["state"], "playing")
+        self.assertEqual(payload["item_id"], "track-1")
+        self.assertEqual(self.request("/api/v2/playout/status", auth=False)[0], 401)
 
     def test_v2_track_playlist_and_preview(self):
         status, track = self.request("/api/v2/tracks", "POST", {
