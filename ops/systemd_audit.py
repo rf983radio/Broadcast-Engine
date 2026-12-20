@@ -106,10 +106,15 @@ def audit_units(unit_dir: str | Path) -> dict:
         else:
             ro = service.get("ReadOnlyPaths", [])
             rw = service.get("ReadWritePaths", [])
-            add("backup_state_read_only", any("/var/lib/rf983" in x.split() for x in ro),
-                "backup reads state through a read-only mount" if ro else "backup must declare state read-only")
-            add("backup_destination_write_only", any("/var/backups/rf983" in x.split() for x in rw),
-                "backup writes to the dedicated backup directory" if rw else "backup destination write path is missing")
+            read_paths = [p for value in ro for p in value.split()]
+            write_paths = [p for value in rw for p in value.split()]
+            add("backup_state_read_only", "/var/lib/rf983" in read_paths,
+                "backup reads state through a read-only mount" if read_paths else "backup must declare state read-only")
+            add("backup_destination_write_only",
+                bool(write_paths) and write_paths == ["/var/backups/rf983"],
+                "backup writes only to the dedicated backup directory"
+                if write_paths == ["/var/backups/rf983"]
+                else "backup writable paths must be limited to /var/backups/rf983")
 
     timer = parsed.get("rf983-backup.timer")
     if timer is not None:
