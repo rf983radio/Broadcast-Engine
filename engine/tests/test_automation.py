@@ -83,6 +83,14 @@ class AutomationTests(unittest.TestCase):
         self.assertEqual(decision.item_id, self.b.id)
         self.assertEqual(decision.kind, "music")
 
+    def test_recurring_programme_rejects_unknown_playlist(self):
+        from recurring import RecurringScheduleStore
+        with self.assertRaises(AutomationError):
+            RecurringScheduleStore(self.store.database).create(
+                "Broken weekly rule", 0, "08:00", "09:00", "Asia/Kolkata",
+                "2026-12-01", None, "not-a-playlist"
+            )
+
     def test_recurring_programme_selects_assigned_playlist(self):
         from recurring import RecurringScheduleStore
         other = self.store.create_playlist("Weekly show", [self.b.id])
