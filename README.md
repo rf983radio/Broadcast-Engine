@@ -34,7 +34,7 @@ All write requests require `Authorization: Bearer <token>`. Keep the service bou
 
 See [Part 2 Automation Core](docs/part-2-automation-core.md).
 
-The domain API is currently imported by local Python code; it is **not yet connected to the HTTP operator API or an audio pipeline**.
+The automation domain is now exposed through authenticated `/api/v2` operator routes. It remains **not connected to an audio pipeline**; the preview endpoint only returns a planning decision.
 
 ## Tests
 
