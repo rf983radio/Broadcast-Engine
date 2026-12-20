@@ -12,6 +12,7 @@ from automation import AutomationError, AutomationStore, parse_time
 from automation_admin import (_audit, delete_resource, list_audit, list_news, list_playlists, list_programmes, schedule_report, update_news, update_playlist, update_programme, update_track)
 from recurring import RecurringScheduleStore
 from playout_status import RuntimeStatus
+from health import IncidentLedger, evaluate
 
 ROOT = Path(__file__).resolve().parent
 STORE = AutomationStore(
@@ -19,6 +20,7 @@ STORE = AutomationStore(
     os.environ.get("RF983_MEDIA_ROOT", str(ROOT / "media")),
 )
 RECURRING = RecurringScheduleStore(STORE.database)
+HEALTH = IncidentLedger(os.environ.get('RF983_HEALTH_DB', str(ROOT / 'data' / 'health.sqlite3')))
 
 
 
@@ -33,6 +35,14 @@ def dispatch(method: str, raw_path: str, body: dict | None = None):
         if method == "GET" and path == "/api/v2/playout/status":
             status_path = os.environ.get("RF983_PLAYOUT_STATUS_FILE", str(ROOT / "data" / "playout-status.json"))
             return 200, RuntimeStatus.read(status_path)
+        if method == "GET" and path == "/api/v2/health":
+            status_path = os.environ.get("RF983_PLAYOUT_STATUS_FILE", str(ROOT / "data" / "playout-status.json"))
+            health = evaluate(RuntimeStatus.read(status_path))
+            return 200, {"health": health, "active_incident": HEALTH.observe(health)}
+        if method == "GET" and path == "/api/v2/incidents":
+            params = parse_qs(parsed.query)
+            limit = int((params.get("limit") or ["50"])[0])
+            return 200, {"items": HEALTH.list(limit)}
         if method == "GET" and path == "/api/v2/tracks":
             return 200, {"items": [asdict(x) for x in STORE.list_tracks()]}
         if method == "GET" and path == "/api/v2/playlists":
