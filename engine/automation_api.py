@@ -9,13 +9,16 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 from automation import AutomationError, AutomationStore, parse_time
-from automation_admin import (delete_resource, list_audit, list_news, list_playlists, list_programmes, schedule_report, update_news, update_playlist, update_programme, update_track)
+from automation_admin import (_audit, delete_resource, list_audit, list_news, list_playlists, list_programmes, schedule_report, update_news, update_playlist, update_programme, update_track)
+from recurring import RecurringScheduleStore
 
 ROOT = Path(__file__).resolve().parent
 STORE = AutomationStore(
     os.environ.get("RF983_AUTOMATION_DB", str(ROOT / "data" / "automation.sqlite3")),
     os.environ.get("RF983_MEDIA_ROOT", str(ROOT / "media")),
 )
+RECURRING = RecurringScheduleStore(STORE.database)
+
 
 
 def dispatch(method: str, raw_path: str, body: dict | None = None):
@@ -32,6 +35,15 @@ def dispatch(method: str, raw_path: str, body: dict | None = None):
             return 200, {"items": list_playlists(STORE)}
         if method == "GET" and path == "/api/v2/programmes":
             return 200, {"items": list_programmes(STORE)}
+        if method == "GET" and path == "/api/v2/recurring-programmes":
+            return 200, {"items": RECURRING.list()}
+        if method == "GET" and path == "/api/v2/recurring-programmes/occurrences":
+            params = parse_qs(parsed.query)
+            start = (params.get("from") or [None])[0]
+            end = (params.get("to") or [None])[0]
+            if not start or not end:
+                raise AutomationError("from and to timezone-aware ISO timestamps are required")
+            return 200, RECURRING.report(start, end)
         if method == "GET" and path == "/api/v2/news":
             return 200, {"items": list_news(STORE)}
         if method == "GET" and path == "/api/v2/audit":
@@ -73,6 +85,17 @@ def dispatch(method: str, raw_path: str, body: dict | None = None):
                 body.get("description", "")
             )
             return 201, {"id": programme_id}
+        if method == "POST" and path == "/api/v2/recurring-programmes":
+            item = RECURRING.create(
+                body.get("title"), body.get("weekday"), body.get("start_time"),
+                body.get("end_time"), body.get("timezone", "Asia/Kolkata"),
+                body.get("effective_from"), body.get("effective_until"),
+                body.get("playlist_id")
+            )
+            _audit(STORE, "create", "recurring_programme", item["id"],
+                   {"fields": ["title", "weekday", "start_time", "end_time", "timezone",
+                               "effective_from", "effective_until", "playlist_id"]})
+            return 201, {"item": item}
         if method == "POST" and path == "/api/v2/news":
             news_id = STORE.add_news(
                 body.get("title"), body.get("path"), body.get("start_at"),
@@ -80,6 +103,12 @@ def dispatch(method: str, raw_path: str, body: dict | None = None):
             )
             return 201, {"id": news_id, "language": "ml"}
         parts = [unquote(part) for part in path.split("/") if part]
+        if len(parts) == 4 and parts[:3] == ["api", "v2", "recurring-programmes"] and method in {"PUT", "PATCH"}:
+            item_id = parts[3]
+            item = RECURRING.update(item_id, body)
+            _audit(STORE, "update", "recurring_programme", item_id,
+                   {"fields": sorted(body.keys())})
+            return 200, {"item": item}
         if len(parts) == 4 and parts[:2] == ["api", "v2"] and method in {"PUT", "PATCH"}:
             resource, item_id = parts[2], parts[3]
             handlers = {"tracks": update_track, "playlists": update_playlist,
@@ -88,6 +117,11 @@ def dispatch(method: str, raw_path: str, body: dict | None = None):
             if handler is None:
                 return 404, {"error": "automation resource not found"}
             return 200, {"item": handler(STORE, item_id, body)}
+        if len(parts) == 4 and parts[:3] == ["api", "v2", "recurring-programmes"] and method == "DELETE":
+            item_id = parts[3]
+            RECURRING.delete(item_id)
+            _audit(STORE, "delete", "recurring_programme", item_id)
+            return 200, {"deleted": True, "resource": "recurring_programme", "id": item_id}
         if len(parts) == 4 and parts[:2] == ["api", "v2"] and method == "DELETE":
             resource, item_id = parts[2], parts[3]
             singular = {"tracks": "track", "playlists": "playlist",
