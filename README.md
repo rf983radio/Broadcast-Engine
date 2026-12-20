@@ -1,5 +1,11 @@
 # RF983 RADIO — Broadcast Engine
 
+## Infrastructure independence — non-negotiable
+
+RF983 RADIO's runtime must use only servers and infrastructure owned or directly controlled by RF983. Do not add hosted radio platforms, streaming relays, CDN or tunnel services, hosted databases or storage, SaaS monitoring, analytics, external webhooks or managed authentication. The station must continue operating without GitHub or any source-code hosting service being reachable. Open-source software installed and operated on our own host is allowed.
+
+See [Self-hosted infrastructure blueprint](docs/self-hosted-infrastructure.md), [Self-hosted deployment](ops/SELF-HOSTED-DEPLOYMENT.md), [Linux deployment guide](ops/DEPLOYMENT.md) and [Host bootstrap](ops/HOST-BOOTSTRAP.md). Nginx configuration is an example only and requires host-specific security review.
+
 ## Part 2 development status
 
 The repository contains a dependency-free operator control API, SQLite automation domain and an FFmpeg/Icecast continuous playout runtime. The runtime can publish when a real Icecast source and valid media library are configured; this repository does not provision the Icecast server, credentials, cloud host or public listener endpoint.
