@@ -33,7 +33,7 @@ class SystemdNotifyTests(unittest.TestCase):
         fake = FakeSocket()
         with patch("systemd_notify.socket.socket", return_value=fake):
             self.assertTrue(_notify("READY=1", {"NOTIFY_SOCKET": "@rf983-notify"}))
-        self.assertEqual(fake.sent, [(b"READY=1", "\\0rf983-notify")])
+        self.assertEqual(fake.sent, [(b"READY=1", "\0rf983-notify")])
         self.assertTrue(fake.closed)
 
     def test_watchdog_pid_must_match_current_process(self):
