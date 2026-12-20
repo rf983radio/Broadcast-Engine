@@ -39,8 +39,8 @@ def probe_stream(url: str, *, timeout: float = 8.0, max_bytes: int = 32768) -> d
             elapsed = time.monotonic() - started
             frame_offset = next((i for i in range(max(0, len(sample) - 3))
                                  if _valid_mp3_frame(sample[i:i + 4])), None)
-            is_audio_type = content_type in {"audio/mpeg", "audio/mp3", "application/ogg", "audio/ogg"}
-            ok = 200 <= status < 300 and bool(sample) and (is_audio_type or frame_offset is not None)
+            is_ogg = content_type in {"application/ogg", "audio/ogg"} and sample.startswith(b"OggS")
+            ok = 200 <= status < 300 and bool(sample) and (frame_offset is not None or is_ogg)
             return {
                 "ok": ok,
                 "status": status,
