@@ -28,6 +28,7 @@ python3 ops/production_gate.py \
   --media-report /var/tmp/rf983-media.json \
   --audio-report /var/tmp/rf983-audio.json \
   --min-audio-seconds 20 \
+  --max-silence-seconds 3 \
   --report /var/tmp/rf983-release-decision.json
 ```
 
