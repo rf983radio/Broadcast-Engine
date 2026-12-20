@@ -1,45 +1,32 @@
-# RF983 Radio stream health check
+# RF983 Radio operational checks
+
+## Point-in-time stream check
 
 This utility performs a lightweight HTTP check against the configured audio
-stream endpoint. It uses only the Python standard library.
-
-## Configure
-
-Linux/macOS:
+stream endpoint. It verifies a successful response and at least one byte; it
+does not decode audio or prove continuous operation.
 
 ```sh
-export STREAM_URL="https://your-stream-host.example/live"
+export STREAM_URL="https://your-real-listener-url"
 python3 ops/stream_healthcheck.py
 ```
 
-Windows PowerShell:
+Optional timeout: `STREAM_CHECK_TIMEOUT` (default 10 seconds).
 
-```powershell
-$env:STREAM_URL = "https://your-stream-host.example/live"
-python ops/stream_healthcheck.py
+## Continuous stream soak check
+
+After a real public listener URL exists, use one long-lived connection:
+
+```sh
+STREAM_URL="https://your-real-listener-url" python3 ops/stream_soak_test.py --duration 3600 --timeout 15 --report /tmp/rf983-soak.json
 ```
 
-Optional timeout in seconds: set `STREAM_CHECK_TIMEOUT` (default: `10`).
+The report includes elapsed time, bytes received, average transfer rate and
+connection count. It does not decode audio or test concurrent listeners.
 
-## Exit codes
+## Host and recovery checks
 
-- `0`: HTTP success and at least one response byte received.
-- `1`: request failed, non-success HTTP status, or empty response.
-- `2`: `STREAM_URL` is missing.
-
-## Limitations
-
-This is a point-in-time endpoint check. It does not verify audio decoding,
-programme scheduling, metadata correctness, listener capacity, or 24/7 uptime.
-A successful result is not proof of broadcast readiness.
-
-The actual stream URL must be supplied by the completed audio pipeline before
-this check can be run against production.
-
-## Backup and recovery
-
-See [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md) for the coordinated JSON + SQLite
-backup bundle, checksum verification, restore procedure and operational limits.
-
-Create a backup with `python3 ops/backup_bundle.py`; restore with
-`python3 ops/restore_bundle.py <bundle.zip>` after stopping the service.
+See [Part 3 Operations Runbook](PART3-OPERATIONS.md) for deployment preflight,
+systemd startup, integrity-checked backup, verify-only restore and the daily
+backup timer. See [Backup and recovery](BACKUP_RECOVERY.md) for bundle format,
+verification and recovery limitations.
