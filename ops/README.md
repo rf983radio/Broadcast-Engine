@@ -1,3 +1,7 @@
+# Host bootstrap
+
+See [Host bootstrap](HOST-BOOTSTRAP.md) and run `sudo python3 ops/host_bootstrap.py --plan` to preview the Debian/Ubuntu host preparation. `--all` installs OS packages from configured APT sources, creates the dedicated service account and persistent directories, copies the example environment only when absent, installs the existing systemd units and reloads systemd. It does not start services, change firewall rules, overwrite Icecast configuration, or certify public audio.
+
 # RF983 Radio operational checks
 
 Operator API security controls and deployment caveats are documented in [Operator API protection](../docs/operator-api-protection.md).
