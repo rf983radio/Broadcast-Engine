@@ -47,6 +47,14 @@ REQUIRED_RESTART = {
     "rf983-watchdog.service": "always",
 }
 
+REQUIRED_NOTIFY = {
+    "rf983-playout.service": {
+        "Type": "notify",
+        "NotifyAccess": "main",
+        "WatchdogSec": "30s",
+    },
+}
+
 
 def parse_unit(text: str) -> dict[str, dict[str, list[str]]]:
     """Parse the simple key/value subset used by RF983 units."""
@@ -98,6 +106,11 @@ def audit_units(unit_dir: str | Path) -> dict:
         if sections is None:
             continue
         service = sections.get("Service", {})
+        for key, expected in REQUIRED_NOTIFY.get(name, {}).items():
+            actual = _last(service, key)
+            add(f"{name}_{key}", actual == expected,
+                f"{key}={actual!r}; expected {expected!r}")
+
         for key, expected in COMMON_SERVICE.items():
             actual = _last(service, key)
             add(f"{name}_{key}", actual == expected,
