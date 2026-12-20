@@ -99,6 +99,7 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
 
     soak = evidence["soak"]
     try:
+        _fresh(soak.get("generated_at"), "stream soak", current, max_age)
         duration = float(soak.get("duration_seconds", 0))
         soak_ok = soak.get("ok") is True and int(soak.get("bytes_received", 0)) > 0 and duration >= min_soak_seconds
         add("continuous_stream_soak", soak_ok, "continuous byte delivery met the configured duration" if soak_ok else "stream soak failed, received no bytes, or was shorter than required")
@@ -107,6 +108,7 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
 
     listeners = evidence["listeners"]
     try:
+        _fresh(listeners.get("generated_at"), "listener smoke test", current, max_age)
         attempted = int(listeners.get("attempted_listeners", 0))
         succeeded = int(listeners.get("successful_listeners", 0))
         listener_ok = listeners.get("ok") is True and attempted >= min_listeners and succeeded == attempted
@@ -116,6 +118,7 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
 
     media = evidence["media"]
     try:
+        _fresh(media.get("generated_at"), "media decode audit", current, max_age)
         total = int(media.get("total", 0))
         passed = int(media.get("passed", 0))
         failed = int(media.get("failed", 0))
