@@ -27,6 +27,8 @@ class EngineApiTests(unittest.TestCase):
         os.environ["RF983_HEALTH_DB"] = str(Path(cls.tmp.name) / "health.sqlite3")
         os.environ["RF983_PUBLIC_STREAM_URL"] = ""
         os.environ["RF983_MONITOR_REPORT_FILE"] = str(Path(cls.tmp.name) / "monitor-report.json")
+        os.environ["RF983_WATCHDOG_STATUS_FILE"] = str(Path(cls.tmp.name) / "watchdog-status.json")
+        os.environ["RF983_WATCHDOG_EVENTS_FILE"] = str(Path(cls.tmp.name) / "watchdog-events.jsonl")
         import server
         cls.server_module = server
         cls.httpd = server.ThreadingHTTPServer(("127.0.0.1", 18783), server.Handler)
@@ -52,6 +54,18 @@ class EngineApiTests(unittest.TestCase):
         except HTTPError as exc:
             return exc.code, json.loads(exc.read())
 
+    def test_watchdog_api_requires_auth_and_missing_report_is_unavailable(self):
+        self.assertEqual(self.request("/api/v2/watchdog/status", auth=False)[0], 401)
+        self.assertEqual(self.request("/api/v2/watchdog/events?limit=20", auth=False)[0], 401)
+        status, payload = self.request("/api/v2/watchdog/status")
+        self.assertEqual(status, 200)
+        self.assertFalse(payload["available"])
+        self.assertEqual(payload["state"], "unknown")
+        status, events = self.request("/api/v2/watchdog/events?limit=20")
+        self.assertEqual(status, 200)
+        self.assertFalse(events["available"])
+        self.assertEqual(events["items"], [])
+
     def test_operator_studio_is_served_with_security_headers(self):
         with urlopen(self.base + "/operator") as response:
             page = response.read().decode("utf-8")
@@ -61,6 +75,8 @@ class EngineApiTests(unittest.TestCase):
             self.assertIn("/api/v2/playout/status", page)
             self.assertIn("Independent broadcast monitor", page)
             self.assertIn("/api/v2/monitor/status", page)
+            self.assertIn("Continuous public-stream watchdog", page)
+            self.assertIn("/api/v2/watchdog/status", page)
             self.assertIn("Content-Security-Policy", response.headers)
             self.assertEqual(response.headers.get("Cache-Control"), "no-store")
 
