@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Run RF983's six production evidence checks and produce one redacted decision."""
 from __future__ import annotations
-import argparse, hashlib, json, os, stat, subprocess, sys
+import argparse, hashlib, json, math, os, stat, subprocess, sys
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 ROOT=Path(__file__).resolve().parents[1]
 OPS=ROOT/"ops"
+_REQUIRED_GO_CHECKS={"host_acceptance","independent_monitor","continuous_stream_soak",
+    "concurrent_listener_smoke","media_decode_audit","public_audio_decode"}
 
 def _private_directory(path:Path)->None:
     if path.is_symlink(): raise PermissionError("evidence directory must not be a symbolic link")
@@ -47,11 +49,15 @@ def _failed_report(name:str,code:int|None=None)->dict:
 def _valid_go_report(report:dict)->bool:
     """Accept only a complete, successful production-gate decision."""
     checks=report.get("checks")
+    if not isinstance(checks,list) or len(checks)!=len(_REQUIRED_GO_CHECKS):
+        return False
+    if not all(isinstance(item,dict) and isinstance(item.get("name"),str)
+            and item.get("ok") is True for item in checks):
+        return False
+    names=[item["name"] for item in checks]
     return (report.get("schema_version")==2 and report.get("decision")=="GO"
-        and report.get("ok") is True and isinstance(checks,list) and bool(checks)
-        and all(isinstance(item,dict) and isinstance(item.get("name"),str)
-            and item["name"] and item.get("ok") is True for item in checks)
-        and len({item["name"] for item in checks})==len(checks))
+        and report.get("ok") is True and set(names)==_REQUIRED_GO_CHECKS
+        and len(set(names))==len(names))
 
 def _artifact_manifest(files:dict,*,gate_code:int,decision:dict,steps:list)->dict:
     artifacts=[]
@@ -81,13 +87,13 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
     if not media_root.is_dir(): raise ValueError("media root must be an existing directory")
     if not 1<=soak_seconds<=86400 or not 2<=listeners<=100:
         raise ValueError("soak/listener thresholds are outside supported bounds")
-    if not 20<=audio_seconds<=86370: raise ValueError("audio_seconds must be between 20 and 86370 (23h 59m 30s) so the timeout can include shutdown margin")
+    if not 20<=audio_seconds<=86365: raise ValueError("audio_seconds must be between 20 and 86365 so the timeout can include shutdown margin")
     if not max(60,soak_seconds+30,audio_seconds+35)<=command_timeout<=86400:
         raise ValueError("command_timeout must cover selected checks and be <= 86400")
     _private_directory(output_dir)
     run_dir=output_dir/("run-"+datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ"))
     _private_directory(run_dir)
-    child_env=dict(os.environ if env is None else env); child_env["STREAM_URL"]=stream_url
+    child_env=dict(os.environ if env is None else env); child_env["STREAM_URL"]=stream_url; child_env["RF983_PUBLIC_STREAM_URL"]=stream_url
     py=sys.executable
     files={k:run_dir/(k+".json") for k in ("host","monitor","soak","listeners","media","audio","decision")}
     steps=[]
@@ -125,12 +131,14 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
             _write_json(files[name],report)
         except (OSError,ValueError,json.JSONDecodeError): _write_json(files[name],_failed_report(name,code))
         steps.append({"name":name,"exit_code":code})
+    # Cover the soak and audio windows plus a one-hour safety margin.
+    max_age_hours = min(720, max(24, math.ceil((soak_seconds + audio_seconds) / 3600 + 1)))
     gate=[py,str(OPS/"production_gate.py"),
       "--host-report",str(files["host"]),"--monitor-report",str(files["monitor"]),
       "--soak-report",str(files["soak"]),"--listener-report",str(files["listeners"]),
       "--media-report",str(files["media"]),"--audio-report",str(files["audio"]),
       "--min-soak-seconds",str(soak_seconds),"--min-listeners",str(listeners),
-      "--min-audio-seconds",str(audio_seconds),"--max-age-hours",str(min(720,max(24,audio_seconds/3600+1))),"--max-silence-seconds",child_env.get("RF983_WATCHDOG_MAX_SILENCE_SECONDS","3"),"--report",str(files["decision"])]
+      "--min-audio-seconds",str(audio_seconds),"--max-age-hours",str(min(720,max(24,math.ceil(audio_seconds/3600+1)))),"--max-silence-seconds",child_env.get("RF983_WATCHDOG_MAX_SILENCE_SECONDS","3"),"--report",str(files["decision"])]
     try: gate_code=_run(gate,child_env,120)
     except subprocess.TimeoutExpired: gate_code=124
     try: decision=_load_json(files["decision"])
@@ -158,7 +166,7 @@ def main()->int:
     parser.add_argument("--command-timeout",type=int,default=7200)
     args=parser.parse_args()
     try:
-        result=run_release_checks(stream_url=os.environ.get("STREAM_URL","").strip(),
+        result=run_release_checks(stream_url=(os.environ.get("RF983_PUBLIC_STREAM_URL") or os.environ.get("STREAM_URL","")).strip(),
           media_root=Path(args.media_root),output_dir=Path(args.output_dir),
           soak_seconds=args.soak_seconds,listeners=args.listeners,
           audio_seconds=args.audio_seconds,command_timeout=args.command_timeout)

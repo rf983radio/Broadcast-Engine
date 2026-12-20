@@ -244,7 +244,7 @@ def run_watchdog(url: str, *, interval: float = 30, sample_duration: float = 8,
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--url", default=os.environ.get("STREAM_URL", ""))
+    parser.add_argument("--url", default=(os.environ.get("RF983_PUBLIC_STREAM_URL") or os.environ.get("STREAM_URL", "")).strip())
     parser.add_argument("--interval", type=float, default=30)
     parser.add_argument("--sample-duration", type=float, default=8)
     parser.add_argument("--timeout", type=float, default=20)
