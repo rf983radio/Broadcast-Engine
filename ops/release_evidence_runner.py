@@ -44,7 +44,32 @@ def _failed_report(name:str,code:int|None=None)->dict:
     return {"ok":False,"generated_at":datetime.now(timezone.utc).isoformat(),
             "checks":[{"name":name,"ok":False,"detail":detail}]}
 
-def _valid_go_report(report:dict)->bool:\n    """Accept only a complete, successful production-gate decision."""\n    checks=report.get("checks")\n    return (report.get("schema_version")==2 and report.get("decision")=="GO"\n        and report.get("ok") is True and isinstance(checks,list) and bool(checks)\n        and all(isinstance(item,dict) and isinstance(item.get("name"),str)\n            and item["name"] and item.get("ok") is True for item in checks))\n\ndef _artifact_manifest(run_dir:Path,files:dict,*,gate_code:int,decision:dict,steps:list)->dict:\n    artifacts=[]\n    for name in ("host","monitor","soak","listeners","media","audio","decision"):\n        path=files[name]\n        if path.is_symlink() or not path.is_file():\n            raise OSError(f"release evidence artifact is missing or unsafe: {name}")\n        digest=hashlib.sha256()\n        size=0\n        with path.open("rb") as handle:\n            for chunk in iter(lambda:handle.read(1024*1024),b""):\n                digest.update(chunk); size+=len(chunk)\n        artifacts.append({"name":name,"bytes":size,"sha256":digest.hexdigest()})\n    return {"schema_version":1,"generated_at":datetime.now(timezone.utc).isoformat(),\n        "decision":decision.get("decision","INVALID"),"gate_exit_code":gate_code,\n        "steps":steps,"artifacts":artifacts,\n        "scope":"SHA-256 integrity manifest for these local evidence files; hashes do not prove report authenticity or live service health"}\n\ndef run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
+def _valid_go_report(report:dict)->bool:
+    """Accept only a complete, successful production-gate decision."""
+    checks=report.get("checks")
+    return (report.get("schema_version")==2 and report.get("decision")=="GO"
+        and report.get("ok") is True and isinstance(checks,list) and bool(checks)
+        and all(isinstance(item,dict) and isinstance(item.get("name"),str)
+            and item["name"] and item.get("ok") is True for item in checks))
+
+def _artifact_manifest(run_dir:Path,files:dict,*,gate_code:int,decision:dict,steps:list)->dict:
+    artifacts=[]
+    for name in ("host","monitor","soak","listeners","media","audio","decision"):
+        path=files[name]
+        if path.is_symlink() or not path.is_file():
+            raise OSError(f"release evidence artifact is missing or unsafe: {name}")
+        digest=hashlib.sha256()
+        size=0
+        with path.open("rb") as handle:
+            for chunk in iter(lambda:handle.read(1024*1024),b""):
+                digest.update(chunk); size+=len(chunk)
+        artifacts.append({"name":name,"bytes":size,"sha256":digest.hexdigest()})
+    return {"schema_version":1,"generated_at":datetime.now(timezone.utc).isoformat(),
+        "decision":decision.get("decision","INVALID"),"gate_exit_code":gate_code,
+        "steps":steps,"artifacts":artifacts,
+        "scope":"SHA-256 integrity manifest for these local evidence files; hashes do not prove report authenticity or live service health"}
+
+def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
         soak_seconds:int=300,listeners:int=5,audio_seconds:int=30,
         command_timeout:int=7200,env:dict[str,str]|None=None)->dict:
     """Run all evidence producers in a fresh private directory and invoke the gate."""
