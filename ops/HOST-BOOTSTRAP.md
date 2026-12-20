@@ -30,7 +30,7 @@ The plan prints the commands without executing them.
 sudo python3 ops/host_bootstrap.py --all
 ```
 
-The package phase installs Nginx locally as the self-hosted website and listener reverse proxy; it does not configure TLS or expose the site. During APT package installation, the helper creates a temporary `/usr/sbin/policy-rc.d` guard when no administrator policy already exists. The guard denies package-maintainer service start requests and is removed after APT exits, including on failure. A pre-existing administrator policy is left untouched. This prevents bootstrap from intentionally starting Icecast/Nginx before manual configuration.
+The package phase installs Nginx locally as the self-hosted website and listener reverse proxy; it does not configure TLS or expose the site. During APT package installation, the helper creates a temporary executable `/usr/sbin/policy-rc.d` guard when no administrator policy already exists. The guard contains a valid shell script that exits 101 to deny package-maintainer service start requests and is removed after APT exits, including on failure. A pre-existing administrator policy is left untouched. This prevents bootstrap from intentionally starting Icecast/Nginx before manual configuration.
 
 Or run the phases separately:
 
@@ -49,6 +49,19 @@ existing eight systemd unit/timer files and runs `systemctl daemon-reload`.
 Edit `/etc/rf983/rf983.env` and replace the operator-token placeholder,
 configure the local Icecast source URL and set the real default playlist ID.
 Generate secrets locally on the server. Never commit the populated file.
+
+The bootstrap installs the file as `root:rf983` with mode `0640`: root owns
+the file and only the dedicated service group can read it. Preserve those
+permissions after editing:
+
+```sh
+sudo chown root:rf983 /etc/rf983/rf983.env
+sudo chmod 0640 /etc/rf983/rf983.env
+```
+
+Do not use `0600 root:root` with the documented `sudo -u rf983` preflight
+commands: the service account must be able to read the environment when
+running those checks. Do not make the file world-readable or writable.
 
 Install and configure Icecast's local configuration using the distro's
 Icecast documentation and a host-reviewed configuration. Set its source

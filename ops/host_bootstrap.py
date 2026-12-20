@@ -12,7 +12,6 @@ from __future__ import annotations
 import argparse
 import os
 import platform
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -91,8 +90,10 @@ def run_package_install(
     """Install APT packages without allowing maintainer scripts to start daemons.
 
     A pre-existing administrator policy is never replaced. If no policy exists,
-    a temporary policy-rc.d returns 101 (action denied) for service start
-    requests and is removed even when APT fails.
+    a temporary, executable policy-rc.d returns 101 (action denied) for service
+    start requests and is removed even when APT fails or raises. The policy is
+    written with real line endings so Debian's maintainer-script runner can
+    execute it as a shell script.
     """
     policy = Path(policy_path)
     created_policy = False
@@ -107,7 +108,7 @@ def run_package_install(
         else:
             created_policy = True
             with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-                handle.write("#!/bin/sh\\n# Temporary RF983 bootstrap guard\\nexit 101\\n")
+                handle.write("#!/bin/sh\n# Temporary RF983 bootstrap guard\nexit 101\n")
         environment = os.environ.copy()
         environment["DEBIAN_FRONTEND"] = "noninteractive"
         return run(command, check=False, env=environment)
@@ -149,7 +150,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo-root", default=str(Path(__file__).resolve().parents[1]))
     parser.add_argument("--install-packages", action="store_true",
-                        help="install Python, FFmpeg and Icecast using apt")
+                        help="install Python, FFmpeg, Icecast and Nginx using apt")
     parser.add_argument("--prepare-host", action="store_true",
                         help="create account/directories and install systemd units")
     parser.add_argument("--all", action="store_true",
