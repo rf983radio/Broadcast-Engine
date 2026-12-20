@@ -28,35 +28,22 @@ network arrangement is verified to have no incremental charge.
 For the initial single-host installation, keep the source and control planes
 on the same Linux server:
 
-```text
-Public listeners
-      |
-      v
-RF983-controlled public network address
-      |
-      +---- Icecast listener :8000 /rf983.mp3
-      |
-      +---- TLS reverse proxy :443 (add only after host security review)
-      |
-      +---- loopback-only control API :8783
-      |
-      +---- FFmpeg playout publisher
-      |
-      +---- SQLite + media + status + local backups
-```
+Public listeners → RF983-controlled public network address → local Icecast
+listener mount and reviewed TLS reverse proxy. The loopback-only control API,
+FFmpeg playout publisher, SQLite, media, status and local backups remain on
+the same persistent host.
 
-The Icecast source endpoint in `RF983_ICECAST_SOURCE_URL` must resolve to
-loopback, a private LAN address, or a `.local` host. The self-hosted preflight
+The Icecast source endpoint in RF983_ICECAST_SOURCE_URL must resolve to
+loopback, a private LAN address, or a .local host. The self-hosted preflight
 rejects public Internet addresses and ordinary hosted-provider hostnames for
 the source connection. The control API must remain on loopback.
 
 ## Host prerequisites
 
 - Debian or Ubuntu Linux with systemd (validate the exact release before use).
-- A dedicated `rf983` service account.
+- A dedicated rf983 service account.
 - Python 3.10 or newer.
-- FFmpeg with `libmp3lame`, ffprobe and Icecast 2 installed from the OS
-  distribution's package repository.
+- FFmpeg with libmp3lame, ffprobe and Icecast 2 installed from the OS distribution's package repository.
 - Persistent storage for media, SQLite, runtime state and backups.
 - Firewall rules controlled by the host administrator.
 
@@ -66,9 +53,8 @@ account is required by this topology.
 ## Configure the host
 
 Follow [Part 3 Operations Runbook](PART3-OPERATIONS.md) to create the service
-account and persistent directories, then configure
-`/etc/rf983/rf983.env` from `ops/rf983.env.example`. Generate the operator
-token locally on the host:
+account and persistent directories, then configure /etc/rf983/rf983.env from
+ops/rf983.env.example. Generate the operator token locally on the host:
 
 ```sh
 python3 -c 'import secrets; print(secrets.token_urlsafe(48))'
@@ -93,7 +79,7 @@ operator API directly to the public Internet.
 
 ## Self-hosted preflight
 
-Run the new check as the RF983 service account after installing dependencies,
+Run the check as the RF983 service account after installing dependencies,
 creating the persistent directories and starting Icecast:
 
 ```sh
@@ -115,14 +101,18 @@ station can run continuously.
 
 - Keep port 8783 private; do not port-forward it.
 - Expose only the reviewed public listener and TLS reverse-proxy ports.
-- Configure the host firewall and router yourself; do not rely on a hosted
-  edge firewall account.
-- Use a TLS certificate and domain whose provisioning and renewal path has
-  been reviewed. A certificate authority or domain registrar may still be an
-  external dependency even when no application account is needed.
+- Configure the host firewall and router yourself; do not rely on a hosted edge firewall account.
+- Use a TLS certificate and domain whose provisioning and renewal path has been reviewed. A certificate authority or domain registrar may still be an external dependency even when no application account is needed.
 - Restrict SSH to administrator access and use key-based authentication.
 - Keep source passwords, operator tokens and private keys out of Git.
 - Monitor disk, CPU, memory, bandwidth, service restarts and backup results.
+
+For the public website and listener reverse proxy, see
+[nginx-rf983.conf.example](nginx-rf983.conf.example). It serves local website
+files, proxies only the public read-only API and listener mount, and returns
+404 for the Operator Studio/API and Icecast admin paths. Replace the example
+hostname and certificate paths, validate the configuration with nginx -t,
+and complete the host-specific TLS/firewall review before enabling it.
 
 ## Recovery and release evidence
 
