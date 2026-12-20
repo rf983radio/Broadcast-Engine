@@ -159,6 +159,7 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
             started_recorded = False
             current = {"item_id": decision.item_id, "title": decision.title,
                        "kind": decision.kind}
+            last_status_update = time.monotonic()
             if status:
                 status.update("playing", **current, restart_count=restart_count)
             try:
@@ -174,6 +175,9 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                         break
                     encoder.stdin.write(chunk)
                     encoder.stdin.flush()
+                    if status and time.monotonic() - last_status_update >= 10:
+                        status.update("playing", **current, restart_count=restart_count)
+                        last_status_update = time.monotonic()
                     if not started_recorded and decision.kind == "music":
                         store.record_play(decision.item_id)
                         started_recorded = True
