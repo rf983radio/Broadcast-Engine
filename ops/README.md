@@ -242,3 +242,8 @@ See [Full operational acceptance](FULL-OPERATIONAL-ACCEPTANCE.md) for the single
 Run `python3 ops/public_endpoint_audit.py --json` before publishing the website configuration. It requires an explicit public HTTPS `/stream` URL and a comma-separated HTTPS origin allowlist containing that listener host. It rejects placeholder/local/private endpoints, wildcard origins, embedded credentials, query strings, fragments, paths on origins and nonstandard ports. See [Public endpoint audit](PUBLIC-ENDPOINT-AUDIT.md).
 
 This is a configuration-policy check only. It does not resolve DNS, verify TLS, test HTTP reachability, decode audio, prove uptime, or establish infrastructure ownership. A passing report is not a live-broadcast certification.
+
+
+## RF983 Cloud host observability foundation
+
+See [RF983 Cloud host resource snapshot](CLOUD-HOST-SNAPSHOT.md). Run `python3 ops/cloud_host_snapshot.py --json` for a read-only point-in-time report of CPU load, memory, the RF983 data filesystem, network byte/packet counters and local systemd service states. Use `--output /var/lib/rf983/cloud-host-snapshot.json` to write an atomically replaced mode-0600 report. This is local diagnostics, not a continuous monitoring daemon or proof of public reachability, decoded audio, capacity or uptime.
