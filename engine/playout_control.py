@@ -1,6 +1,7 @@
 """Atomic command handoff between the authenticated API and one playout process."""
 from __future__ import annotations
 import json, os, secrets, tempfile, time
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -26,7 +27,8 @@ def _atomic_json(path: Path, value: dict[str, Any]) -> None:
         except OSError: pass
         raise
 
-def enqueue_skip(*, status_path=None, command_path=None, result_path=None):
+def enqueue_skip(*, status_path=None, command_path=None, result_path=None,
+                 on_requested: Callable[[dict[str, Any]], None] | None = None):
     status_file = Path(status_path or os.environ.get("RF983_PLAYOUT_STATUS_FILE", Path(__file__).resolve().parent / "data" / "playout-status.json"))
     live = RuntimeStatus.read(status_file)
     if live.get("stale") or live.get("state") != "playing" or not isinstance(live.get("item_id"), str):
@@ -37,6 +39,10 @@ def enqueue_skip(*, status_path=None, command_path=None, result_path=None):
     command = {"id": secrets.token_urlsafe(12), "action": "skip",
                "target_item_id": live["item_id"], "issued_at": now,
                "expires_at": now + COMMAND_TTL_SECONDS}
+    # Persist the operator's intent before making the command visible to playout.
+    # The audit event means "requested", not "accepted" or "executed".
+    if on_requested is not None:
+        on_requested(dict(command))
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=f".{target.name}.", dir=target.parent)
     try:

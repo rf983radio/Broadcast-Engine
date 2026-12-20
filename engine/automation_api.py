@@ -47,9 +47,10 @@ def dispatch(method: str, raw_path: str, body: dict | None = None):
             if body.get("action") != "skip":
                 raise AutomationError("only the skip action is currently supported")
             from playout_control import enqueue_skip
-            queued = enqueue_skip()
-            _audit(STORE, "command", "playout", queued["target_item_id"],
-                   {"action": "skip", "command_id": queued["command_id"]})
+            queued = enqueue_skip(on_requested=lambda command: _audit(
+                STORE, "command_requested", "playout", command["target_item_id"],
+                {"action": "skip", "command_id": command["id"]},
+            ))
             return 202, queued
         if method == "GET" and path == "/api/v2/playout/commands/latest":
             from playout_control import read_command_result
