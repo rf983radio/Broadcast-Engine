@@ -1,107 +1,75 @@
-# RF983 RADIO — Part 3 operational deployment kit
+# RF983 RADIO — Linux deployment preparation
 
-These files prepare the existing Python control API for a Linux host. They do
-not deploy the audio pipeline: the current API health response explicitly says
-`audio_pipeline=not_connected`, and no public audio stream is implemented by
-this repository baseline.
+This guide prepares the existing Python control API for a Linux host. It does
+not deploy an audio pipeline: the current API reports
+`audio_pipeline=not_connected`, and no public audio stream is implemented.
 
-## Included
+For the full persistent-storage, preflight, scheduled-backup, restore and soak
+test procedure, see [Part 3 Operations Runbook](PART3-OPERATIONS.md).
 
-- `rf983-control.service`: systemd unit with restart-on-failure and basic
-  systemd sandboxing. It binds to localhost by default.
-- `rf983.env.example`: environment template. The real token belongs only in
-  `/etc/rf983/rf983.env`, never in Git.
-- `control_api_check.py`: checks the JSON control API health contract. Add
-  `--require-audio` to fail unless the API reports a connected audio pipeline.
-- `stream_healthcheck.py`: checks that an actual stream URL returns bytes.
-- `backup_state.py`: timestamped, permission-restricted JSON state backups
-  with retention.
+## Requirements
 
-## Host setup (after a Linux VM has been approved)
+- Debian/Ubuntu-like Linux host (target OS/version still needs validation).
+- Python 3.10+.
+- A dedicated unprivileged `rf983` service account.
+- The repository checked out at `/opt/rf983/Broadcast-Engine`.
+- Persistent writable data at `/var/lib/rf983`.
+- Private backup directory at `/var/backups/rf983`.
 
-The commands below assume a Debian/Ubuntu-like host and that the repository has
-been placed at `/opt/rf983/Broadcast-Engine`. Review paths and package versions
-for the chosen OS before running them.
+No VM has been provisioned and no provider account has been accessed.
 
-1. Create a dedicated service account and directories:
+## Persistent environment contract
 
-```sh
-sudo useradd --system --home /var/lib/rf983 --shell /usr/sbin/nologin rf983
-sudo install -d -o root -g rf983 -m 0750 /etc/rf983
-sudo install -d -o rf983 -g rf983 -m 0750 /var/lib/rf983
-sudo install -d -o root -g root -m 0755 /opt/rf983
-```
+Copy `rf983.env.example` to `/etc/rf983/rf983.env` and set a locally
+generated operator token. The important paths are:
 
-2. Install the checked-out repository at the documented path and grant the
-   service account read access to application files. The service account must
-   own only the mutable data directory.
+- `RF983_STATE_FILE=/var/lib/rf983/state.json`
+- `RF983_AUTOMATION_DB=/var/lib/rf983/automation.sqlite3`
+- `RF983_MEDIA_ROOT=/var/lib/rf983/media`
+- `RF983_BACKUP_DIR=/var/backups/rf983`
 
-3. Create the private environment file:
+The explicit SQLite path is important: the systemd service uses
+`ProtectSystem=strict`, so the source checkout is read-only. Do not allow the
+automation database to default into the application source tree.
 
-```sh
-sudo install -o root -g rf983 -m 0640 ops/rf983.env.example /etc/rf983/rf983.env
-sudoedit /etc/rf983/rf983.env
-```
+## Control API service
 
-Generate a strong token locally, for example with
-`python3 -c 'import secrets; print(secrets.token_urlsafe(48))'`, and place it
-in the environment file. Do not paste it into chat, issues, logs, or Git.
+The existing `rf983-control.service` binds to localhost and restarts on
+failure. Keep it private. A TLS reverse proxy, firewall policy, complete
+operator identity/session model, rate limiting and security review are still
+required before any remote operator access.
 
-4. Install and start the unit:
+Install the unit only after reviewing it against the target OS:
 
 ```sh
-sudo install -o root -g root -m 0644 ops/rf983-control.service /etc/systemd/system/rf983-control.service
+sudo install -o root -g root -m 0644 ops/rf983-control.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now rf983-control.service
 sudo systemctl status rf983-control.service
-```
-
-5. Check the local API:
-
-```sh
 python3 ops/control_api_check.py
 ```
 
-The current API reports `audio_pipeline=not_connected`. Therefore the default
-check may pass while the actual radio is not on air. Do not use
-`--require-audio` until Part 1/2 has implemented and verified that health
-contract.
+A passing control API check is not proof that audio is on air. The optional
+`--require-audio` check should fail until a real audio pipeline is connected.
 
-## Backups
+## Backups and restore
 
-Run as a user with read access to the state file and write access to the backup
-directory:
+Use `backup_bundle.py` and the `rf983-backup.timer` for the preferred
+integrity-checked backup of JSON state plus an SQLite online snapshot. The
+older `backup_state.py` utility remains available for JSON-only state backups.
 
-```sh
-sudo install -d -o rf983 -g rf983 -m 0700 /var/backups/rf983
-sudo -u rf983 python3 ops/backup_state.py --source /var/lib/rf983/state.json --destination /var/backups/rf983 --keep 14
-```
-
-The script creates a timestamped copy with mode 0600 and keeps the newest
-requested number of backups. This is not an off-host backup. Copy backups to a
-separately secured destination only after a free, reliable storage option has
-been confirmed. Test restoration before relying on backups.
-
-## Security notes
-
-- Keep the control API on localhost. Do not change `RF983_HOST` to
-  `0.0.0.0` as a shortcut.
-- A TLS reverse proxy, firewall policy, authentication review, request rate
-  limiting, and operator access design are still required before remote access.
-- The current bearer-token API is a prototype control plane, not a complete
-  operator identity system.
-- Restrict access to the environment file and backup directory.
-- Review the systemd unit against the selected OS; sandboxing can reveal
-  missing writable paths during testing.
+See [Part 3 Operations Runbook](PART3-OPERATIONS.md) for installation,
+verification, restore and security procedures. Backups do not contain media
+files and are not off-host until a separate secure destination is configured.
 
 ## Verification still required
 
-- Run the unit tests on the target Python versions.
-- Install the systemd unit on a disposable VM and test boot/restart behaviour.
-- Test backup and restore with representative state.
-- Verify actual stream bytes and decode/playback continuity after the audio
-  pipeline is integrated.
+- Run all unit and operations tests on the target Python versions.
+- Install systemd units on a disposable VM and test boot/restart behaviour.
+- Test scheduled backup, checksum verification and restore.
+- Verify actual stream bytes and audio decoding after the audio pipeline exists.
 - Run sustained and concurrent-listener tests and record evidence.
+- Confirm the selected provider is genuinely ₹0 for the required workload.
 
 No deployment or 24/7 reliability claim should be made based only on these
 configuration files or a passing control API check.
