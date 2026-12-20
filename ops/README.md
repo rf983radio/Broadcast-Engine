@@ -64,6 +64,14 @@ configuration-only; it does not connect to Icecast or prove that a mount can
 accept audio. `--require-stream` makes missing/invalid source configuration
 a hard failure.
 
+## Part 4 playout supervision
+
+See [Part 4 — Playout supervision](../docs/part-4-playout-supervision.md).
+The new preflight validates the source configuration, FFmpeg MP3 encoder,
+default playlist and referenced media files before the dedicated systemd
+playout service starts. `host_acceptance.py` combines preflight, active
+runtime status, control API health and a public stream response check.
+
 Neither utility proves live playback, continuous service, schedule transitions,
 listener capacity or 24/7 uptime. Keep source credentials and operator tokens
 in protected environment files; never commit them.
