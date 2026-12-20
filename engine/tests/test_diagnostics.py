@@ -70,6 +70,17 @@ class DiagnosticsTests(unittest.TestCase):
         item = next(x for x in report["checks"] if x["key"] == "public_stream_watchdog")
         self.assertEqual(item["state"], "warn")
 
+    def test_stale_watchdog_blocks_readiness(self):
+        with patch("diagnostics.read_status", return_value={
+            "available": True, "state": "healthy", "stale": True
+        }):
+            report = build_report(self.store, runtime_path=self.runtime,
+                                   monitor_path=self.monitor, watchdog_path=self.watchdog,
+                                   public_stream_configured=True)
+        item = next(x for x in report["checks"] if x["key"] == "public_stream_watchdog")
+        self.assertEqual(item["state"], "fail")
+        self.assertEqual(report["state"], "blocked")
+
     def test_corrupt_database_is_reported_without_leaking_path(self):
         db_path = self.store.database
         db_path.write_bytes(b"not a sqlite database")
