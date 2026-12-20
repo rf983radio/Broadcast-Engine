@@ -251,7 +251,7 @@ def main() -> int:
     parser.add_argument("--failure-threshold", type=int, default=2)
     parser.add_argument("--recovery-threshold", type=int, default=2)
     parser.add_argument("--max-silence-seconds", type=float,
-                        default=float(os.environ.get("RF983_WATCHDOG_MAX_SILENCE_SECONDS", "3")),
+                        default=os.environ.get("RF983_WATCHDOG_MAX_SILENCE_SECONDS", "3"),
                         help="maximum continuous public-stream silence accepted (default: 3 seconds)")
     parser.add_argument("--status", default=os.environ.get("RF983_WATCHDOG_STATUS", "/var/lib/rf983/watchdog-status.json"))
     parser.add_argument("--events", default=os.environ.get("RF983_WATCHDOG_EVENTS", "/var/log/rf983/watchdog-events.jsonl"))
