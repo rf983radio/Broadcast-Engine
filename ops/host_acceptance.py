@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Run a single RF983 host acceptance report without exposing secrets."""
 from __future__ import annotations
-import argparse, json, os, subprocess, sys
+import argparse, json, os, stat, subprocess, sys
 from datetime import datetime, timezone
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "engine"))
-from playout_status import RuntimeStatus
+from playout_status import STATES
 sys.path.insert(0, str(ROOT / "ops"))
 from playout_preflight import run_preflight
 
@@ -22,21 +22,66 @@ def evaluate_runtime_status(snapshot: dict, max_age: int = 30, now: datetime | N
     if age < -30 or age > max_age: return False, "playout heartbeat is outside the accepted age window"
     return True, "fresh active playout heartbeat"
 
+_MAX_STATUS_BYTES = 64_000
+
+def _read_status_document(path: str | Path, *, max_bytes: int = _MAX_STATUS_BYTES) -> dict:
+    """Read a bounded regular status file without following a final symlink."""
+    target = Path(path)
+    if not target.is_absolute():
+        raise ValueError("runtime status path must be absolute")
+    for component in (target, *target.parents):
+        if component.is_symlink():
+            raise PermissionError("runtime status path must not contain symbolic links")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(target, flags)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError("runtime status must be a regular file")
+        if info.st_size > max_bytes:
+            raise ValueError("runtime status exceeds the safe read limit")
+        chunks = []
+        remaining = max_bytes + 1
+        while remaining:
+            chunk = os.read(fd, min(8192, remaining))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        raw = b"".join(chunks)
+        if len(raw) > max_bytes:
+            raise ValueError("runtime status exceeds the safe read limit")
+        value = json.loads(raw.decode("utf-8"))
+        if not isinstance(value, dict):
+            raise ValueError("runtime status must be a JSON object")
+        return value
+    finally:
+        os.close(fd)
+
 def _read_runtime_status(env: dict[str, str], max_age: int) -> dict:
     live_path = env.get("RF983_LIVE_STATUS_FILE")
-    if live_path:
-        try:
-            value = json.loads(Path(live_path).read_text(encoding="utf-8"))
-            if not isinstance(value, dict) or value.get("schema_version") != 1: raise ValueError("invalid live status")
-            updated = datetime.fromisoformat(value["updated_at"])
-            if updated.tzinfo is None: raise ValueError("timezone missing")
-            age = (datetime.now(timezone.utc) - updated.astimezone(timezone.utc)).total_seconds()
-            value["stale"] = age < -5 or age > max_age
-            return value
-        except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
-            return {"status":"offline","updated_at":None,"stale":True}
-    path = env.get("RF983_PLAYOUT_STATUS_FILE", "/var/lib/rf983/playout-status.json")
-    return RuntimeStatus.read(path, stale_after_seconds=max_age)
+    path = live_path or env.get("RF983_PLAYOUT_STATUS_FILE", "/var/lib/rf983/playout-status.json")
+    try:
+        value = _read_status_document(path)
+        if live_path and value.get("schema_version") != 1:
+            raise ValueError("invalid live status schema")
+        state = value.get("state", value.get("status"))
+        if state not in STATES and state != "on_air":
+            raise ValueError("invalid runtime status state")
+        stamp = value.get("updated_at")
+        if not isinstance(stamp, str) or len(stamp) > 64:
+            raise ValueError("runtime status timestamp is missing or invalid")
+        updated = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        if updated.tzinfo is None or updated.utcoffset() is None:
+            raise ValueError("runtime status timestamp must include a timezone")
+        age = (datetime.now(timezone.utc) - updated.astimezone(timezone.utc)).total_seconds()
+        if age < -5:
+            raise ValueError("runtime status timestamp is in the future")
+        value["stale"] = age > max_age
+        value["age_seconds"] = round(max(0.0, age), 1)
+        return value
+    except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
+        return {"state":"offline","updated_at":None,"stale":True,"age_seconds":None}
 
 def _command_check(name: str, command: list[str], env: dict[str, str]) -> dict:
     try:
