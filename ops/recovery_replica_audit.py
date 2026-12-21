@@ -18,8 +18,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
-STATE_NAME = re.compile(r"^rf983-backup-\\d{8}T\\d{12}Z\\.zip$")
-MEDIA_NAME = re.compile(r"^rf983-media-\\d{8}T\\d{12}Z\\.tar$")
+STATE_NAME = re.compile(r"^rf983-backup-\d{8}T\d{12}Z\.zip$")
+MEDIA_NAME = re.compile(r"^rf983-media-\d{8}T\d{12}Z\.tar$")
 CHUNK_SIZE = 1024 * 1024
 
 
