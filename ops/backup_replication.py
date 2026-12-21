@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shlex
 import stat
 import subprocess
@@ -122,26 +123,55 @@ def replicate_backups(
     rsh = shlex.join(_ssh_base_without_target(port, identity_file))
     for source in archives:
         remote_path = remote_directory.rstrip("/") + "/" + source.name
-        remote_destination = host + ":" + shlex.quote(remote_directory.rstrip("/") + "/")
-        rsync = [
-            "rsync", "--archive", "--checksum", "--delay-updates",
-            "--no-owner", "--no-group", "--no-perms", "--chmod=F600",
-            "-e", rsh, "--", str(source), remote_destination,
-        ]
-        copied = runner(rsync, capture_output=True, text=True, check=False, timeout=3600)
-        if copied.returncode != 0:
-            raise RuntimeError("backup transfer failed; remote archive was not accepted")
-        expected = _sha256(source)
-        verify_command = "sha256sum -- " + shlex.quote(remote_path)
-        checked = runner(ssh + [verify_command], capture_output=True, text=True, check=False, timeout=30)
-        if checked.returncode != 0:
-            raise RuntimeError("remote checksum command failed; archive was not accepted")
-        remote_digest = (checked.stdout or "").split()[0] if (checked.stdout or "").split() else ""
-        if not SHA256_PATTERN.fullmatch(remote_digest) or remote_digest != expected:
-            raise RuntimeError("remote SHA-256 mismatch; archive was not accepted")
+        # Upload under a unique temporary name, then publish with an atomic
+        # hard-link operation. Unlike rsync directly to the final name, ln
+        # refuses to replace an existing recovery point.
+        temporary_path = (
+            remote_directory.rstrip("/") + "/." + source.name
+            + ".upload-" + secrets.token_hex(12)
+        )
+        remote_destination = host + ":" + shlex.quote(temporary_path)
+        try:
+            rsync = [
+                "rsync", "--archive", "--checksum", "--delay-updates",
+                "--no-owner", "--no-group", "--no-perms", "--chmod=F600",
+                "-e", rsh, "--", str(source), remote_destination,
+            ]
+            copied = runner(rsync, capture_output=True, text=True, check=False, timeout=3600)
+            if copied.returncode != 0:
+                raise RuntimeError("backup transfer failed; remote archive was not accepted")
+            expected = _sha256(source)
+            verify_command = "sha256sum -- " + shlex.quote(temporary_path)
+            checked = runner(ssh + [verify_command], capture_output=True, text=True, check=False, timeout=30)
+            if checked.returncode != 0:
+                raise RuntimeError("remote checksum command failed; archive was not accepted")
+            remote_digest = (checked.stdout or "").split()[0] if (checked.stdout or "").split() else ""
+            if not SHA256_PATTERN.fullmatch(remote_digest) or remote_digest != expected:
+                raise RuntimeError("remote SHA-256 mismatch; archive was not accepted")
+            publish_command = (
+                "chmod 0600 -- " + shlex.quote(temporary_path)
+                + " && ln -- " + shlex.quote(temporary_path) + " " + shlex.quote(remote_path)
+                + " && rm -- " + shlex.quote(temporary_path)
+            )
+            published = runner(ssh + [publish_command], capture_output=True, text=True, check=False, timeout=30)
+            if published.returncode != 0:
+                raise RuntimeError(
+                    "remote archive already exists or atomic publication failed; "
+                    "existing recovery points are never overwritten"
+                )
+        except (OSError, RuntimeError, subprocess.TimeoutExpired):
+            # Remove only this run's uniquely named temporary upload. Never
+            # remove or alter a final archive during failure cleanup.
+            cleanup = "rm -f -- " + shlex.quote(temporary_path)
+            try:
+                runner(ssh + [cleanup], capture_output=True, text=True, check=False, timeout=30)
+            except (OSError, subprocess.SubprocessError):
+                pass
+            raise
         report["transferred"].append({
             "name": source.name, "bytes": source.stat().st_size,
             "sha256": expected, "remote_verified": True,
+            "published_without_overwrite": True,
         })
     report["summary"]["archives_transferred"] = len(report["transferred"])
     report["summary"]["bytes_transferred"] = sum(item["bytes"] for item in report["transferred"])

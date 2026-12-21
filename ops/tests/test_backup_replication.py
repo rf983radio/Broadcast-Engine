@@ -68,7 +68,7 @@ class BackupReplicationTests(unittest.TestCase):
         def fake_runner(command, **kwargs):
             if command[0] == "ssh" and command[-1].startswith("sha256sum -- "):
                 remote_path = shlex.split(command[-1])[-1]
-                name = Path(remote_path).name
+                name = Path(remote_path).name.split(".upload-", 1)[0].lstrip(".")
                 source = self.state_archive if name == self.state_archive.name else self.media_archive
                 digest = hashlib.sha256(source.read_bytes()).hexdigest()
                 return SimpleNamespace(returncode=0, stdout=f"{digest}  {remote_path}\n", stderr="")
@@ -80,6 +80,41 @@ class BackupReplicationTests(unittest.TestCase):
         self.assertEqual(len(report["transferred"]), 2)
         self.assertTrue(all(item["remote_verified"] for item in report["transferred"]))
 
+    def test_final_archive_is_published_with_no_overwrite_link(self):
+        commands = []
+        def fake_runner(command, **kwargs):
+            commands.append(command)
+            if command[0] == "ssh" and command[-1].startswith("sha256sum -- "):
+                remote_path = shlex.split(command[-1])[-1]
+                name = Path(remote_path).name.split(".upload-", 1)[0].lstrip(".")
+                source = self.state_archive if name == self.state_archive.name else self.media_archive
+                digest = hashlib.sha256(source.read_bytes()).hexdigest()
+                return SimpleNamespace(returncode=0, stdout=f"{digest}  {remote_path}\\n", stderr="")
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        report = self.run_replication(apply=True, runner=fake_runner)
+        publish = [c[-1] for c in commands if c[0] == "ssh" and c[-1].startswith("chmod 0600 -- ")]
+        self.assertEqual(len(publish), 2)
+        self.assertTrue(all(" && ln -- " in command for command in publish))
+        self.assertTrue(all(item["published_without_overwrite"] for item in report["transferred"]))
+
+    def test_existing_remote_archive_is_never_overwritten(self):
+        commands = []
+        def fake_runner(command, **kwargs):
+            commands.append(command)
+            if command[0] == "ssh" and command[-1].startswith("sha256sum -- "):
+                remote_path = shlex.split(command[-1])[-1]
+                name = Path(remote_path).name.split(".upload-", 1)[0].lstrip(".")
+                source = self.state_archive if name == self.state_archive.name else self.media_archive
+                digest = hashlib.sha256(source.read_bytes()).hexdigest()
+                return SimpleNamespace(returncode=0, stdout=f"{digest}  {remote_path}\\n", stderr="")
+            if command[0] == "ssh" and command[-1].startswith("chmod 0600 -- "):
+                return SimpleNamespace(returncode=1, stdout="", stderr="destination already exists")
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        with self.assertRaisesRegex(RuntimeError, "existing recovery points are never overwritten"):
+            self.run_replication(apply=True, runner=fake_runner)
+        publish = next(c[-1] for c in commands if c[0] == "ssh" and c[-1].startswith("chmod 0600 -- "))
+        final_path = shlex.split(publish.split(" && ln -- ", 1)[1])[1]
+        self.assertFalse(any("rm -- " + shlex.quote(final_path) in c[-1] for c in commands if c[0] == "ssh"))
     def test_ssh_failure_stops_before_transfer(self):
         calls = []
         def fake_runner(command, **kwargs):
