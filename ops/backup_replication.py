@@ -86,6 +86,7 @@ def replicate_backups(
             "mode": "apply" if apply else "dry-run",
             "reason": "local backup audit did not pass; no remote connection attempted",
             "audit": audit, "transferred": [],
+            "summary": {"archives_selected": 0, "bytes_selected": 0},
         }
 
     archives: list[Path] = []
