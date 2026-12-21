@@ -41,69 +41,84 @@ def _verify_restored_media(root: Path, manifest: dict) -> tuple[bool, str]:
 
 
 def run_recovery_drill(bundle: Path, media_bundle: Path | None = None) -> dict:
-    """Restore backup artifacts beneath a private temporary directory only.
-
-    The state/database ZIP is always tested. When supplied, the separate media
-    TAR is also verified, restored into a new temporary directory, and hashed
-    again after extraction. No production path is accepted by this interface.
-    """
+    """Restore backup artifacts beneath private temporary storage only."""
     checks: list[dict] = []
 
     def add(name: str, ok: bool, detail: str) -> None:
         checks.append({"name": name, "ok": bool(ok), "detail": detail})
 
-    try:
-        with tempfile.TemporaryDirectory(prefix="rf983-recovery-drill-") as work_name:
-            work = Path(work_name)
-            state_target = work / "restored-state.json"
-            database_target = work / "restored-automation.sqlite3"
-
+    with tempfile.TemporaryDirectory(prefix="rf983-recovery-drill-") as work_name:
+        work = Path(work_name)
+        state_target = work / "restored-state.json"
+        database_target = work / "restored-automation.sqlite3"
+        base_restored = False
+        try:
             restore_bundle(Path(bundle), state_target, database_target)
-            add("isolated_restore", state_target.is_file() and database_target.is_file(),
+            base_restored = state_target.is_file() and database_target.is_file()
+            add("isolated_restore", base_restored,
                 "state and database restored into temporary storage")
+        except (OSError, ValueError, KeyError, json.JSONDecodeError,
+                zipfile.BadZipFile, sqlite3.Error, RuntimeError):
+            add("isolated_restore", False,
+                "state/database verification or isolated restore failed; no production target was used")
 
-            state = json.loads(state_target.read_text(encoding="utf-8"))
-            state_ok = isinstance(state, dict)
-            add("restored_state_json", state_ok,
-                "restored state is a valid JSON object" if state_ok
-                else "restored state is not a JSON object")
-
-            db = sqlite3.connect(f"file:{database_target.resolve()}?mode=ro", uri=True, timeout=10)
+        if base_restored:
             try:
-                result = db.execute("PRAGMA quick_check").fetchone()
-                db_ok = bool(result and result[0] == "ok")
-            finally:
-                db.close()
-            add("restored_sqlite_integrity", db_ok,
-                "restored database passed SQLite quick_check" if db_ok
-                else "restored database failed SQLite quick_check")
+                state = json.loads(state_target.read_text(encoding="utf-8"))
+                state_ok = isinstance(state, dict)
+                add("restored_state_json", state_ok,
+                    "restored state is a valid JSON object" if state_ok
+                    else "restored state is not a JSON object")
+            except (OSError, ValueError, json.JSONDecodeError):
+                add("restored_state_json", False, "restored state could not be read as a JSON object")
+
+            try:
+                db = sqlite3.connect(
+                    f"file:{database_target.resolve()}?mode=ro", uri=True, timeout=10
+                )
+                try:
+                    result = db.execute("PRAGMA quick_check").fetchone()
+                    db_ok = bool(result and result[0] == "ok")
+                finally:
+                    db.close()
+                add("restored_sqlite_integrity", db_ok,
+                    "restored database passed SQLite quick_check" if db_ok
+                    else "restored database failed SQLite quick_check")
+            except sqlite3.Error:
+                add("restored_sqlite_integrity", False,
+                    "restored database could not complete SQLite quick_check")
 
             if os.name == "posix":
-                state_mode = stat.S_IMODE(state_target.stat().st_mode)
-                database_mode = stat.S_IMODE(database_target.stat().st_mode)
-                private = (state_mode & 0o077) == 0 and (database_mode & 0o077) == 0
-                add("restored_file_permissions", private,
-                    "restored files are owner-only" if private
-                    else "restored files have group or world permissions")
+                try:
+                    state_mode = stat.S_IMODE(state_target.stat().st_mode)
+                    database_mode = stat.S_IMODE(database_target.stat().st_mode)
+                    private = (state_mode & 0o077) == 0 and (database_mode & 0o077) == 0
+                    add("restored_file_permissions", private,
+                        "restored files are owner-only" if private
+                        else "restored files have group or world permissions")
+                except OSError:
+                    add("restored_file_permissions", False,
+                        "restored file permissions could not be inspected")
             else:
                 add("restored_file_permissions", True,
                     "POSIX permission check is not applicable on this platform")
 
-            if media_bundle is not None:
+        if media_bundle is not None:
+            try:
                 media_target = work / "restored-media"
                 manifest = verify_media_backup(Path(media_bundle))
                 restore_media_backup(Path(media_bundle), media_target)
                 media_ok, detail = _verify_restored_media(media_target, manifest)
                 add("isolated_media_restore", media_ok, detail)
-
-    except (OSError, ValueError, KeyError, json.JSONDecodeError,
-            zipfile.BadZipFile, sqlite3.Error, tarfile.TarError):
-        failed_name = "isolated_media_restore" if media_bundle is not None else "isolated_restore"
-        add(failed_name, False,
-            "backup verification or isolated restore failed; no production target was used")
+            except (OSError, ValueError, KeyError, tarfile.TarError):
+                add("isolated_media_restore", False,
+                    "media verification or isolated restore failed; no production target was used")
 
     failures = sum(not item["ok"] for item in checks)
-    scope = "isolated_state_database_media_restore" if media_bundle is not None else "isolated_temporary_restore"
+    scope = (
+        "isolated_state_database_media_restore"
+        if media_bundle is not None else "isolated_temporary_restore"
+    )
     return {
         "schema_version": 2 if media_bundle is not None else 1,
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -112,7 +127,6 @@ def run_recovery_drill(bundle: Path, media_bundle: Path | None = None) -> dict:
         "checks": checks,
         "summary": {"passed": len(checks) - failures, "failed": failures},
     }
-
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
