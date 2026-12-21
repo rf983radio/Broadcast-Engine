@@ -37,6 +37,8 @@ def _read_private_json(path: str | Path) -> tuple[dict | None, str | None]:
         metadata = target.lstat()
         if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
             return None, "must be a regular, non-symlink file"
+        if stat.S_IMODE(metadata.st_mode) & 0o077:
+            return None, "file permissions must not grant group or other access"
         raw = target.read_text(encoding="utf-8")
     except (OSError, UnicodeError) as exc:
         return None, f"cannot read file ({type(exc).__name__})"
