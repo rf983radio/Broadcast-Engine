@@ -12,10 +12,10 @@ from verify_release_evidence import EvidenceError, verify_bundle
 
 GO_CHECKS = (
     "host_acceptance", "independent_monitor", "continuous_stream_soak",
-    "concurrent_listener_smoke", "media_decode_audit", "public_audio_decode",
+    "concurrent_listener_smoke", "media_decode_audit", "broadcast_rights_clearance", "public_audio_decode",
 )
 PRODUCER_STEPS = (
-    "host_acceptance", "monitor", "soak", "listeners", "media", "audio",
+    "host_acceptance", "broadcast_rights_clearance", "monitor", "soak", "listeners", "media", "audio",
 )
 
 
@@ -29,9 +29,10 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
             "soak": {"ok": True},
             "listeners": {"ok": True},
             "media": {"ok": True},
+            "rights": {"ok": True},
             "audio": {"ok": True},
             "decision": {
-                "schema_version": 2, "decision": "GO", "ok": True,
+                "schema_version": 3, "decision": "GO", "ok": True,
                 "checks": [{"name": name, "ok": True} for name in GO_CHECKS],
             },
         }
@@ -74,7 +75,7 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             result = verify_bundle(self._bundle(Path(tmp)))
             self.assertTrue(result["ok"])
-            self.assertEqual(len(result["verified_files"]), 7)
+            self.assertEqual(len(result["verified_files"]), 8)
 
     def test_detects_modified_report(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -126,7 +127,7 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
             decision = json.loads((directory / "decision.json").read_text())
             decision["checks"] = decision["checks"][:-1]
             self._rewrite_decision(directory, decision)
-            with self.assertRaisesRegex(EvidenceError, "exactly six passing"):
+            with self.assertRaisesRegex(EvidenceError, "exactly seven passing"):
                 verify_bundle(directory)
 
     def test_rejects_go_decision_with_unknown_or_duplicate_checks(self):
@@ -150,7 +151,7 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
     def test_rejects_non_go_decision_with_zero_gate_code(self):
         with tempfile.TemporaryDirectory() as tmp:
             directory = self._bundle(Path(tmp))
-            decision = {"schema_version": 2, "decision": "NO_GO", "ok": False, "checks": []}
+            decision = {"schema_version": 3, "decision": "NO_GO", "ok": False, "checks": []}
             self._rewrite_decision(directory, decision, gate_code=0)
             with self.assertRaisesRegex(EvidenceError, "non-GO decision"):
                 verify_bundle(directory)

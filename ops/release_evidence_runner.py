@@ -149,7 +149,7 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
             _write_json(files[name],report)
         except (OSError,ValueError,json.JSONDecodeError): _write_json(files[name],_failed_report(name,code))
         steps.append({"name":name,"exit_code":code})
-    # Six evidence producers run sequentially. Keep the earliest reports fresh
+    # Seven evidence producers run sequentially. Keep the earliest reports fresh
     # across their worst-case bounded timeouts plus a one-hour safety cushion.
     estimated_run_seconds = (6 * command_timeout) + 180
     max_age_hours = min(720, max(24, (estimated_run_seconds + 3599) // 3600 + 1))

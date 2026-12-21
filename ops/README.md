@@ -35,7 +35,7 @@ Operator API security controls and deployment caveats are documented in [Operato
 
 ## Final production release gate
 
-See [Production release gate](PRODUCTION-RELEASE-GATE.md). A GO decision requires fresh independent FFmpeg audio-decode and continuous-silence evidence from the actual public listener in addition to host, monitor, stream-soak, concurrent-listener and full media-library checks.
+See [Production release gate](PRODUCTION-RELEASE-GATE.md). A GO decision requires fresh independent FFmpeg audio-decode and continuous-silence evidence from the actual public listener, host/monitor/stream/media checks, and current broadcast-rights evidence for every enabled catalogue asset in the configured territory.
 
 ## Part 9 — schedule-accurate playout
 

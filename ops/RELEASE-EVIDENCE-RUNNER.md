@@ -5,7 +5,7 @@ export STREAM_URL="https://YOUR-RF983-LISTENER/stream"
 python3 ops/release_evidence_runner.py
 ```
 
-The runner executes the six existing production evidence producers: host acceptance; one independent monitor cycle; a continuous stream byte-delivery soak (default 300 seconds); concurrent listener smoke test (default five connections); full media-library FFmpeg decode audit; and independent FFmpeg decode of the actual listener (default 30 seconds).
+The runner executes the seven production evidence producers: host acceptance; one independent monitor cycle; a continuous stream byte-delivery soak (default 300 seconds); concurrent listener smoke test (default five connections); full media-library FFmpeg decode audit; a fresh broadcast-rights audit for every enabled catalogue asset in the configured territory; and independent FFmpeg decode of the actual listener (default 30 seconds).
 
 It then invokes the existing fail-closed `production_gate.py` with matching minimum thresholds. Every check is attempted even if an earlier check fails. A missing or malformed report is converted into failed evidence, never success. Each run receives a new private subdirectory so old reports cannot be reused accidentally.
 
@@ -26,6 +26,6 @@ python3 ops/release_evidence_runner.py \
 
 ## Decision
 
-Exit code `0` means the existing release gate returned GO. Exit code `1` means NO_GO. Exit code `2` means the runner could not safely start or the gate report was invalid. Inspect the private `decision.json` and six underlying evidence files on the RF983 host. Then run `python3 ops/verify_release_evidence.py /var/lib/rf983/release-evidence/RUN_DIRECTORY` to verify the seven-file SHA-256 manifest and the decision schema. A GO bundle is accepted only when all six named release checks pass, the gate exit code is zero, and all six producer commands exited successfully.
+Exit code `0` means the existing release gate returned GO. Exit code `1` means NO_GO. Exit code `2` means the runner could not safely start or the gate report was invalid. Inspect the private `decision.json` and seven underlying evidence files on the RF983 host. Set `RF983_AUTOMATION_DB` (default `/var/lib/rf983/automation.sqlite3`), `RF983_MEDIA_RIGHTS_REGISTRY` (default `/etc/rf983/media-rights.json`) and `RF983_RIGHTS_TERRITORY` (default `IN`) for the mandatory rights audit. Then run `python3 ops/verify_release_evidence.py /var/lib/rf983/release-evidence/RUN_DIRECTORY` to verify the eight-file SHA-256 manifest and the decision schema. A GO bundle is accepted only when all seven named release checks pass, the gate exit code is zero, and all seven producer commands exited successfully.
 
 The verifier checks file integrity and internal consistency; it does not authenticate who created the manifest, so store the bundle in the owner-only evidence directory and protect host access. A GO is time-bounded evidence for the exact host, media library and listener tested. A long decode window provides stronger continuity evidence for that window only; it does not prove future uptime, listener capacity, editorial approval, off-host disaster recovery or ₹0 hosting.
