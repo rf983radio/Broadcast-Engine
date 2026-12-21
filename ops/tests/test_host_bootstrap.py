@@ -28,7 +28,9 @@ class HostBootstrapTests(unittest.TestCase):
             build_plan("/tmp/Broadcast-Engine")
 
     def test_plan_has_expected_units_and_directories(self):
-        self.assertEqual(len(UNIT_NAMES), 8)
+        self.assertEqual(len(UNIT_NAMES), 10)
+        self.assertIn("rf983-egress.service", UNIT_NAMES)
+        self.assertIn("rf983-egress.timer", UNIT_NAMES)
         self.assertIn(("/var/backups/rf983", "0700"), DIRECTORIES)
         self.assertIn(("/var/backups/rf983/media", "0700"), DIRECTORIES)
         self.assertEqual(REPO_PATH.as_posix(), "/opt/rf983/Broadcast-Engine")
