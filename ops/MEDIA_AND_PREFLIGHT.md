@@ -33,3 +33,17 @@ The stream-source check is configuration-only. It does not connect to Icecast or
 - A non-loopback API bind is warned because the current API needs a TLS reverse proxy and further security review before public exposure.
 - Media audit and preflight are point-in-time checks.
 - Passing both tools does not demonstrate continuous playback, schedule transitions, metadata synchronization, listener capacity, cloud deployment, or 24/7 uptime.
+
+
+## Playout handling of unusable music entries
+
+The playout supervisor places a music item into the existing recent-play
+cooldown when its media path cannot be resolved or its configured media
+integrity probe rejects the file before decoding begins. This prevents one
+missing or corrupt catalogue entry from being selected on every scheduler
+iteration and starving healthy tracks later in the playlist. Scheduled news,
+fallback audio, and intentional operator/news preemptions are not added to
+music history by this preflight-failure path. The cooldown uses the existing persistent SQLite play-history store; it does
+not create a separate quarantine database or disable or delete the catalogue
+entry. Operators should still repair or
+disable persistently bad media after reviewing the media audit.
