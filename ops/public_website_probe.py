@@ -18,10 +18,21 @@ _PLACEHOLDERS = {"example.com", "example.org", "example.net", "localhost", "inva
 
 
 class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
+    def __init__(self, allowed_host: str):
+        super().__init__()
+        self.allowed_host = allowed_host.rstrip(".").lower()
+
     def redirect_request(self, request, response, code, message, headers, new_url):
-        parsed = urlsplit(new_url)
-        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
-            raise ValueError("website redirect attempted to leave HTTPS or include credentials")
+        try:
+            parsed = urlsplit(new_url)
+            port = parsed.port
+        except ValueError as exc:
+            raise ValueError("website redirect has an invalid destination") from exc
+        host = (parsed.hostname or "").rstrip(".").lower()
+        if (parsed.scheme != "https" or host != self.allowed_host
+                or parsed.username or parsed.password or parsed.query or parsed.fragment
+                or port not in (None, 443)):
+            raise ValueError("website redirect left the approved HTTPS origin")
         return super().redirect_request(request, response, code, message, headers, new_url)
 
 
@@ -31,12 +42,14 @@ def _validate_url(value: str):
     parsed = urlsplit(value.strip())
     if parsed.scheme != "https" or not parsed.hostname:
         raise ValueError("public website URL must be an absolute HTTPS URL")
-    if parsed.username or parsed.password or parsed.fragment:
-        raise ValueError("public website URL must not contain credentials or a fragment")
+    if parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise ValueError("public website URL must not contain credentials, query strings or fragments")
     try:
-        _ = parsed.port
+        port = parsed.port
     except ValueError as exc:
         raise ValueError("public website URL has an invalid port") from exc
+    if port not in (None, 443):
+        raise ValueError("public website URL must use standard HTTPS port 443")
     host = parsed.hostname.rstrip(".").lower()
     try:
         address = ipaddress.ip_address(host)
@@ -50,7 +63,8 @@ def _validate_url(value: str):
 
 
 def _open_https(url: str, timeout: int):
-    opener = urllib.request.build_opener(_HttpsOnlyRedirect())
+    host = urlsplit(url).hostname or ""
+    opener = urllib.request.build_opener(_HttpsOnlyRedirect(host))
     request = urllib.request.Request(url, headers={
         "User-Agent": "RF983-Launch-Probe/1.0",
         "Accept": "text/html",
@@ -83,10 +97,14 @@ def probe_website(url: str, *, timeout: int = _TIMEOUT_SECONDS, opener=_open_htt
         finally:
             response.close()
         final = urlsplit(final_url)
-        final_ok = final.scheme == "https" and bool(final.hostname) and not final.username and not final.password
+        try:
+            _validate_url(final_url)
+            final_ok = (final.hostname or "").rstrip(".").lower() == (urlsplit(safe_url).hostname or "").rstrip(".").lower()
+        except ValueError:
+            final_ok = False
         add("https_redirect_integrity", final_ok,
-            "final response remained on HTTPS without embedded credentials" if final_ok
-            else "website redirected to an insecure or credential-bearing URL")
+            "final response remained on the approved HTTPS origin" if final_ok
+            else "website redirected outside the approved HTTPS origin")
         status_ok = 200 <= status < 300
         add("public_website_http_status", status_ok,
             "public website returned a successful HTTP response" if status_ok
