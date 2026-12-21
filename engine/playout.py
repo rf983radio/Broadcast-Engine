@@ -189,7 +189,8 @@ def should_record_failed_music_attempt(kind: str, output_bytes: int,
 
 def run(store: AutomationStore, playlist_id: str, source_url: str,
         fallback_path: str | None = None, cooldown_tracks: int = 5,
-        retry_seconds: float = 5.0, status_path: str | Path | None = None) -> None:
+        retry_seconds: float = 5.0, status_path: str | Path | None = None,
+        failover_playlist_id: str | None = None) -> None:
     """Run one persistent encoded output and publish credential-free status."""
     global RUNNING
     RUNNING = True
@@ -244,6 +245,7 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
             decision = store.next_decision(
                 playlist_id, __import__("datetime").datetime.now().astimezone(),
                 fallback_path=fallback_path, cooldown_tracks=cooldown_tracks,
+                failover_playlist_id=failover_playlist_id,
             )
             if decision is None:
                 if status:
@@ -448,7 +450,10 @@ def main() -> int:
         lock_path = Path(os.environ.get("RF983_PLAYOUT_LOCK", str(data_dir / "playout.lock")))
         status_path = Path(os.environ.get("RF983_PLAYOUT_STATUS_FILE", str(data_dir / "playout-status.json")))
         with ProcessLock(lock_path):
-            run(store, playlist, source, fallback, status_path=status_path)
+            run(
+                store, playlist, source, fallback, status_path=status_path,
+                failover_playlist_id=os.environ.get("RF983_FAILOVER_PLAYLIST_ID") or None,
+            )
     except (ValueError, RuntimeError, OSError) as exc:
         print(f"RF983 playout cannot start: {exc}", file=sys.stderr)
         return 1

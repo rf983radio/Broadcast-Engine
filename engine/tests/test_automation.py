@@ -113,6 +113,52 @@ class AutomationTests(unittest.TestCase):
                     fallback_path="fallback.mp3")
         self.assertEqual(decision.kind, "fallback")
 
+    def test_failover_playlist_is_used_when_primary_is_empty(self):
+        empty = self.store.create_playlist("Primary empty", [])
+        failover = self.store.create_playlist("Continuity rotation", [self.a.id])
+        decision = self.store.next_decision(
+            empty, datetime(2026, 12, 20, 10, 2, tzinfo=timezone.utc),
+            failover_playlist_id=failover, cooldown_tracks=0,
+        )
+        self.assertEqual(decision.kind, "music")
+        self.assertEqual(decision.item_id, self.a.id)
+        self.assertEqual(decision.reason, "failover playlist rotation")
+
+    def test_primary_playlist_always_precedes_failover_playlist(self):
+        failover = self.store.create_playlist("Continuity rotation", [self.a.id])
+        decision = self.store.next_decision(
+            self.playlist, datetime(2026, 12, 20, 10, 2, tzinfo=timezone.utc),
+            failover_playlist_id=failover, cooldown_tracks=0,
+        )
+        self.assertEqual(decision.reason, "scheduled playlist rotation")
+        self.assertIn(decision.item_id, {self.a.id, self.b.id})
+
+    def test_scheduled_news_keeps_priority_over_failover_playlist(self):
+        empty = self.store.create_playlist("Primary empty", [])
+        failover = self.store.create_playlist("Continuity rotation", [self.a.id])
+        self.store.add_news("Bulletin", "news.mp3", "2026-12-20T10:00:00+00:00", 300)
+        decision = self.store.next_decision(
+            empty, datetime(2026, 12, 20, 10, 2, tzinfo=timezone.utc),
+            failover_playlist_id=failover, cooldown_tracks=0,
+        )
+        self.assertEqual(decision.kind, "news")
+        self.assertEqual(decision.reason, "scheduled Malayalam news")
+
+    def test_programme_playlist_remains_primary_before_failover(self):
+        empty = self.store.create_playlist("Programme empty", [])
+        failover = self.store.create_playlist("Continuity rotation", [self.a.id])
+        programme_id = self.store.add_programme(
+            "Special", "2026-12-20T09:00:00+00:00",
+            "2026-12-20T11:00:00+00:00", "Asia/Kolkata", empty,
+        )
+        decision = self.store.next_decision(
+            self.playlist, datetime(2026, 12, 20, 10, 2, tzinfo=timezone.utc),
+            failover_playlist_id=failover, cooldown_tracks=0,
+        )
+        self.assertEqual(decision.item_id, self.a.id)
+        self.assertEqual(decision.reason, "failover playlist rotation")
+        self.assertEqual(decision.scheduled_item_id, programme_id)
+
     def test_schedule_requires_aware_times(self):
         with self.assertRaises(AutomationError):
             self.store.add_programme("Naive", "2026-12-20T09:00:00",
