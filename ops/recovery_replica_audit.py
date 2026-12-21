@@ -13,6 +13,7 @@ import json
 import os
 import re
 import stat
+import sqlite3
 import sys
 import tarfile
 import tempfile
@@ -163,7 +164,15 @@ def audit_recovery_replica(
                 raise ValueError("source archive is not a regular non-symlink file")
             if os.name == "posix" and stat.S_IMODE(source_info.st_mode) & 0o077:
                 raise PermissionError("source archive permissions are not owner-only")
+            source_digest = _sha256(source)
             created = _verified_manifest_time(source, role)
+            verified_info = source.lstat()
+            identity_before = (source_info.st_dev, source_info.st_ino, source_info.st_size,
+                               source_info.st_mtime_ns, source_info.st_ctime_ns)
+            identity_after = (verified_info.st_dev, verified_info.st_ino, verified_info.st_size,
+                              verified_info.st_mtime_ns, verified_info.st_ctime_ns)
+            if identity_before != identity_after or source_digest != _sha256(source):
+                raise ValueError("source archive changed during integrity verification")
             age = current - created
             fresh = timedelta(seconds=-60) <= age <= max_age
             add(role + "_source_archive", True,
@@ -175,18 +184,22 @@ def audit_recovery_replica(
             safe_target = _safe_path(target) and target.is_file() and not target.is_symlink()
             matches = False
             if safe_target:
-                target_info = target.stat()
-                private = (stat.S_IMODE(target_info.st_mode) & 0o077) == 0 if os.name == "posix" else True
+                target_info = target.lstat()
+                private = (
+                    stat.S_ISREG(target_info.st_mode)
+                    and (stat.S_IMODE(target_info.st_mode) & 0o077) == 0
+                    if os.name == "posix" else stat.S_ISREG(target_info.st_mode)
+                )
                 matches = (
                     source_info.st_size == target_info.st_size
-                    and _sha256(source) == _sha256(target)
+                    and source_digest == _sha256(source) == _sha256(target)
                     and private
                 )
             add(role + "_replica_match", matches,
                 "replica has identical bytes and owner-only permissions"
                 if matches else "matching replica is missing, changed, or has unsafe permissions")
         except (OSError, ValueError, KeyError, TypeError, UnicodeError,
-                zipfile.BadZipFile, zipfile.LargeZipFile, tarfile.TarError) as exc:
+                zipfile.BadZipFile, zipfile.LargeZipFile, tarfile.TarError, sqlite3.Error) as exc:
             add(role + "_source_archive", False,
                 "source archive failed internal integrity or safety verification (" + type(exc).__name__ + ")")
             add(role + "_freshness", False, "source archive could not be trusted for freshness")
