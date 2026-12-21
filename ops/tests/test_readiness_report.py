@@ -242,5 +242,80 @@ class ReadinessReportTests(unittest.TestCase):
             self.assertNotIn("stream_capacity", report["sections"])
 
 
+    def test_optional_catalogue_audit_is_integrated_and_blocks_on_corrupt_media(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rf983.env"
+            path.write_text("RF983_HOST=127.0.0.1\\n", encoding="utf-8")
+            path.chmod(0o640)
+            seen = {}
+            def catalogue(database, media_root, **limits):
+                seen["database"] = database
+                seen["media_root"] = media_root
+                seen.update(limits)
+                return {
+                    "ok": False,
+                    "summary": {"decoded": 2, "media_files": 3, "errors": 1, "warnings": 2},
+                    "findings": [{"severity": "error", "code": "media_decode_failed", "detail": "decode failed"}],
+                    "limitations": ["language tags are not speech recognition"],
+                }
+            report = collect_readiness(
+                env_file=path, unit_dir=directory, process_env={
+                    "RF983_AUTOMATION_DB": str(Path(directory) / "catalogue.sqlite3"),
+                    "RF983_MEDIA_ROOT": str(Path(directory) / "media"),
+                },
+                host_check=lambda env: {"ready": True, "checks": []},
+                deployment_check=lambda env, check_filesystem: [],
+                units_check=lambda directory: {"ready": True, "checks": []},
+                icecast_check=lambda path, source_url: {"ready": True, "checks": []},
+                audit_catalogue_enabled=True, catalogue_check=catalogue,
+                catalogue_timeout=17, catalogue_max_files=4321,
+            )
+            self.assertIn("media_catalogue", report["sections"])
+            self.assertFalse(report["ready"])
+            self.assertFalse(report["sections"]["media_catalogue"]["ready"])
+            self.assertEqual(seen["database"], Path(directory) / "catalogue.sqlite3")
+            self.assertEqual(seen["media_root"], Path(directory) / "media")
+            self.assertEqual(seen["timeout"], 17)
+            self.assertEqual(seen["max_files"], 4321)
+            self.assertIn("catalogue_media_decode_failed",
+                          [item["name"] for item in report["sections"]["media_catalogue"]["checks"]])
+
+    def test_catalogue_audit_is_opt_in(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rf983.env"
+            path.write_text("RF983_HOST=127.0.0.1\\n", encoding="utf-8")
+            path.chmod(0o640)
+            def unexpected(*args, **kwargs):
+                raise AssertionError("catalogue audit should not run")
+            report = collect_readiness(
+                env_file=path, unit_dir=directory, process_env={},
+                host_check=lambda env: {"ready": True, "checks": []},
+                deployment_check=lambda env, check_filesystem: [],
+                units_check=lambda directory: {"ready": True, "checks": []},
+                icecast_check=lambda path, source_url: {"ready": True, "checks": []},
+                catalogue_check=unexpected,
+            )
+            self.assertNotIn("media_catalogue", report["sections"])
+
+    def test_catalogue_audit_exception_fails_closed_without_leaking_exception_text(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rf983.env"
+            path.write_text("RF983_HOST=127.0.0.1\\n", encoding="utf-8")
+            path.chmod(0o640)
+            report = collect_readiness(
+                env_file=path, unit_dir=directory, process_env={},
+                host_check=lambda env: {"ready": True, "checks": []},
+                deployment_check=lambda env, check_filesystem: [],
+                units_check=lambda directory: {"ready": True, "checks": []},
+                icecast_check=lambda path, source_url: {"ready": True, "checks": []},
+                audit_catalogue_enabled=True,
+                catalogue_check=lambda *args, **kwargs: (_ for _ in ()).throw(OSError("private host path")),
+            )
+            section = report["sections"]["media_catalogue"]
+            self.assertFalse(report["ready"])
+            self.assertFalse(section["ready"])
+            self.assertNotIn("private host path", str(report))
+            self.assertIn("OSError", section["checks"][0]["detail"])
+
 if __name__ == "__main__":
     unittest.main()
