@@ -26,6 +26,6 @@ python3 ops/release_evidence_runner.py \
 
 ## Decision
 
-Exit code `0` means the existing release gate returned GO. Exit code `1` means NO_GO. Exit code `2` means the runner could not safely start or the gate report was invalid. Inspect the private `decision.json` and six underlying evidence files on the RF983 host.
+Exit code `0` means the existing release gate returned GO. Exit code `1` means NO_GO. Exit code `2` means the runner could not safely start or the gate report was invalid. Inspect the private `decision.json` and six underlying evidence files on the RF983 host. Then run `python3 ops/verify_release_evidence.py /var/lib/rf983/release-evidence/RUN_DIRECTORY` to verify the seven-file SHA-256 manifest and the decision schema. A GO bundle is accepted only when all six named release checks pass, the gate exit code is zero, and all six producer commands exited successfully.
 
-A GO is time-bounded evidence for the exact host, media library and listener tested. A long decode window provides stronger continuity evidence for that window only; it does not prove future uptime, listener capacity, editorial approval, off-host disaster recovery or ₹0 hosting.
+The verifier checks file integrity and internal consistency; it does not authenticate who created the manifest, so store the bundle in the owner-only evidence directory and protect host access. A GO is time-bounded evidence for the exact host, media library and listener tested. A long decode window provides stronger continuity evidence for that window only; it does not prove future uptime, listener capacity, editorial approval, off-host disaster recovery or ₹0 hosting.
