@@ -9,9 +9,9 @@ import re
 import sys
 from pathlib import Path
 
-EXPECTED = {"host", "monitor", "soak", "listeners", "media", "audio", "decision"}
+EXPECTED = {"host", "monitor", "soak", "listeners", "media", "rights", "audio", "decision"}
 EXPECTED_STEPS = {
-    "host_acceptance", "monitor", "soak", "listeners", "media", "audio"
+    "host_acceptance", "broadcast_rights_clearance", "monitor", "soak", "listeners", "media", "audio"
 }
 REQUIRED_GO_CHECKS = {
     "host_acceptance",
@@ -19,6 +19,7 @@ REQUIRED_GO_CHECKS = {
     "continuous_stream_soak",
     "concurrent_listener_smoke",
     "media_decode_audit",
+    "broadcast_rights_clearance",
     "public_audio_decode",
 }
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -52,7 +53,7 @@ def verify_bundle(directory: Path) -> dict:
         raise EvidenceError("unsupported integrity manifest schema")
     artifacts = manifest.get("artifacts")
     if not isinstance(artifacts, list) or len(artifacts) != len(EXPECTED):
-        raise EvidenceError("manifest must describe exactly seven evidence files")
+        raise EvidenceError("manifest must describe exactly eight artifacts (seven evidence reports plus the decision report)")
     names = []
     for item in artifacts:
         if not isinstance(item, dict):
@@ -100,7 +101,7 @@ def verify_bundle(directory: Path) -> dict:
 
     steps = manifest.get("steps")
     if not isinstance(steps, list) or len(steps) != len(EXPECTED_STEPS):
-        raise EvidenceError("manifest must contain six producer exit statuses")
+        raise EvidenceError("manifest must contain seven producer exit statuses")
     step_names = []
     step_codes = {}
     for step in steps:
@@ -117,7 +118,7 @@ def verify_bundle(directory: Path) -> dict:
     if decision_name == "GO":
         checks = decision.get("checks")
         if (gate_code != 0 or decision.get("ok") is not True
-                or decision.get("schema_version") != 2
+                or decision.get("schema_version") != 3
                 or not isinstance(checks, list) or len(checks) != len(REQUIRED_GO_CHECKS)
                 or any(not isinstance(check, dict)
                        or not isinstance(check.get("name"), str)
@@ -127,8 +128,8 @@ def verify_bundle(directory: Path) -> dict:
                 or len({check["name"] for check in checks}) != len(checks)
                 or any(code != 0 for code in step_codes.values())):
             raise EvidenceError(
-                "GO decision must contain exactly six passing release checks, "
-                "a zero gate exit code, and six successful producer exit statuses"
+                "GO decision must contain exactly seven passing release checks, "
+                "a zero gate exit code, and seven successful producer exit statuses"
             )
     elif gate_code == 0:
         raise EvidenceError("non-GO decision cannot have a successful gate exit code")
