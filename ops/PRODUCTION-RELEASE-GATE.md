@@ -121,3 +121,20 @@ use. Run the release runner as the dedicated RF983 account in directories
 owned by that account and not writable by other users. Preserve the evidence
 directory on RF983-controlled storage; the integrity manifest detects later
 content changes but does not authenticate who created the reports.
+
+
+## Evidence file input protection
+
+`production_gate.py` requires every evidence report path to be absolute,
+rejects symbolic links in all existing path components, opens the final file
+without following a symlink where supported, verifies that the opened object is
+a regular file, and enforces the 2 MiB limit while reading (not only before
+opening). Malformed JSON and non-object documents are rejected. Keep all
+evidence in RF983-owned directories that are not writable by untrusted local
+users.
+
+These checks protect evidence-file selection and bounded parsing; they do not
+authenticate the report producer or prevent a privileged local attacker from
+racing replacement of ancestor directories. The release decision still depends
+on fresh, independently generated evidence from the actual RF983 host and
+public listener.
