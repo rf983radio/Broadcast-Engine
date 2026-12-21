@@ -28,6 +28,7 @@ Copy rf983.env.example to /etc/rf983/rf983.env, set a locally generated operator
 - RF983_BACKUP_DIR=/var/backups/rf983
 - RF983_MEDIA_BACKUP_DIR=/var/backups/rf983/media
 - RF983_PLAYOUT_STATUS_FILE=/var/lib/rf983/playout-status.json
+- RF983_FAILOVER_PLAYLIST_ID (optional): existing continuity playlist ID used only when the active/default playlist has no eligible tracks.
 - RF983_RUNTIME_STATUS_FILE=/var/lib/rf983/runtime-status.json
 - RF983_PUBLIC_STREAM_URL=https://YOUR-RF983-HOST/stream
 
