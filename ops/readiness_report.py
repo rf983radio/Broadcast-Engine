@@ -176,15 +176,22 @@ def collect_readiness(
                             "detail": "set RF983_NETWORK_INTERFACE or pass --cloud-network-interface"}],
             }
         else:
-            sections["cloud_runtime"] = cloud_runtime_check(
-                snapshot_file=cloud_snapshot_file,
-                egress_state_file=cloud_egress_state_file,
-                interface=selected_interface,
-                max_snapshot_age_seconds=cloud_snapshot_max_age_seconds,
-                max_egress_age_seconds=cloud_egress_max_age_seconds,
-                max_memory_percent=cloud_max_memory_percent,
-                max_disk_percent=cloud_max_disk_percent,
-            )
+            try:
+                sections["cloud_runtime"] = cloud_runtime_check(
+                    snapshot_file=cloud_snapshot_file,
+                    egress_state_file=cloud_egress_state_file,
+                    interface=selected_interface,
+                    max_snapshot_age_seconds=cloud_snapshot_max_age_seconds,
+                    max_egress_age_seconds=cloud_egress_max_age_seconds,
+                    max_memory_percent=cloud_max_memory_percent,
+                    max_disk_percent=cloud_max_disk_percent,
+                )
+            except ValueError as exc:
+                sections["cloud_runtime"] = {
+                    "ready": False,
+                    "checks": [{"name": "cloud_runtime_configuration", "ok": False,
+                                "detail": f"configuration is invalid ({exc})"}],
+                }
     failed = sum(
         1 for section in sections.values()
         for item in section.get("checks", [])
