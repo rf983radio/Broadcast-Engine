@@ -119,7 +119,10 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
     if not registry_value:
         raise ValueError("RF983_MEDIA_RIGHTS_REGISTRY must identify the runtime rights registry")
     registry_path=Path(registry_value)
-    _reject_symlink_components(registry_path,"runtime rights registry")
+    try:
+        _reject_symlink_components(registry_path,"runtime rights registry")
+    except PermissionError as exc:
+        raise ValueError("runtime rights registry path must not contain symbolic-link components") from exc
     if not registry_path.is_file():
         raise ValueError("runtime rights registry must be an existing regular file")
     if os.name=="posix" and stat.S_IMODE(registry_path.stat().st_mode)&0o077:
