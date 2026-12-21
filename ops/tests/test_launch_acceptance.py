@@ -11,8 +11,9 @@ def site_report(ok=True):
     return {
         "ok": ok,
         "decision": "GO" if ok else "NO_GO",
-        "summary": {"passed": 3 if ok else 2, "failed": 0 if ok else 1, "total": 3},
+        "summary": {"passed": 1 if ok else 0, "failed": 0 if ok else 1, "total": 1},
         "checks": [{"name": "website_resource_integrity", "ok": ok, "detail": "static check"}],
+        "scope": "static website test",
     }
 
 
@@ -20,7 +21,7 @@ def operational_report(ok=True):
     return {
         "ok": ok,
         "decision": "GO" if ok else "NO_GO",
-        "summary": {"passed": 8 if ok else 7, "failed": 0 if ok else 1, "total": 8},
+        "summary": {"passed": 1 if ok else 0, "failed": 0 if ok else 1, "total": 1},
         "checks": [{"name": "public_stream_release_gate", "ok": ok, "detail": "stream check"}],
         "artifacts": [{"name": "rights", "bytes": 12, "sha256": "a" * 64}],
         "evidence_directory": "/private/path/that/must/not/leak",
@@ -98,6 +99,26 @@ class LaunchAcceptanceTests(unittest.TestCase):
             site_root=self.site, media_root=self.media, output_dir=self.output,
             site_audit_fn=lambda _root: site_report(True),
             operational_fn=lambda **_kwargs: {"ok": True, "decision": "GO"},
+        )
+        self.assertEqual(report["decision"], "NO_GO")
+
+    def test_inconsistent_check_summary_fails_closed(self):
+        malformed = operational_report(True)
+        malformed["checks"][0]["ok"] = False
+        report = run_launch_acceptance(
+            site_root=self.site, media_root=self.media, output_dir=self.output,
+            site_audit_fn=lambda _root: site_report(True),
+            operational_fn=lambda **_kwargs: malformed,
+        )
+        self.assertEqual(report["decision"], "NO_GO")
+
+    def test_malformed_artifact_digest_fails_closed(self):
+        malformed = operational_report(True)
+        malformed["artifacts"][0]["sha256"] = "not-a-digest"
+        report = run_launch_acceptance(
+            site_root=self.site, media_root=self.media, output_dir=self.output,
+            site_audit_fn=lambda _root: site_report(True),
+            operational_fn=lambda **_kwargs: malformed,
         )
         self.assertEqual(report["decision"], "NO_GO")
 
