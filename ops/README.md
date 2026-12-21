@@ -352,3 +352,8 @@ Run `python3 ops/media_rights.py --database /var/lib/rf983/automation.sqlite3 --
 ## RF983 host firewall policy audit
 
 Run `python3 ops/firewall_audit.py --json` on the RF983-controlled host before opening public services. The read-only, fail-closed UFW audit requires active firewall status, default-deny incoming/routed policy, and explicit inbound TCP allow/limit rules only for the configured SSH port plus HTTP/HTTPS. It rejects broad service aliases, unexpected ports (including Icecast and the control API), UDP rules and forwarding allows. Use `--ssh-port` when SSH uses a non-default port. It never changes firewall rules; verify SSH access before any manual firewall change. This audits UFW's reported policy only, not raw nftables/iptables rules or upstream provider firewalls. See [UFW host firewall policy audit](FIREWALL-AUDIT.md).
+
+
+## Unified disaster-recovery inventory
+
+Run `python3 ops/unified_disaster_recovery_audit.py --json` to verify every recognized state ZIP and media TAR backup, evaluate freshness and retention, and report source/backup filesystem separation. The audit is read-only and fails closed on missing, corrupt, unsafe, stale or future-dated archives. Same-filesystem placement is a warning unless `--require-separate-filesystems` is selected. See [Unified disaster-recovery audit](UNIFIED-DISASTER-RECOVERY-AUDIT.md).
