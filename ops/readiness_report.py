@@ -418,7 +418,6 @@ def main() -> int:
         catalogue_max_files=args.catalogue_max_files,
         audit_cloud_egress_enabled=args.audit_cloud_egress,
         cloud_egress_interface=args.cloud_egress_interface,
-        cloud_egress_state_file=args.cloud_egress_state_file,
         cloud_egress_usable_uplink_kbps=args.cloud_egress_usable_uplink_kbps,
         cloud_egress_sys_class_net=args.cloud_egress_sys_class_net,
         cloud_egress_max_sample_interval_seconds=args.cloud_egress_max_sample_interval_seconds,
