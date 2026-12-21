@@ -18,6 +18,7 @@ The repository contains a dependency-free operator control API, SQLite automatio
 - Media path validation against traversal, missing/empty files and unsupported extensions.
 - Optional FFprobe-backed media integrity preflight with bounded per-file timeouts, audio-stream checks and sanitized reports.
 - Multilingual playlist metadata and recent-track cooldown rotation.
+- Optional continuity playlist failover when the active/default playlist has no eligible tracks; scheduled Malayalam news and populated programme playlists retain priority.
 - Malayalam-only news scheduling and news-over-programme priority.
 - Schedule-aware playout that checks for due Malayalam news during active media and preempts it without reconnecting the persistent Icecast encoder.
 - One-off timezone-aware programme windows and playlist selection.
