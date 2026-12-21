@@ -320,7 +320,8 @@ class AutomationStore:
         return (rng or random.SystemRandom()).choice(eligible)
 
     def next_decision(self, playlist_id: str, at: datetime,
-                      fallback_path: str | None = None, cooldown_tracks: int = 5) -> PlayDecision | None:
+                      fallback_path: str | None = None, cooldown_tracks: int = 5,
+                      failover_playlist_id: str | None = None) -> PlayDecision | None:
         due = self.due_items(at)
         if due and due[0].kind == "news":
             item = due[0]
@@ -328,16 +329,26 @@ class AutomationStore:
                                 "scheduled Malayalam news", item.id)
         if due and due[0].kind == "programme" and due[0].playlist_id:
             playlist_id = due[0].playlist_id
+        scheduled_id = due[0].id if due and due[0].kind == "programme" else None
         track = self.choose_track(playlist_id, at, cooldown_tracks)
         if track:
             return PlayDecision(track.id, "music", track.title,
-                                track.path, "scheduled playlist rotation",
-                                due[0].id if due and due[0].kind == "programme" else None)
+                                track.path, "scheduled playlist rotation", scheduled_id)
+        # A separately configured continuity playlist is tried only when the
+        # active/default playlist has no eligible catalogue tracks. News keeps
+        # absolute priority, and a programme's assigned playlist remains primary.
+        if failover_playlist_id and failover_playlist_id != playlist_id:
+            failover_track = self.choose_track(failover_playlist_id, at, cooldown_tracks)
+            if failover_track:
+                return PlayDecision(
+                    failover_track.id, "music", failover_track.title,
+                    failover_track.path, "failover playlist rotation", scheduled_id,
+                )
         if fallback_path:
             media = self.resolve_media(fallback_path)
             return PlayDecision("fallback", "fallback", "Fallback audio",
                                 str(media.relative_to(self.media_root)),
-                                "playlist empty or all tracks unavailable")
+                                "primary and failover playlists unavailable")
         return None
 
     def validate_library(self) -> dict[str, list[str]]:
