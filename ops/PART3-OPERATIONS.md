@@ -82,7 +82,7 @@ sudo systemctl start rf983-control.service
 python3 ops/control_api_check.py
 ```
 
-Restore replaces the two files individually, not as one cross-file transaction. Stop the service first and verify API health and automation data after restoration. Keep a known-good copy before any restore.
+Restore stages both files and keeps private rollback copies of existing targets. If a replacement fails, it attempts to restore the previous pair (or remove a newly created target); if rollback cannot finish, it retains and reports the recovery-copy paths. This protects against handled process-level failures, not sudden power loss between the two renames. Stop both control and playout services throughout restore, then verify API health and automation data before returning to broadcast. Keep a known-good copy before any restore.
 
 ## Weekly media-library backup
 
