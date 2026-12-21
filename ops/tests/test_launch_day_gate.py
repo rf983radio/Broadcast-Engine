@@ -19,19 +19,21 @@ def section(ok=True, name="check"):
     }
 
 
-def launch_report(generated=None, website=True, operational=True):
-    passed = int(website) + int(operational)
+def launch_report(generated=None, website=True, live=True, operational=True):
+    passed = int(website) + int(live) + int(operational)
     return {
         "schema_version": 1,
         "generated_at": (generated or NOW - timedelta(minutes=5)).isoformat(),
-        "decision": "GO" if passed == 2 else "NO_GO",
-        "ok": passed == 2,
-        "summary": {"passed": passed, "failed": 2 - passed, "total": 2},
+        "decision": "GO" if passed == 3 else "NO_GO",
+        "ok": passed == 3,
+        "summary": {"passed": passed, "failed": 3 - passed, "total": 3},
         "checks": [
             {"name": "deployed_website", "ok": website, "detail": "website"},
+            {"name": "public_website_live_reachability", "ok": live, "detail": "live website"},
             {"name": "full_operational_acceptance", "ok": operational, "detail": "operations"},
         ],
         "website_deployment": section(website, "website_resource_integrity"),
+        "public_website_live": section(live, "public_website_document"),
         "operational_acceptance": section(operational, "public_stream_release_gate"),
     }
 
@@ -58,9 +60,26 @@ class LaunchDayGateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "timezone"):
             validate_launch_report(report, now=NOW)
 
+    def test_live_website_no_go_remains_no_go(self):
+        result = validate_launch_report(launch_report(live=False), now=NOW)
+        self.assertEqual(result["decision"], "NO_GO")
+
     def test_operational_no_go_remains_no_go(self):
         result = validate_launch_report(launch_report(operational=False), now=NOW)
         self.assertEqual(result["decision"], "NO_GO")
+
+    def test_skipped_live_website_gate_cannot_pass(self):
+        report = launch_report(live=False)
+        report["public_website_live"]["skipped"] = True
+        result = validate_launch_report(report, now=NOW)
+        self.assertEqual(result["decision"], "NO_GO")
+
+    def test_legacy_two_check_report_is_rejected(self):
+        report = launch_report()
+        report["checks"] = [report["checks"][0], report["checks"][2]]
+        report["summary"] = {"passed": 2, "failed": 0, "total": 2}
+        with self.assertRaisesRegex(ValueError, "top-level launch acceptance checks"):
+            validate_launch_report(report, now=NOW)
 
     def test_skipped_operational_gate_cannot_pass(self):
         report = launch_report(operational=False)
