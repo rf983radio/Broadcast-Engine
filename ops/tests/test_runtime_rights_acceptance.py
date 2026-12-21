@@ -63,7 +63,7 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
     def test_enabled_runtime_and_all_current_rights_pass(self):
         result = self.audit()
         self.assertTrue(result["ok"], result)
-        self.assertEqual(result["summary"], {"passed": 8, "failed": 0, "total": 8})
+        self.assertEqual(result["summary"], {"passed": 10, "failed": 0, "total": 10})
         self.assertEqual(result["rights_summary"]["enabled_assets"], 2)
 
     def test_disabled_runtime_gate_fails(self):
