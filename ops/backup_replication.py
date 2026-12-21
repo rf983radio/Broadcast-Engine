@@ -48,6 +48,24 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _stable_source_digest(path: Path) -> tuple[str, int]:
+    """Hash a private regular archive and reject replacement or mutation while reading."""
+    before = path.lstat()
+    if not stat.S_ISREG(before.st_mode) or path.is_symlink():
+        raise ValueError("backup source must remain a regular non-symlink file")
+    if os.name == "posix" and stat.S_IMODE(before.st_mode) & 0o077:
+        raise PermissionError("backup source permissions must be owner-only")
+    digest = _sha256(path)
+    after = path.lstat()
+    identity_before = (before.st_dev, before.st_ino, before.st_size,
+                       before.st_mtime_ns, before.st_ctime_ns)
+    identity_after = (after.st_dev, after.st_ino, after.st_size,
+                      after.st_mtime_ns, after.st_ctime_ns)
+    if not stat.S_ISREG(after.st_mode) or path.is_symlink() or identity_before != identity_after:
+        raise RuntimeError("backup source changed while its integrity digest was calculated")
+    return digest, before.st_size
+
+
 def _ssh_base(host: str, port: int, identity_file: str | None) -> list[str]:
     command = [
         "ssh", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes",
@@ -105,7 +123,7 @@ def replicate_backups(
         "decision": "GO",
         "mode": "apply" if apply else "dry-run",
         "target": {"host": host, "port": port, "directory": remote_directory},
-        "summary": {"archives_selected": len(archives), "bytes_selected": sum(p.stat().st_size for p in archives)},
+        "summary": {"archives_selected": len(archives), "bytes_selected": sum(item["bytes"] for section in (audit["state"], audit["media"]) for item in section["archives"] if item["valid"])},
         "transferred": [],
         "remote_retention": "append-only; no remote archive is deleted or pruned",
         "scope": "verified local state/media archive replication over strict-host-key SSH; remote SHA-256 is checked after each transfer; this does not prove a restore drill, independent physical/site failure domain, or public service recovery",
@@ -114,6 +132,7 @@ def replicate_backups(
         report["next_step"] = "Review this plan, then rerun with --apply to transfer."
         return report
 
+    snapshots = {source: _stable_source_digest(source) for source in archives}
     ssh = _ssh_base(host, port, identity_file)
     mkdir_command = "umask 077 && install -d -m 0700 -- " + shlex.quote(remote_directory)
     result = runner(ssh + [mkdir_command], capture_output=True, text=True, check=False, timeout=30)
@@ -140,7 +159,10 @@ def replicate_backups(
             copied = runner(rsync, capture_output=True, text=True, check=False, timeout=3600)
             if copied.returncode != 0:
                 raise RuntimeError("backup transfer failed; remote archive was not accepted")
-            expected = _sha256(source)
+            expected, expected_size = snapshots[source]
+            current_digest, current_size = _stable_source_digest(source)
+            if current_digest != expected or current_size != expected_size:
+                raise RuntimeError("backup source changed during transfer; remote copy is not accepted")
             verify_command = "sha256sum -- " + shlex.quote(temporary_path)
             checked = runner(ssh + [verify_command], capture_output=True, text=True, check=False, timeout=30)
             if checked.returncode != 0:
@@ -169,7 +191,7 @@ def replicate_backups(
                 pass
             raise
         report["transferred"].append({
-            "name": source.name, "bytes": source.stat().st_size,
+            "name": source.name, "bytes": expected_size,
             "sha256": expected, "remote_verified": True,
             "published_without_overwrite": True,
         })
