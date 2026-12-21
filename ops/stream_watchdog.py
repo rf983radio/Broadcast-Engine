@@ -1,23 +1,22 @@
 #!/usr/bin/env python3
-"""Continuously decode-check the RF983 public stream and record incidents.
+"""Continuously decode-check RF983's public stream and record local incidents.
 
-This is an external listener-side watchdog. It does not restart the publisher:
-a failed listener check cannot safely distinguish an encoder failure from a
-network, DNS, firewall, or listener-server outage.
+The watchdog is deliberately self-hosted and local-only: it does not call
+external notification services or restart the publisher on listener failures.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
 import time
-import urllib.error
-import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
@@ -28,8 +27,48 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _finite_number(value: float, name: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError(f"{name} must be a finite number")
+    return float(value)
+
+
+def _validate_listener_url(url: str) -> None:
+    try:
+        parsed = urlsplit(url)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            raise ValueError("listener URL must be an absolute HTTP(S) URL")
+        if parsed.username is not None or parsed.password is not None:
+            raise ValueError("listener URL must not contain embedded credentials")
+        if parsed.query:
+            raise ValueError("listener URL must not contain query parameters")
+        if parsed.fragment:
+            raise ValueError("listener URL must not contain a fragment")
+        # Accessing port validates malformed and out-of-range ports.
+        if parsed.port is not None and not 1 <= parsed.port <= 65535:
+            raise ValueError("listener URL contains an invalid port")
+    except (TypeError, ValueError) as exc:
+        if isinstance(exc, ValueError) and str(exc).startswith("listener URL"):
+            raise
+        raise ValueError("listener URL is invalid") from exc
+
+
+def _validate_private_output(path: Path, name: str) -> None:
+    """Require an absolute path with no symlink components or non-file target."""
+    if not path.is_absolute():
+        raise ValueError(f"{name} path must be absolute")
+    for component in (path, *path.parents):
+        try:
+            if component.is_symlink():
+                raise ValueError(f"{name} path must not contain symbolic links")
+        except OSError as exc:
+            raise ValueError(f"{name} path could not be inspected") from exc
+    if path.exists() and not path.is_file():
+        raise ValueError(f"{name} target must be a regular file")
+
+
 def _silence_metrics(stderr: str, duration: float) -> dict:
-    """Measure detected continuous silence intervals from FFmpeg silencedetect output."""
+    """Measure detected continuous silence intervals from FFmpeg output."""
     start_pattern = re.compile(r"silence_start:\s*(-?\d+(?:\.\d+)?)")
     end_pattern = re.compile(
         r"silence_end:\s*(-?\d+(?:\.\d+)?).*?silence_duration:\s*(\d+(?:\.\d+)?)"
@@ -65,11 +104,10 @@ def decode_sample(url: str, duration: float, timeout: float,
                   runner: Callable = subprocess.run,
                   max_silence_seconds: float = 3.0) -> dict:
     """Return a URL-free result after decoding one listener sample."""
-    parsed = urlsplit(url)
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        raise ValueError("listener URL must be an absolute HTTP(S) URL")
-    if parsed.username or parsed.password or parsed.fragment:
-        raise ValueError("listener URL must not contain embedded credentials or fragments")
+    _validate_listener_url(url)
+    duration = _finite_number(duration, "sample duration")
+    timeout = _finite_number(timeout, "timeout")
+    max_silence_seconds = _finite_number(max_silence_seconds, "maximum silence")
     if not 1 <= duration <= 120:
         raise ValueError("sample duration must be between 1 and 120 seconds")
     if timeout <= duration or timeout > 600:
@@ -119,8 +157,10 @@ def decode_sample(url: str, duration: float, timeout: float,
 class HealthMachine:
     """Apply consecutive-failure/recovery hysteresis to probe outcomes."""
     def __init__(self, failure_threshold: int = 2, recovery_threshold: int = 2):
-        if failure_threshold < 1 or recovery_threshold < 1:
-            raise ValueError("thresholds must be positive")
+        if (isinstance(failure_threshold, bool) or isinstance(recovery_threshold, bool)
+                or not isinstance(failure_threshold, int) or not isinstance(recovery_threshold, int)
+                or failure_threshold < 1 or recovery_threshold < 1):
+            raise ValueError("thresholds must be positive integers")
         self.failure_threshold = failure_threshold
         self.recovery_threshold = recovery_threshold
         self.state = "starting"
@@ -150,6 +190,7 @@ class HealthMachine:
 
 
 def _atomic_json(path: Path, value: dict) -> None:
+    _validate_private_output(path, "status")
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     try:
@@ -169,44 +210,59 @@ def _atomic_json(path: Path, value: dict) -> None:
 
 
 def _append_event(path: Path, event: dict) -> None:
+    _validate_private_output(path, "event log")
     path.parent.mkdir(parents=True, exist_ok=True)
     flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
     fd = os.open(path, flags, 0o600)
     try:
-        os.write(fd, (json.dumps(event, ensure_ascii=False) + "\n").encode("utf-8"))
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError("event log target must be a regular file")
+        os.fchmod(fd, 0o600)
+        payload = (json.dumps(event, ensure_ascii=False) + "\n").encode("utf-8")
+        view = memoryview(payload)
+        while view:
+            written = os.write(fd, view)
+            if written <= 0:
+                raise OSError("event log write made no progress")
+            view = view[written:]
+        os.fsync(fd)
     finally:
         os.close(fd)
-
-
-def _notify(webhook: str, event: dict, timeout: float = 5) -> bool:
-    """Best-effort generic JSON webhook; never log its URL or response body."""
-    request = urllib.request.Request(
-        webhook, data=json.dumps(event).encode("utf-8"),
-        headers={"Content-Type": "application/json", "User-Agent": "RF983-Watchdog/1.0"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return 200 <= response.status < 300
-    except (OSError, urllib.error.URLError, TimeoutError):
-        return False
 
 
 def run_watchdog(url: str, *, interval: float = 30, sample_duration: float = 8,
                  timeout: float = 20, failure_threshold: int = 2,
                  recovery_threshold: int = 2, max_silence_seconds: float = 3.0,
                  status_path: str,
-                 event_path: str, webhook: str = "",
+                 event_path: str,
                  probe: Callable = decode_sample,
                  sleeper: Callable[[float], None] = time.sleep,
                  stop: Callable[[], bool] = lambda: False,
                  max_cycles: int | None = None) -> dict:
-    if interval < 1 or interval > 3600:
+    _validate_listener_url(url)
+    interval = _finite_number(interval, "interval")
+    sample_duration = _finite_number(sample_duration, "sample duration")
+    timeout = _finite_number(timeout, "timeout")
+    max_silence_seconds = _finite_number(max_silence_seconds, "maximum silence")
+    if not 1 <= interval <= 3600:
         raise ValueError("interval must be between 1 and 3600 seconds")
+    if not 1 <= sample_duration <= 120:
+        raise ValueError("sample duration must be between 1 and 120 seconds")
+    if timeout <= sample_duration or timeout > 600:
+        raise ValueError("timeout must exceed sample duration and be at most 600 seconds")
     if not 0.5 <= max_silence_seconds <= 120:
         raise ValueError("maximum silence must be between 0.5 and 120 seconds")
+    if max_cycles is not None and (isinstance(max_cycles, bool) or not isinstance(max_cycles, int) or max_cycles < 1):
+        raise ValueError("max_cycles must be a positive integer")
     machine = HealthMachine(failure_threshold, recovery_threshold)
     status_file, events_file = Path(status_path), Path(event_path)
+    _validate_private_output(status_file, "status")
+    _validate_private_output(events_file, "event log")
+    if status_file == events_file:
+        raise ValueError("status and event log paths must be different")
     cycles = 0
     _atomic_json(status_file, {"service": "rf983-stream-watchdog", "state": "starting",
                                "updated_at": utc_now(), "checks": 0})
@@ -231,8 +287,6 @@ def run_watchdog(url: str, *, interval: float = 30, sample_duration: float = 8,
         _atomic_json(status_file, snapshot)
         if transition:
             _append_event(events_file, transition)
-            if webhook:
-                _notify(webhook, transition)
         if max_cycles is None or cycles < max_cycles:
             if not stop():
                 sleeper(interval)
@@ -255,12 +309,9 @@ def main() -> int:
                         help="maximum continuous public-stream silence accepted (default: 3 seconds)")
     parser.add_argument("--status", default=os.environ.get("RF983_WATCHDOG_STATUS", "/var/lib/rf983/watchdog-status.json"))
     parser.add_argument("--events", default=os.environ.get("RF983_WATCHDOG_EVENTS", "/var/log/rf983/watchdog-events.jsonl"))
-    parser.add_argument("--webhook", default=os.environ.get("RF983_ALERT_WEBHOOK", ""))
     args = parser.parse_args()
     if not args.url:
-        parser.error("provide --url or set STREAM_URL")
-    if args.failure_threshold < 1 or args.recovery_threshold < 1:
-        parser.error("health thresholds must be positive")
+        parser.error("provide --url or set RF983_PUBLIC_STREAM_URL")
     stopped = False
     def request_stop(signum, frame):
         nonlocal stopped
@@ -273,7 +324,7 @@ def main() -> int:
             timeout=args.timeout, failure_threshold=args.failure_threshold,
             recovery_threshold=args.recovery_threshold,
             max_silence_seconds=args.max_silence_seconds, status_path=args.status,
-            event_path=args.events, webhook=args.webhook, stop=lambda: stopped,
+            event_path=args.events, stop=lambda: stopped,
         )
     except (OSError, ValueError) as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
