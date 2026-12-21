@@ -20,7 +20,7 @@ from urllib.parse import unquote, urlsplit
 _URL_RE = re.compile(r"url\(\s*(['\"]?)(.*?)\1\s*\)", re.IGNORECASE)
 _IMPORT_RE = re.compile(r"@import\s+(?:url\(\s*)?(['\"])(.*?)\1", re.IGNORECASE)
 _SECRET_KEY_RE = re.compile(
-    r"(?im)^\s*(?:['\"])?(?:password|token|secret|api[_-]?key|authorization)"
+    r"(?im)(?:^|[,{]\s*)(?:['\"])?(?:password|token|secret|api[_-]?key|authorization)"
     r"(?:['\"])?\s*:"
 )
 _PLACEHOLDER_HOSTS = {
@@ -99,6 +99,9 @@ def _configured_url(config_text: str, key: str) -> tuple[bool, str]:
             return False, "public endpoint must not contain embedded credentials"
         if parsed.query or parsed.fragment:
             return False, "public endpoint must not contain a query string or fragment"
+        if key == "apiBaseUrl" and parsed.path not in ("", "/"):
+            return False, "public API base URL must be origin-only because the website appends /api routes"
+        _ = parsed.port  # Reject malformed ports without echoing the URL.
         host = parsed.hostname.rstrip(".").lower()
         if host in _PLACEHOLDER_HOSTS or any(
             label in _PLACEHOLDER_LABELS for label in host.split(".")
