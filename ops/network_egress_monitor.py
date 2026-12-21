@@ -18,7 +18,7 @@ _BYTES_PER_GB = 1_000_000_000
 
 
 def validate_interface(interface: str) -> str:
-    if not isinstance(interface, str) or not _INTERFACE.fullmatch(interface):
+    if not isinstance(interface, str) or interface in {".", ".."} or not _INTERFACE.fullmatch(interface):
         raise ValueError("interface must be a valid Linux interface name (1-15 safe characters)")
     return interface
 
