@@ -17,13 +17,13 @@ class SystemdAuditTests(unittest.TestCase):
             restart = "always" if name in {"rf983-monitor.service", "rf983-watchdog.service"} else "on-failure"
             writable = "/var/lib/rf983 /var/log/rf983" if name == "rf983-watchdog.service" else "/var/lib/rf983"
             notify = "Type=notify\nNotifyAccess=main\nWatchdogSec=30s\n" if name == "rf983-playout.service" else ""
-            restart_line = "" if name == "rf983-egress.service" else f"Restart={restart}\\n"
-            read_only = "ReadOnlyPaths=/opt/rf983/Broadcast-Engine\\n" if name == "rf983-egress.service" else ""
+            restart_line = "" if name == "rf983-egress.service" else f"Restart={restart}\n"
+            read_only = "ReadOnlyPaths=/opt/rf983/Broadcast-Engine\n" if name == "rf983-egress.service" else ""
             (root / name).write_text(
-                "[Service]\\n" + notify + "User=rf983\\nGroup=rf983\\nNoNewPrivileges=true\\n"
-                "PrivateTmp=true\\nProtectSystem=strict\\nProtectHome=true\\nUMask=0077\\n"
-                + restart_line + "ExecStart=/usr/bin/python3 /opt/rf983/task.py\\n"
-                + read_only + f"ReadWritePaths={writable}\\n", encoding="utf-8")
+                "[Service]\n" + notify + "User=rf983\nGroup=rf983\nNoNewPrivileges=true\n"
+                "PrivateTmp=true\nProtectSystem=strict\nProtectHome=true\nUMask=0077\n"
+                + restart_line + "ExecStart=/usr/bin/python3 /opt/rf983/task.py\n"
+                + read_only + f"ReadWritePaths={writable}\n", encoding="utf-8")
 
         for name, source, destination in (
             ("rf983-backup.service", "/var/lib/rf983", "/var/backups/rf983"),
