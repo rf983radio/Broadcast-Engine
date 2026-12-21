@@ -13,7 +13,7 @@ The runtime asks `AutomationStore.next_decision()` for each item. Existing
 priority remains in force: scheduled Malayalam news, the active programme playlist,
 the default playlist, an optional continuity/failover playlist, then optional
 single-file fallback audio. The failover playlist is consulted only when the
-active/default playlist has no eligible tracks; it never displaces scheduled
+active/default playlist has no tracks; it never displaces scheduled
 news or a populated programme/default playlist. Media is resolved beneath the
 configured media root. Decode failures are skipped; output failures trigger a
 bounded-delay publisher restart. A Linux advisory lock prevents a second local
@@ -40,8 +40,8 @@ Optional:
 - `RF983_DATA_DIR`: default `engine/data`.
 - `RF983_AUTOMATION_DB`: default `RF983_DATA_DIR/automation.sqlite3`.
 - `RF983_MEDIA_ROOT`: default `engine/media`.
-- `RF983_FAILOVER_PLAYLIST_ID`: optional ID of a separately created continuity playlist. It is used only when the active/default playlist has no eligible tracks. Leave empty to disable playlist failover.
-- `RF983_FALLBACK_PATH`: optional relative path under the media root, used only when both primary and failover playlists have no eligible tracks.
+- `RF983_FAILOVER_PLAYLIST_ID`: optional ID of a separately created continuity playlist. It is used only when the active/default playlist has no tracks. Leave empty to disable playlist failover.
+- `RF983_FALLBACK_PATH`: optional relative path under the media root, used only when both primary and failover playlists have no tracks.
 - `RF983_PLAYOUT_LOCK`: default `RF983_DATA_DIR/playout.lock`.
 - `RF983_PLAYOUT_STATUS_FILE`: default `RF983_DATA_DIR/playout-status.json`.
 - `RF983_SILENCE_THRESHOLD_DBFS`: RMS silence threshold, default `-55` dBFS.
