@@ -101,7 +101,7 @@ connection count. It does not decode audio or test concurrent listeners.
 `stream_watchdog.py` repeatedly connects as a listener and asks FFmpeg to
 decode a short sample. It uses consecutive-failure and recovery thresholds,
 writes a private atomic status snapshot, records state transitions to JSONL,
-and can send optional webhook notifications.
+and records transitions only in RF983-controlled local files.
 
 ```sh
 STREAM_URL="https://your-real-listener-url" \
@@ -110,9 +110,7 @@ python3 ops/stream_watchdog.py --interval 30 --sample-duration 8 --timeout 20 \
   --events /var/log/rf983/watchdog-events.jsonl
 ```
 
-For optional notifications, set `RF983_ALERT_WEBHOOK` in protected
-environment configuration. Review [Continuous stream watchdog](STREAM_WATCHDOG.md)
-and the sample [systemd unit](rf983-watchdog.service) before deployment.
+The watchdog is local-only and makes no external notification calls. Review [Continuous stream watchdog](STREAM_WATCHDOG.md) and the sample [systemd unit](rf983-watchdog.service) before deployment.
 The watchdog now also runs FFmpeg's `silencedetect` filter at -50 dB and
 fails a sample when one continuous silence interval exceeds 3 seconds by
 default. Override the limit with `--max-silence-seconds` or set
