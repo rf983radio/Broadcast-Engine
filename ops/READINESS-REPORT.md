@@ -1,52 +1,46 @@
-# Unified RF983 deployment readiness report
+# Unified RF983 deployment and Cloud operations readiness report
 
-The readiness report combines four pre-activation checks into one decision:
+The readiness report combines the existing pre-activation checks (protected
+environment file, control deployment prerequisites, host prerequisites,
+Icecast configuration and static systemd unit audit) into one redacted result.
+Use `--require-running` after activation to add live systemd service/timer
+state and effective systemd security checks.
 
-1. Environment-file readability and safe permissions.
-2. Control API environment and filesystem validation.
-3. Host readiness (Python, FFmpeg MP3 encoder, Icecast, private source URL,
-   service account paths and active Icecast service).
-4. Installed eight-unit systemd service/timer static audit.
+## Optional Cloud operations gates
 
-Run it after host preparation and before enabling the RF983 services:
+Storage and backup checks are selectable because a newly provisioned host may
+not yet have a media archive. Add:
 
-```sh
-sudo -u root python3 /opt/rf983/Broadcast-Engine/ops/readiness_report.py
-sudo -u root python3 /opt/rf983/Broadcast-Engine/ops/readiness_report.py --json
-```
+~~~sh
+sudo python3 /opt/rf983/Broadcast-Engine/ops/readiness_report.py --audit-storage --audit-backups --json
+~~~
 
-The environment file parser accepts simple `KEY=value` entries only. It never
-executes shell content or prints secret values. Process environment variables
-override values from the file. The file must not be group-writable or
-world-accessible; the normal bootstrap mode is `0640` (root:rf983).
+`--audit-storage` invokes the existing read-only storage layout audit for
+application data, media, SQLite parent, and local backup directories. The
+default minimum free capacity is 1 GiB per checked path; tune it with
+`--storage-min-free-bytes`.
 
-A failed check blocks the overall ready result. Fix each reported issue and
-rerun the report. It does not repair the host automatically.
+`--audit-backups` inventories local media TAR archives and verifies their
+manifests and SHA-256 checksums. Defaults require at least one valid archive
+not older than seven days and report a target of four retained archives.
+Tune these using `--backup-directory`, `--backup-minimum-archives`,
+`--backup-maximum-age-days`, and `--backup-target-retention`.
 
-## Post-activation runtime audit
+Retention shortfall is a warning, not a failed readiness check, unless the
+minimum valid archive or freshness policy is also unmet. No archive is created,
+rotated, deleted, uploaded or restored by this report. Storage and backup
+checks are opt-in and do not run unless requested.
 
-After enabling the four long-running services and both persistent backup
-timers, run the same report with `--require-running`:
+## Combined operation
 
-```sh
-sudo python3 /opt/rf983/Broadcast-Engine/ops/readiness_report.py --require-running
-sudo python3 /opt/rf983/Broadcast-Engine/ops/readiness_report.py --require-running --json
-```
+For a post-activation local check with all available local gates:
 
-This adds two live, read-only `systemctl` audits. The control API, playout,
-independent monitor, watchdog, state-backup timer and media-backup timer must
-all be active and enabled. The effective security audit also checks all six
-loaded service configurations, including local drop-in overrides, service
-identity, filesystem hardening, restart policy and exact writable/read-only
-path boundaries. A missing property, timeout, inactive/disabled unit or policy
-drift fails closed. Raw unit output is discarded; only pass/fail details are
-reported. Nothing is restarted, enabled or changed.
+~~~sh
+sudo python3 /opt/rf983/Broadcast-Engine/ops/readiness_report.py \
+  --require-running --audit-storage --audit-backups --json
+~~~
 
-See [Effective systemd security audit](EFFECTIVE-SYSTEMD-AUDIT.md) for details.
-
-## Safety boundary
-
-This report is read-only. It does not start/stop/enable services, edit
-configuration, open firewall ports, configure DNS/TLS, contact external
-services, decode public listener audio, or certify uptime. A READY result means
-only that the included local checks passed at the time they ran.
+The report remains read-only. It does not change services, configure DNS/TLS
+or firewall, test public listener audio, or prove off-host disaster recovery
+or 24/7 uptime. A READY result only covers the checks actually selected and
+executed at that time.

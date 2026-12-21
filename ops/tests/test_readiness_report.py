@@ -105,7 +105,7 @@ class ReadinessReportTests(unittest.TestCase):
             )
             self.assertIn("runtime_services", report["sections"])
             self.assertFalse(report["ready"])
-            self.assertEqual(report["schema_version"], 3)
+            self.assertEqual(report["schema_version"], 4)
 
     def test_runtime_section_is_omitted_before_activation(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -119,6 +119,79 @@ class ReadinessReportTests(unittest.TestCase):
                 units_check=lambda directory: {"ready": True, "checks": []},
             )
             self.assertNotIn("runtime_services", report["sections"])
+
+
+    def test_optional_storage_audit_is_integrated_and_blocks_when_failed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rf983.env"
+            path.write_text("RF983_HOST=127.0.0.1\n", encoding="utf-8")
+            path.chmod(0o640)
+            seen = {}
+            def storage(paths, min_free_bytes):
+                seen["min_free_bytes"] = min_free_bytes
+                return {"ready": False, "checks": [
+                    {"name": "media", "ok": False, "detail": "missing media path"}]}
+            report = collect_readiness(
+                env_file=path, unit_dir=directory, process_env={},
+                host_check=lambda env: {"ready": True, "checks": []},
+                deployment_check=lambda env, check_filesystem: [],
+                units_check=lambda directory: {"ready": True, "checks": []},
+                icecast_check=lambda path, source_url: {"ready": True, "checks": []},
+                audit_storage=True, storage_check=storage,
+                storage_min_free_bytes=12345,
+            )
+            self.assertIn("persistent_storage", report["sections"])
+            self.assertFalse(report["ready"])
+            self.assertEqual(seen["min_free_bytes"], 12345)
+            self.assertEqual(report["schema_version"], 4)
+
+    def test_optional_backup_audit_is_integrated_and_retention_warning_is_not_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rf983.env"
+            path.write_text("RF983_HOST=127.0.0.1\n", encoding="utf-8")
+            path.chmod(0o640)
+            seen = {}
+            def backup(folder, **policy):
+                seen["folder"] = folder
+                seen.update(policy)
+                return {"ready": True, "checks": [
+                    {"name": "retention_target", "ok": False, "warning": True,
+                     "detail": "retention below target"}]}
+            report = collect_readiness(
+                env_file=path, unit_dir=directory, process_env={},
+                host_check=lambda env: {"ready": True, "checks": []},
+                deployment_check=lambda env, check_filesystem: [],
+                units_check=lambda directory: {"ready": True, "checks": []},
+                icecast_check=lambda path, source_url: {"ready": True, "checks": []},
+                audit_backups=True, backup_check=backup,
+                backup_directory=Path(directory) / "archives",
+                backup_minimum_archives=2, backup_maximum_age_days=5,
+                backup_target_retention=6,
+            )
+            self.assertIn("media_backup_policy", report["sections"])
+            self.assertTrue(report["ready"])
+            self.assertEqual(report["warnings"], 1)
+            self.assertEqual(seen["minimum_archives"], 2)
+            self.assertEqual(seen["maximum_age_days"], 5)
+            self.assertEqual(seen["target_retention"], 6)
+
+    def test_storage_and_backup_audits_are_opt_in(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rf983.env"
+            path.write_text("RF983_HOST=127.0.0.1\n", encoding="utf-8")
+            path.chmod(0o640)
+            def unexpected(*args, **kwargs):
+                raise AssertionError("optional audit should not run")
+            report = collect_readiness(
+                env_file=path, unit_dir=directory, process_env={},
+                host_check=lambda env: {"ready": True, "checks": []},
+                deployment_check=lambda env, check_filesystem: [],
+                units_check=lambda directory: {"ready": True, "checks": []},
+                icecast_check=lambda path, source_url: {"ready": True, "checks": []},
+                storage_check=unexpected, backup_check=unexpected,
+            )
+            self.assertNotIn("persistent_storage", report["sections"])
+            self.assertNotIn("media_backup_policy", report["sections"])
 
 
 if __name__ == "__main__":
