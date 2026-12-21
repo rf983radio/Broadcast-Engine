@@ -1,6 +1,6 @@
 # RF983 RADIO — Production release gate
 
-`ops/production_gate.py` is the final evidence aggregator for a release decision. It consumes reports produced by the existing host acceptance, independent monitor, stream soak, concurrent-listener smoke test, media decode audit and independent public audio decode probe tools. It does not start services, contact a provider, or create evidence itself.
+`ops/production_gate.py` is the final evidence aggregator for a release decision. It consumes reports produced by the existing host acceptance, independent monitor, stream soak, concurrent-listener smoke test, media decode audit, India broadcast-rights audit and independent public audio decode probe tools. It does not start services, contact a provider, or create evidence itself.
 
 ## Rights clearance prerequisite
 
@@ -22,6 +22,7 @@ python3 ops/continuous_monitor.py --once --report /var/tmp/rf983-monitor.json
 python3 ops/stream_soak_test.py --url "$STREAM_URL" --duration 360 --report /var/tmp/rf983-soak.json
 python3 ops/listener_load_test.py --url "$STREAM_URL" --listeners 5 --report /var/tmp/rf983-listeners.json
 python3 ops/media_audit.py "$RF983_MEDIA_ROOT" --json-out /var/tmp/rf983-media.json
+python3 ops/media_rights.py --database "$RF983_AUTOMATION_DB" --registry /etc/rf983/media-rights.json --territory IN --json-out /var/tmp/rf983-rights.json
 python3 ops/audio_stream_probe.py --url "$STREAM_URL" --duration 30 --timeout 50 --report /var/tmp/rf983-audio.json
 ```
 
@@ -36,6 +37,7 @@ python3 ops/production_gate.py \
   --soak-report /var/tmp/rf983-soak.json \
   --listener-report /var/tmp/rf983-listeners.json \
   --media-report /var/tmp/rf983-media.json \
+  --rights-report /var/tmp/rf983-rights.json --rights-territory IN \
   --audio-report /var/tmp/rf983-audio.json \
   --min-audio-seconds 20 \
   --max-silence-seconds 3 \
@@ -54,7 +56,7 @@ Never fabricate reports or reuse old evidence. Run the checks on the actual targ
 
 The release gate rejects malformed evidence rather than trying to repair it:
 
-- All six evidence documents must be JSON objects and must be present.
+- All seven evidence documents must be JSON objects and must be present. The rights report must be fresh, target the required territory, cover every enabled catalogue asset, and contain zero rights errors.
 - Host evidence must contain exactly one `public_stream` check; missing or duplicate checks fail.
 - Every evidence timestamp must include a timezone, must not be more than 60 seconds in the future, and must be within the configured age.
 - Thresholds must be finite and within supported bounds. Evidence age is capped at 30 days, stream soak at seven days, concurrent listener sample size at 100, and continuous silence at 0.5–120 seconds.

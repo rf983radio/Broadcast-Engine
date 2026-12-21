@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run RF983's six production evidence checks and produce one redacted decision."""
+"""Run RF983's seven production evidence checks and produce one redacted decision."""
 from __future__ import annotations
 import argparse, hashlib, json, math, os, stat, subprocess, sys
 from datetime import datetime, timezone
@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 ROOT=Path(__file__).resolve().parents[1]
 OPS=ROOT/"ops"
 _REQUIRED_GO_CHECKS={"host_acceptance","independent_monitor","continuous_stream_soak",
-    "concurrent_listener_smoke","media_decode_audit","public_audio_decode"}
+    "concurrent_listener_smoke","media_decode_audit","broadcast_rights_clearance","public_audio_decode"}
 
 def _private_directory(path:Path)->None:
     if path.is_symlink(): raise PermissionError("evidence directory must not be a symbolic link")
@@ -55,13 +55,13 @@ def _valid_go_report(report:dict)->bool:
             and item.get("ok") is True for item in checks):
         return False
     names=[item["name"] for item in checks]
-    return (report.get("schema_version")==2 and report.get("decision")=="GO"
+    return (report.get("schema_version")==3 and report.get("decision")=="GO"
         and report.get("ok") is True and set(names)==_REQUIRED_GO_CHECKS
         and len(set(names))==len(names))
 
 def _artifact_manifest(files:dict,*,gate_code:int,decision:dict,steps:list)->dict:
     artifacts=[]
-    for name in ("host","monitor","soak","listeners","media","audio","decision"):
+    for name in ("host","monitor","soak","listeners","media","rights","audio","decision"):
         path=files[name]
         if path.is_symlink() or not path.is_file():
             raise OSError(f"release evidence artifact is missing or unsafe: {name}")
@@ -95,7 +95,7 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
     _private_directory(run_dir)
     child_env=dict(os.environ if env is None else env); child_env["STREAM_URL"]=stream_url; child_env["RF983_PUBLIC_STREAM_URL"]=stream_url
     py=sys.executable
-    files={k:run_dir/(k+".json") for k in ("host","monitor","soak","listeners","media","audio","decision")}
+    files={k:run_dir/(k+".json") for k in ("host","monitor","soak","listeners","media","rights","audio","decision")}
     steps=[]
     host_tmp=run_dir/"host.stdout.tmp"
     with host_tmp.open("x",encoding="utf-8") as handle:
@@ -108,6 +108,22 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
     except (OSError,ValueError,json.JSONDecodeError): _write_json(files["host"],_failed_report("host_acceptance",code))
     finally: host_tmp.unlink(missing_ok=True)
     steps.append({"name":"host_acceptance","exit_code":code})
+    rights_database=child_env.get("RF983_AUTOMATION_DB", "/var/lib/rf983/automation.sqlite3")
+    rights_registry=child_env.get("RF983_MEDIA_RIGHTS_REGISTRY", "/etc/rf983/media-rights.json")
+    rights_territory=child_env.get("RF983_RIGHTS_TERRITORY", "IN")
+    try:
+        rights_code=_run([py,str(OPS/"media_rights.py"),"--database",rights_database,
+            "--registry",rights_registry,"--territory",rights_territory,
+            "--json-out",str(files["rights"])],child_env,60)
+    except subprocess.TimeoutExpired:
+        rights_code=124
+    try:
+        rights_report=_load_json(files["rights"])
+        if rights_code!=0: rights_report["ok"]=False
+        _write_json(files["rights"],rights_report)
+    except (OSError,ValueError,json.JSONDecodeError):
+        _write_json(files["rights"],_failed_report("broadcast_rights_clearance",rights_code))
+    steps.append({"name":"broadcast_rights_clearance","exit_code":rights_code})
     commands=[
       ("monitor",[py,str(OPS/"continuous_monitor.py"),"--once","--report",str(files["monitor"])],120),
       ("soak",[py,str(OPS/"stream_soak_test.py"),"--duration",str(soak_seconds),"--report",str(files["soak"])],min(command_timeout,soak_seconds+45)),
@@ -133,12 +149,13 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
         steps.append({"name":name,"exit_code":code})
     # Six evidence producers run sequentially. Keep the earliest reports fresh
     # across their worst-case bounded timeouts plus a one-hour safety cushion.
-    estimated_run_seconds = (6 * command_timeout) + 120
+    estimated_run_seconds = (6 * command_timeout) + 180
     max_age_hours = min(720, max(24, (estimated_run_seconds + 3599) // 3600 + 1))
     gate=[py,str(OPS/"production_gate.py"),
       "--host-report",str(files["host"]),"--monitor-report",str(files["monitor"]),
       "--soak-report",str(files["soak"]),"--listener-report",str(files["listeners"]),
-      "--media-report",str(files["media"]),"--audio-report",str(files["audio"]),
+      "--media-report",str(files["media"]),"--rights-report",str(files["rights"]),
+      "--rights-territory",rights_territory,"--audio-report",str(files["audio"]),
       "--min-soak-seconds",str(soak_seconds),"--min-listeners",str(listeners),
       "--min-audio-seconds",str(audio_seconds),"--max-age-hours",str(max_age_hours),"--max-silence-seconds",child_env.get("RF983_WATCHDOG_MAX_SILENCE_SECONDS","3"),"--report",str(files["decision"])]
     try: gate_code=_run(gate,child_env,120)

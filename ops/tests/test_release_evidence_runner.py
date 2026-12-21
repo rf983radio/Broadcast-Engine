@@ -8,8 +8,8 @@ from release_evidence_runner import _private_directory, _write_json, _valid_go_r
 class ReleaseEvidenceRunnerTests(unittest.TestCase):
     def test_go_report_must_contain_all_six_successful_checks(self):
         names = ("host_acceptance", "independent_monitor", "continuous_stream_soak",
-                 "concurrent_listener_smoke", "media_decode_audit", "public_audio_decode")
-        valid = {"schema_version": 2, "decision": "GO", "ok": True,
+                 "concurrent_listener_smoke", "media_decode_audit", "broadcast_rights_clearance", "public_audio_decode")
+        valid = {"schema_version": 3, "decision": "GO", "ok": True,
                  "checks": [{"name": name, "ok": True} for name in names]}
         self.assertTrue(_valid_go_report(valid))
         self.assertFalse(_valid_go_report({"decision": "GO"}))
@@ -64,6 +64,13 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                 name = Path(command[1]).name
                 if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 0
+                if name == "media_rights.py":
+                    _write_json(Path(command[command.index("--json-out") + 1]), {
+                        "schema_version": 1, "generated_at": "2026-12-20T00:00:00+00:00",
+                        "territory": "IN", "ok": True,
+                        "summary": {"enabled_assets": 1, "assets_with_rights_records": 1, "errors": 0, "warnings": 0},
+                        "checked_assets": [{"id": "track-1"}], "findings": []})
+                    return 0
                 if name == "continuous_monitor.py":
                     _write_json(Path(command[command.index("--report") + 1]), {"ok": True, "checked_at": "2026-12-20T00:00:00+00:00"}); return 0
                 if name in {"stream_soak_test.py", "listener_load_test.py", "media_audit.py", "audio_stream_probe.py"}:
@@ -74,18 +81,18 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                                 "generated_at": "2026-12-20T00:00:00+00:00",
                                 "checks": [{"name": name, "ok": True} for name in (
                                     "host_acceptance", "independent_monitor", "continuous_stream_soak",
-                                    "concurrent_listener_smoke", "media_decode_audit", "public_audio_decode")]}
+                                    "concurrent_listener_smoke", "media_decode_audit", "broadcast_rights_clearance", "public_audio_decode")]}
                     _write_json(Path(command[command.index("--report") + 1]), decision); return 0
                 raise AssertionError(name)
             with patch("release_evidence_runner._run", side_effect=fake) as call:
                 result = run_release_checks(stream_url="https://radio.example/stream", media_root=media,
                     output_dir=output, audio_seconds=3600, env={"PATH": os.environ.get("PATH", "")})
-            self.assertTrue(result["ok"]); self.assertEqual(call.call_count, 7)
-            self.assertEqual(len(result["steps"]), 6)
+            self.assertTrue(result["ok"]); self.assertEqual(call.call_count, 8)
+            self.assertEqual(len(result["steps"]), 7)
             self.assertTrue(Path(result["decision_report"]).is_file())
             manifest = json.loads(Path(result["integrity_manifest"]).read_text())
             self.assertEqual(manifest["decision"], "GO")
-            self.assertEqual(len(manifest["artifacts"]), 7)
+            self.assertEqual(len(manifest["artifacts"]), 8)
             self.assertTrue(all(len(item["sha256"]) == 64 and item["bytes"] > 0 for item in manifest["artifacts"]))
             audio_call = next(call.args[0] for call in call.call_args_list if Path(call.args[0][1]).name == "audio_stream_probe.py")
             gate_call = next(call.args[0] for call in call.call_args_list if Path(call.args[0][1]).name == "production_gate.py")
@@ -115,7 +122,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                     env={"PATH": os.environ.get("PATH", "")})
             gate_call = next(call.args[0] for call in call.call_args_list
                              if Path(call.args[0][1]).name == "production_gate.py")
-            self.assertEqual(gate_call[gate_call.index("--max-age-hours") + 1], "146")
+            self.assertEqual(gate_call[gate_call.index("--max-age-hours") + 1], "147")
             audio_call = next(call.args[0] for call in call.call_args_list
                               if Path(call.args[0][1]).name == "audio_stream_probe.py")
             self.assertEqual(audio_call[audio_call.index("--timeout") + 1], "86380")
