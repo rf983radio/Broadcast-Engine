@@ -151,7 +151,7 @@ def _configured_url(config_text: str, key: str) -> tuple[bool, str]:
     return True, "configured HTTPS endpoint has no embedded credentials"
 
 
-def audit_site(site_root: Path) -> dict:
+def audit_site(site_root: Path, *, expected_stream_url: str | None = None) -> dict:
     """Return a redacted, fail-closed static deployment audit."""
     root = _safe_root(site_root)
     checks: list[dict] = []
@@ -226,6 +226,19 @@ def audit_site(site_root: Path) -> dict:
     endpoint_results = [_configured_url(config, "streamUrl"),
                         _configured_url(config, "apiBaseUrl")]
     endpoint_ok = all(item[0] for item in endpoint_results)
+    if expected_stream_url is not None:
+        stream_match = re.search(
+            r"\bstreamUrl\s*:\s*(['\"])(.*?)\1", config, re.DOTALL
+        )
+        configured_stream = stream_match.group(2).strip() if stream_match else ""
+        expected_stream = expected_stream_url.strip() if isinstance(expected_stream_url, str) else ""
+        aligned = bool(expected_stream) and configured_stream == expected_stream
+        checks.append({
+            "name": "public_stream_endpoint_alignment",
+            "ok": aligned,
+            "detail": "server STREAM_URL matches the stream URL configured in the public player"
+            if aligned else "server STREAM_URL is missing or does not match the public player's stream URL",
+        })
     add(
         "public_endpoint_configuration",
         endpoint_ok,
