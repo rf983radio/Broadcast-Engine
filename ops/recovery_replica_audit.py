@@ -66,6 +66,7 @@ def audit_recovery_replica(
     max_age_hours: float = 168,
     now: datetime | None = None,
     is_mount_fn: Callable[[str | os.PathLike[str]], bool] = os.path.ismount,
+    device_id_fn: Callable[[Path], int] = lambda path: path.stat().st_dev,
 ) -> dict:
     """Require fresh, byte-identical state and media backups on a distinct mount."""
     if isinstance(max_age_hours, bool) or not isinstance(max_age_hours, (int, float)):
@@ -94,8 +95,8 @@ def audit_recovery_replica(
     device_ok = False
     try:
         if mount_ok and _safe_path(state_dir) and _safe_path(media_dir) and state_dir.is_dir() and media_dir.is_dir():
-            replica_device = replica.stat().st_dev
-            device_ok = replica_device != state_dir.stat().st_dev and replica_device != media_dir.stat().st_dev
+            replica_device = device_id_fn(replica)
+            device_ok = replica_device != device_id_fn(state_dir) and replica_device != device_id_fn(media_dir)
     except OSError:
         device_ok = False
     add("replica_device_separation", device_ok,
