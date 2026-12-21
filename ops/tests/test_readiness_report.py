@@ -105,7 +105,7 @@ class ReadinessReportTests(unittest.TestCase):
             )
             self.assertIn("runtime_services", report["sections"])
             self.assertFalse(report["ready"])
-            self.assertEqual(report["schema_version"], 5)
+            self.assertEqual(report["schema_version"], 6)
 
     def test_runtime_section_is_omitted_before_activation(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -143,7 +143,7 @@ class ReadinessReportTests(unittest.TestCase):
             self.assertIn("persistent_storage", report["sections"])
             self.assertFalse(report["ready"])
             self.assertEqual(seen["min_free_bytes"], 12345)
-            self.assertEqual(report["schema_version"], 5)
+            self.assertEqual(report["schema_version"], 6)
 
     def test_optional_backup_audit_is_integrated_and_retention_warning_is_not_failure(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -217,7 +217,7 @@ class ReadinessReportTests(unittest.TestCase):
             )
             self.assertIn("stream_capacity", report["sections"])
             self.assertFalse(report["ready"])
-            self.assertEqual(report["schema_version"], 5)
+            self.assertEqual(report["schema_version"], 6)
             self.assertEqual(seen["stream_bitrate_kbps"], 192)
             self.assertEqual(seen["target_listeners"], 40)
             self.assertEqual(seen["usable_uplink_kbps"], 4000)
@@ -240,6 +240,72 @@ class ReadinessReportTests(unittest.TestCase):
                 stream_capacity_check=unexpected,
             )
             self.assertNotIn("stream_capacity", report["sections"])
+
+
+    def test_optional_cloud_runtime_audit_is_integrated_and_blocks_when_unhealthy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rf983.env"
+            path.write_text("RF983_NETWORK_INTERFACE=eth0\\n", encoding="utf-8")
+            path.chmod(0o640)
+            seen = {}
+            def cloud(**values):
+                seen.update(values)
+                return {"ready": False, "checks": [
+                    {"name": "host_snapshot_freshness", "ok": False, "detail": "stale"}]}
+            report = collect_readiness(
+                env_file=path, unit_dir=directory, process_env={},
+                host_check=lambda env: {"ready": True, "checks": []},
+                deployment_check=lambda env, check_filesystem: [],
+                units_check=lambda directory: {"ready": True, "checks": []},
+                icecast_check=lambda path, source_url: {"ready": True, "checks": []},
+                audit_cloud_runtime_enabled=True, cloud_runtime_check=cloud,
+                cloud_snapshot_file=Path(directory) / "snapshot.json",
+                cloud_egress_state_file=Path(directory) / "egress.json",
+                cloud_snapshot_max_age_seconds=900, cloud_egress_max_age_seconds=600,
+                cloud_max_memory_percent=88, cloud_max_disk_percent=80,
+            )
+            self.assertIn("cloud_runtime", report["sections"])
+            self.assertFalse(report["ready"])
+            self.assertEqual(report["schema_version"], 6)
+            self.assertEqual(seen["interface"], "eth0")
+            self.assertEqual(seen["max_snapshot_age_seconds"], 900)
+            self.assertEqual(seen["max_egress_age_seconds"], 600)
+            self.assertEqual(seen["max_memory_percent"], 88)
+            self.assertEqual(seen["max_disk_percent"], 80)
+
+    def test_cloud_runtime_audit_is_opt_in(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rf983.env"
+            path.write_text("RF983_HOST=127.0.0.1\\n", encoding="utf-8")
+            path.chmod(0o640)
+            def unexpected(**kwargs):
+                raise AssertionError("cloud runtime audit should not run")
+            report = collect_readiness(
+                env_file=path, unit_dir=directory, process_env={},
+                host_check=lambda env: {"ready": True, "checks": []},
+                deployment_check=lambda env, check_filesystem: [],
+                units_check=lambda directory: {"ready": True, "checks": []},
+                icecast_check=lambda path, source_url: {"ready": True, "checks": []},
+                cloud_runtime_check=unexpected,
+            )
+            self.assertNotIn("cloud_runtime", report["sections"])
+
+    def test_cloud_runtime_gate_requires_verified_interface(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rf983.env"
+            path.write_text("RF983_HOST=127.0.0.1\\n", encoding="utf-8")
+            path.chmod(0o640)
+            report = collect_readiness(
+                env_file=path, unit_dir=directory, process_env={},
+                host_check=lambda env: {"ready": True, "checks": []},
+                deployment_check=lambda env, check_filesystem: [],
+                units_check=lambda directory: {"ready": True, "checks": []},
+                icecast_check=lambda path, source_url: {"ready": True, "checks": []},
+                audit_cloud_runtime_enabled=True,
+            )
+            self.assertFalse(report["ready"])
+            self.assertIn("cloud_runtime", report["sections"])
+            self.assertFalse(report["sections"]["cloud_runtime"]["ready"])
 
 
 if __name__ == "__main__":
