@@ -38,6 +38,9 @@ class FirewallAuditTests(unittest.TestCase):
         self.assertFalse(evaluate_ufw(GOOD + "Nginx Full ALLOW IN Anywhere\n")["ready"])
     def test_forwarding_rule_fails(self):
         self.assertFalse(evaluate_ufw(GOOD + "8000/tcp ALLOW FWD Anywhere\n")["ready"])
+    def test_missing_ssh_rule_fails(self):
+        status = "\\n".join(line for line in GOOD.splitlines() if not line.startswith("22/tcp"))
+        self.assertFalse(evaluate_ufw(status)["ready"])
     def test_custom_ssh_port_passes(self):
         self.assertTrue(evaluate_ufw(GOOD.replace("22/tcp", "2222/tcp"), ssh_port=2222)["ready"])
     def test_custom_ssh_port_does_not_allow_default_ssh(self):
