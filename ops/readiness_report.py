@@ -433,6 +433,15 @@ def main() -> int:
     args = parser.parse_args()
     if not 1 <= args.catalogue_timeout <= 180 or not 1 <= args.catalogue_max_files <= 100000:
         parser.error("catalogue-timeout must be 1–180 and catalogue-max-files must be 1–100000")
+    if args.audit_disaster_recovery and (
+        not 0.1 <= args.recovery_state_max_age_hours <= 720
+        or not 0.1 <= args.recovery_media_max_age_hours <= 720
+        or args.recovery_state_minimum_archives < 0
+        or args.recovery_media_minimum_archives < 0
+        or args.recovery_state_target_retention < max(1, args.recovery_state_minimum_archives)
+        or args.recovery_media_target_retention < max(1, args.recovery_media_minimum_archives)
+    ):
+        parser.error("disaster-recovery age windows must be 0.1–720 hours and retention targets must meet minimum archive counts")
     if args.audit_cloud_egress and (
         not args.cloud_egress_interface or args.cloud_egress_usable_uplink_kbps is None
     ):
