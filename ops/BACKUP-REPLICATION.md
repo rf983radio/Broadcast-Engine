@@ -18,10 +18,13 @@ dependency.
   written with mode 0600.
 - Each completed transfer is checked against a locally calculated SHA-256
   digest using `sha256sum` on the destination.
-- Remote archives are append-only. The tool never deletes or prunes remote
-  files, and it never changes local archives.
+- Remote archives are append-only. Each upload uses a unique temporary name,
+  is SHA-256 verified remotely, then is published with an atomic hard link that
+  refuses to replace an existing recovery point. The tool never deletes or
+  prunes final remote archives, and it never changes local archives.
 - A failed transfer or remote checksum mismatch produces a non-zero result.
-  A partial remote file may need operator inspection before retrying.
+  A partial temporary upload is cleaned up best-effort; if cleanup fails,
+  the uniquely named temporary file may need operator inspection.
 
 The second host should use a separately administered account, have a
 dedicated backup directory, and be in a genuinely independent power,
