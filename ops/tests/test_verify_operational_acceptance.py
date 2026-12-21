@@ -147,5 +147,12 @@ class OperationalAcceptanceEvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "summary"):
             verify_operational_acceptance(self.root)
 
+    def test_symlinked_ancestor_of_evidence_directory_is_rejected(self):
+        linked_parent = self.root.parent / "linked-parent"
+        linked_parent.symlink_to(self.root.parent, target_is_directory=True)
+        candidate = linked_parent / self.root.name
+        with self.assertRaisesRegex(ValueError, "symbolic links"):
+            verify_operational_acceptance(candidate)
+
 if __name__ == "__main__":
     unittest.main()

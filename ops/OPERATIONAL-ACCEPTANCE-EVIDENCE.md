@@ -23,3 +23,16 @@ Keep the acceptance directory private (0700) and its files owner-only (0600). Do
 ## Important limitation
 
 A successful verification proves only that the local artifacts match the manifest and that the report is internally consistent. SHA-256 hashes alone do not establish the identity of the report creator, protect against a privileged host administrator replacing both report and artifacts, prove that the evidence was collected from the intended host, or guarantee that services remain healthy afterward. Preserve evidence in RF983-controlled storage and run the acceptance sequence on the actual deployment.
+
+
+## Path traversal and symlink protection
+
+Both the acceptance producer and verifier require absolute evidence paths and
+reject symbolic links in every existing path component, not only the final
+directory. The producer repeats the check after creating its output directory,
+and validates artifact parents and existing targets before writing. This
+prevents a symlinked parent from redirecting reports into an unintended
+location. These checks are path-validation safeguards, not a defence against a
+privileged local attacker able to replace directory components concurrently;
+run acceptance under the dedicated RF983 service account in directories
+owned by that account and not writable by other users.
