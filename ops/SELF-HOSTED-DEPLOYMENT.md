@@ -129,6 +129,22 @@ station can run continuously.
 - Keep source passwords, operator tokens and private keys out of Git.
 - Monitor disk, CPU, memory, bandwidth, service restarts and backup results.
 
+## Host secret and permission audit
+
+Before enabling public services, run the read-only ownership and permissions audit as root:
+
+```sh
+sudo python3 ops/host_security_audit.py
+sudo python3 ops/host_security_audit.py --json
+```
+
+It checks the root-owned `root:rf983` environment file (mode `0640`), the
+operator-token placeholder/length, local Icecast source configuration, and
+ownership plus exact modes of the persistent data, media, backup and log
+directories. It rejects symlinked paths and never prints secret values. It
+makes no changes; fix failures manually and rerun it. See
+[Host secret and permission audit](HOST-SECRET-PERMISSION-AUDIT.md).
+
 ## Recovery and release evidence
 
 The host installs a daily state-backup timer and a separate weekly media-backup timer. Media archives are written to RF983-controlled local storage and verified with per-file SHA-256 checksums. They are separate from the JSON/SQLite state bundle and are not off-host disaster recovery. See [Backup and recovery](BACKUP_RECOVERY.md) for safe verification and restore steps.
