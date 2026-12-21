@@ -122,6 +122,19 @@ def audit_recovery_replica(
         "replica root is a mounted directory" if mount_ok
         else "replica root is missing, unsafe, or is not a mountpoint")
 
+    replica_private = False
+    try:
+        metadata = replica.lstat()
+        replica_private = (
+            mount_ok and stat.S_ISDIR(metadata.st_mode)
+            and (os.name != "posix" or stat.S_IMODE(metadata.st_mode) & 0o077 == 0)
+        )
+    except OSError:
+        replica_private = False
+    add("replica_root_private", replica_private,
+        "replica root is a private owner-only directory"
+        if replica_private else "replica root is not a private owner-only directory")
+
     device_ok = False
     try:
         if mount_ok and _safe_path(state_dir) and _safe_path(media_dir) and state_dir.is_dir() and media_dir.is_dir():
