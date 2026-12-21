@@ -20,7 +20,7 @@ def _reject_symlink_components(path:Path,label:str)->None:
         except OSError as exc:
             raise PermissionError(f"{label} path components could not be inspected") from exc
         if is_link:
-            raise PermissionError(f"{label} path must not contain symbolic links")
+            raise PermissionError(f"{label} path must not contain symbolic links (symbolic-link components are forbidden)")
 
 def _private_directory(path:Path)->None:
     _reject_symlink_components(path,"evidence directory")
