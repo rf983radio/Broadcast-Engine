@@ -23,6 +23,9 @@ class ProductionGateTests(unittest.TestCase):
             "soak": {"generated_at": stamp, "ok": True, "duration_seconds": 360, "bytes_received": 100000},
             "listeners": {"generated_at": stamp, "ok": True, "attempted_listeners": 5, "successful_listeners": 5},
             "media": {"generated_at": stamp, "total": 12, "passed": 12, "failed": 0},
+            "rights": {"generated_at": stamp, "territory": "IN", "ok": True,
+                       "summary": {"enabled_assets": 12, "assets_with_rights_records": 12, "errors": 0, "warnings": 0},
+                       "checked_assets": [{"id": str(i)} for i in range(12)], "findings": []},
             "audio": {"ok": True, "checked_at": stamp, "audio_decoded": True,
                       "duration_requested_seconds": 30, "duration_decoded_seconds": 30,
                       "silence_checked": True, "silence_seconds": 0,
@@ -37,8 +40,8 @@ class ProductionGateTests(unittest.TestCase):
         result = self.evaluate()
         self.assertEqual(result["decision"], "GO")
         self.assertTrue(result["ok"])
-        self.assertEqual(len(result["checks"]), 6)
-        self.assertEqual(result["checks"][5]["name"], "public_audio_decode")
+        self.assertEqual(len(result["checks"]), 7)
+        self.assertEqual(result["checks"][6]["name"], "public_audio_decode")
 
     def test_missing_public_listener_evidence_fails_closed(self):
         self.evidence["host"]["checks"][0]["ok"] = False
@@ -91,6 +94,41 @@ class ProductionGateTests(unittest.TestCase):
         }
         self.assertFalse(self.evaluate()["checks"][4]["ok"])
 
+    def test_missing_rights_evidence_fails_closed(self):
+        missing = dict(self.evidence)
+        del missing["rights"]
+        with self.assertRaises(ValueError):
+            evaluate_evidence(missing, now=self.now)
+
+    def test_missing_or_expired_broadcast_rights_blocks_release(self):
+        self.evidence["rights"]["ok"] = False
+        self.evidence["rights"]["summary"]["errors"] = 1
+        result = self.evaluate()
+        self.assertEqual(result["decision"], "NO_GO")
+        self.assertFalse(result["checks"][5]["ok"])
+
+    def test_wrong_territory_blocks_release(self):
+        self.evidence["rights"]["territory"] = "US"
+        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+
+    def test_empty_catalogue_or_partial_rights_coverage_blocks_release(self):
+        self.evidence["rights"]["summary"]["enabled_assets"] = 0
+        self.evidence["rights"]["summary"]["assets_with_rights_records"] = 0
+        self.evidence["rights"]["checked_assets"] = []
+        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+        self.evidence["rights"]["summary"]["enabled_assets"] = 12
+        self.evidence["rights"]["summary"]["assets_with_rights_records"] = 11
+        self.evidence["rights"]["checked_assets"] = [{"id": str(i)} for i in range(11)]
+        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+
+    def test_stale_rights_evidence_blocks_release(self):
+        self.evidence["rights"]["generated_at"] = "2026-12-18T12:00:00+00:00"
+        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+
+    def test_invalid_required_territory_is_rejected(self):
+        with self.assertRaises(ValueError):
+            self.evaluate(required_territory="India")
+
     def test_missing_audio_evidence_fails_closed(self):
         missing = dict(self.evidence)
         del missing["audio"]
@@ -105,41 +143,41 @@ class ProductionGateTests(unittest.TestCase):
 
     def test_audio_decode_must_be_successful_and_long_enough(self):
         self.evidence["audio"]["audio_decoded"] = False
-        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+        self.assertFalse(self.evaluate()["checks"][6]["ok"])
         self.evidence["audio"]["audio_decoded"] = True
         self.evidence["audio"]["duration_decoded_seconds"] = 10
-        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+        self.assertFalse(self.evaluate()["checks"][6]["ok"])
         self.evidence["audio"]["duration_decoded_seconds"] = 30
         self.evidence["audio"]["duration_requested_seconds"] = 10
-        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+        self.assertFalse(self.evaluate()["checks"][6]["ok"])
 
     def test_stale_or_invalid_audio_evidence_fails(self):
         self.evidence["audio"]["checked_at"] = "2026-12-18T12:00:00+00:00"
-        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+        self.assertFalse(self.evaluate()["checks"][6]["ok"])
         self.evidence["audio"]["checked_at"] = self.now.isoformat()
         self.evidence["audio"]["duration_decoded_seconds"] = float("nan")
-        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+        self.assertFalse(self.evaluate()["checks"][6]["ok"])
 
     def test_decodable_but_silent_stream_fails_release_gate(self):
         self.evidence["audio"]["max_silence_seconds"] = 8
         self.evidence["audio"]["silence_seconds"] = 8
         self.evidence["audio"]["silence_intervals"] = 1
-        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+        self.assertFalse(self.evaluate()["checks"][6]["ok"])
 
     def test_missing_or_false_silence_detection_fails_closed(self):
         self.evidence["audio"].pop("silence_checked")
-        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+        self.assertFalse(self.evaluate()["checks"][6]["ok"])
         self.evidence["audio"]["silence_checked"] = False
-        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+        self.assertFalse(self.evaluate()["checks"][6]["ok"])
 
     def test_probe_cannot_claim_a_more_permissive_silence_limit(self):
         self.evidence["audio"]["silence_limit_seconds"] = 5
-        self.assertFalse(self.evaluate(max_silence_seconds=3)["checks"][5]["ok"])
+        self.assertFalse(self.evaluate(max_silence_seconds=3)["checks"][6]["ok"])
 
     def test_inconsistent_silence_metrics_fail_closed(self):
         self.evidence["audio"]["silence_seconds"] = 1
         self.evidence["audio"]["max_silence_seconds"] = 2
-        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+        self.assertFalse(self.evaluate()["checks"][6]["ok"])
 
     def test_audio_threshold_is_validated(self):
         for value in (0, -1, float("nan"), float("inf"), True, 86401):

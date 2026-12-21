@@ -9,13 +9,14 @@ import argparse
 import json
 import math
 import os
+import re
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 MAX_REPORT_BYTES = 2 * 1024 * 1024
-_REQUIRED_EVIDENCE = ("host", "monitor", "soak", "listeners", "media", "audio")
+_REQUIRED_EVIDENCE = ("host", "monitor", "soak", "listeners", "media", "rights", "audio")
 
 
 def _load(path: str | Path) -> dict[str, Any]:
@@ -78,10 +79,11 @@ def _count(value: Any, label: str) -> int:
 def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
                       max_age_hours: float = 24, min_soak_seconds: float = 300,
                       min_listeners: int = 2, min_audio_seconds: float = 20,
-                      max_silence_seconds: float = 3.0) -> dict:
+                      max_silence_seconds: float = 3.0,
+                      required_territory: str = "IN") -> dict:
     """Return a redacted go/no-go report; no source payloads or URLs are copied."""
     if not isinstance(evidence, dict) or any(key not in evidence for key in _REQUIRED_EVIDENCE):
-        raise ValueError("all six evidence reports (host, monitor, soak, listeners, media, audio) are required")
+        raise ValueError("all seven evidence reports (host, monitor, soak, listeners, media, rights, audio) are required")
     for key in _REQUIRED_EVIDENCE:
         if not isinstance(evidence[key], dict):
             raise ValueError(f"{key} evidence must be a JSON object")
@@ -90,6 +92,8 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
     if not isinstance(current, datetime) or current.tzinfo is None or current.utcoffset() is None:
         raise ValueError("now must be timezone-aware")
     current = current.astimezone(timezone.utc)
+    if not isinstance(required_territory, str) or not re.fullmatch(r"[A-Z]{2}", required_territory):
+        raise ValueError("required_territory must be a two-letter uppercase country code")
     max_age_hours = _finite_number(max_age_hours, "max_age_hours", positive=True)
     min_soak_seconds = _finite_number(min_soak_seconds, "min_soak_seconds", positive=True)
     if max_age_hours > 720:
@@ -171,6 +175,32 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
     except (TypeError, ValueError, OverflowError):
         add("media_decode_audit", False, "media audit counts or timestamp are invalid")
 
+    rights = evidence["rights"]
+    try:
+        _fresh(rights.get("generated_at"), "broadcast rights audit", current, max_age)
+        territory = rights.get("territory")
+        summary = rights.get("summary")
+        if not isinstance(summary, dict):
+            raise ValueError("rights summary is invalid")
+        enabled = _count(summary.get("enabled_assets"), "rights enabled_assets")
+        covered = _count(summary.get("assets_with_rights_records"), "rights assets_with_rights_records")
+        errors = _count(summary.get("errors"), "rights errors")
+        rights_ok = (
+            rights.get("ok") is True
+            and territory == required_territory
+            and enabled > 0
+            and covered == enabled
+            and errors == 0
+            and isinstance(rights.get("checked_assets"), list)
+            and len(rights["checked_assets"]) == enabled
+        )
+        add("broadcast_rights_clearance", rights_ok,
+            f"{covered}/{enabled} enabled catalogue assets have current {required_territory} broadcast-rights records"
+            if rights_ok else
+            "broadcast-rights audit is stale, incomplete, for the wrong territory, or contains unresolved rights errors")
+    except (TypeError, ValueError, OverflowError):
+        add("broadcast_rights_clearance", False, "broadcast-rights evidence or summary is invalid")
+
     audio = evidence["audio"]
     try:
         _fresh(audio.get("checked_at"), "public audio decode", current, max_age)
@@ -206,7 +236,7 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
 
     ok = all(item["ok"] for item in results)
     return {
-        "schema_version": 2,
+        "schema_version": 3,
         "decision": "GO" if ok else "NO_GO",
         "ok": ok,
         "generated_at": current.isoformat(),
@@ -231,6 +261,8 @@ def main() -> int:
     parser.add_argument("--soak-report", required=True)
     parser.add_argument("--listener-report", required=True)
     parser.add_argument("--media-report", required=True)
+    parser.add_argument("--rights-report", required=True, help="fresh report from ops/media_rights.py")
+    parser.add_argument("--rights-territory", default="IN", help="required broadcast territory (ISO 3166-1 alpha-2)")
     parser.add_argument("--audio-report", required=True, help="fresh report from ops/audio_stream_probe.py")
     parser.add_argument("--min-audio-seconds", type=float, default=20)
     parser.add_argument("--max-silence-seconds", type=float,
@@ -247,13 +279,15 @@ def main() -> int:
             "soak": _load(args.soak_report),
             "listeners": _load(args.listener_report),
             "media": _load(args.media_report),
+            "rights": _load(args.rights_report),
             "audio": _load(args.audio_report),
         }
         result = evaluate_evidence(evidence, max_age_hours=args.max_age_hours,
                                    min_soak_seconds=args.min_soak_seconds,
                                    min_listeners=args.min_listeners,
                                    min_audio_seconds=args.min_audio_seconds,
-                                   max_silence_seconds=args.max_silence_seconds)
+                                   max_silence_seconds=args.max_silence_seconds,
+                                   required_territory=args.rights_territory)
     except (OSError, ValueError, json.JSONDecodeError, OverflowError) as exc:
         print(f"NO_GO: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
