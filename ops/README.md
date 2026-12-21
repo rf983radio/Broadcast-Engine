@@ -430,3 +430,13 @@ Use [Launch acceptance](LAUNCH-ACCEPTANCE.md) and run `python3 ops/launch_accept
 ## Runtime status acceptance
 
 See [Runtime status evidence validation](RUNTIME-STATUS-ACCEPTANCE.md). The host acceptance check rejects relative, symlinked, oversized, malformed or non-regular runtime status files before trusting the playout heartbeat. This is not proof of public audio; the independent public listener and audio decode release checks remain mandatory.
+
+
+## December 27 launch-day evidence freshness
+
+After the ordered launch acceptance run, validate its saved JSON with
+`python3 ops/launch_day_gate.py /absolute/path/to/launch-acceptance.json`.
+The default two-hour freshness window and strict report consistency checks
+prevent a stale or contradictory GO report from being reused at cutover.
+This is a read-only final-decision guard, not a replacement for live
+acceptance. See [Launch-day evidence gate](LAUNCH-DAY-EVIDENCE-GATE.md).

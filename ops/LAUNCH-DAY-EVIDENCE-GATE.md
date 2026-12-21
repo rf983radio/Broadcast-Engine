@@ -1,0 +1,30 @@
+# RF983 RADIO — launch-day evidence freshness gate
+
+Run this after a successful `ops/launch_acceptance.py` rehearsal and immediately before the December 27 launch decision.
+
+## Validate the report
+
+Save the launch acceptance JSON in a private, RF983-controlled directory. Then run:
+
+```sh
+python3 /opt/rf983/Broadcast-Engine/ops/launch_day_gate.py \
+  /var/lib/rf983/acceptance/launch-acceptance.json \
+  --max-age-seconds 7200
+```
+
+The default maximum evidence age is two hours. The report timestamp must include a timezone and cannot be more than 60 seconds in the future. The age policy can be set between 60 seconds and 24 hours; keep the two-hour default for the launch cutover.
+
+## What is checked
+
+- Supported launch-acceptance schema version.
+- Fresh, timezone-aware report timestamp.
+- Exactly the two expected top-level checks: deployed website and full operational acceptance.
+- Recomputed summary counts and GO/NO_GO consistency.
+- Detailed website and operational report summaries agree with the top-level checks.
+- A skipped operational acceptance can never produce GO.
+
+The output is deliberately redacted. It contains the decision, evidence age and one summary check, not private paths, URLs, credentials or raw operational reports. Exit status `0` is GO, `1` is NO_GO or invalid evidence.
+
+## Safety and limitations
+
+This command reads one existing report. It does not rerun website, host, backup, rights, listener or audio probes; start/restart/configure services; modify files; or contact external services. A GO means only that the supplied acceptance report is fresh and internally consistent. It does not establish report authenticity, ongoing health after the report timestamp, or a successful launch. Run the full launch acceptance against the actual deployed site, actual RF983-controlled host, cleared media and public listener first. Never manufacture or edit a report to obtain GO.

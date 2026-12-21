@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""Validate that RF983 launch acceptance evidence is fresh and internally consistent.
+
+This is a read-only final-decision guard. It consumes a report emitted by
+ops/launch_acceptance.py; it does not run probes or change production services.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import stat
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+MAX_REPORT_BYTES = 1024 * 1024
+REQUIRED_CHECKS = {"deployed_website", "full_operational_acceptance"}
+
+
+def _timestamp(value: object) -> datetime:
+    if not isinstance(value, str) or not value:
+        raise ValueError("acceptance timestamp is missing or invalid")
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError("acceptance timestamp is not valid ISO-8601") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError("acceptance timestamp must include a timezone")
+    return parsed.astimezone(timezone.utc)
+
+
+def _gate(report: object, label: str) -> bool:
+    if not isinstance(report, dict):
+        raise ValueError(label + " section must be an object")
+    checks = report.get("checks")
+    summary = report.get("summary")
+    if not isinstance(checks, list) or not checks or not isinstance(summary, dict):
+        raise ValueError(label + " checks or summary are invalid")
+    names: set[str] = set()
+    passed = 0
+    for item in checks:
+        if not isinstance(item, dict):
+            raise ValueError(label + " contains an invalid check")
+        name, ok = item.get("name"), item.get("ok")
+        if not isinstance(name, str) or not name or name in names or not isinstance(ok, bool):
+            raise ValueError(label + " contains duplicate or invalid check fields")
+        names.add(name)
+        passed += int(ok)
+    expected = {"passed": passed, "failed": len(checks) - passed, "total": len(checks)}
+    for key, value in expected.items():
+        actual = summary.get(key)
+        if isinstance(actual, bool) or not isinstance(actual, int) or actual != value:
+            raise ValueError(label + " summary contradicts its checks")
+    ok = expected["failed"] == 0
+    if report.get("ok") is not ok or report.get("decision") != ("GO" if ok else "NO_GO"):
+        raise ValueError(label + " decision contradicts its checks")
+    return ok
+
+
+def validate_launch_report(
+    report: object,
+    *,
+    now: datetime | None = None,
+    max_age_seconds: int = 7200,
+    future_skew_seconds: int = 60,
+) -> dict:
+    """Return a redacted GO/NO_GO decision for a fresh launch acceptance report."""
+    if isinstance(max_age_seconds, bool) or not isinstance(max_age_seconds, int) or not 60 <= max_age_seconds <= 86400:
+        raise ValueError("maximum evidence age must be between 60 and 86400 seconds")
+    if isinstance(future_skew_seconds, bool) or not isinstance(future_skew_seconds, int) or not 0 <= future_skew_seconds <= 300:
+        raise ValueError("future clock tolerance must be between 0 and 300 seconds")
+    if not isinstance(report, dict) or report.get("schema_version") != 1:
+        raise ValueError("launch acceptance report schema is unsupported")
+    generated = _timestamp(report.get("generated_at"))
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None or current.utcoffset() is None:
+        raise ValueError("validator clock must include a timezone")
+    current = current.astimezone(timezone.utc)
+    age = (current - generated).total_seconds()
+    if age < -future_skew_seconds:
+        raise ValueError("launch acceptance report is dated too far in the future")
+    if age > max_age_seconds:
+        raise ValueError("launch acceptance report is stale")
+
+    checks = report.get("checks")
+    summary = report.get("summary")
+    if not isinstance(checks, list) or len(checks) != 2 or not isinstance(summary, dict):
+        raise ValueError("top-level launch acceptance checks are invalid")
+    observed: dict[str, bool] = {}
+    for item in checks:
+        if not isinstance(item, dict) or not isinstance(item.get("name"), str) or not isinstance(item.get("ok"), bool):
+            raise ValueError("top-level launch acceptance check is malformed")
+        name = item["name"]
+        if name in observed or name not in REQUIRED_CHECKS:
+            raise ValueError("top-level launch acceptance checks are unexpected or duplicated")
+        observed[name] = item["ok"]
+    if set(observed) != REQUIRED_CHECKS:
+        raise ValueError("top-level launch acceptance checks are incomplete")
+    passed = sum(observed.values())
+    expected = {"passed": passed, "failed": 2 - passed, "total": 2}
+    for key, value in expected.items():
+        actual = summary.get(key)
+        if isinstance(actual, bool) or not isinstance(actual, int) or actual != value:
+            raise ValueError("top-level launch acceptance summary contradicts its checks")
+    top_ok = passed == 2
+    if report.get("ok") is not top_ok or report.get("decision") != ("GO" if top_ok else "NO_GO"):
+        raise ValueError("top-level launch decision contradicts its checks")
+
+    website_ok = _gate(report.get("website_deployment"), "website deployment")
+    operational = report.get("operational_acceptance")
+    operational_ok = _gate(operational, "operational acceptance")
+    if operational.get("skipped") is True:
+        operational_ok = False
+    consistent = observed["deployed_website"] == website_ok and observed["full_operational_acceptance"] == operational_ok
+    if not consistent:
+        raise ValueError("top-level launch checks contradict their detailed reports")
+    ok = top_ok and website_ok and operational_ok
+    return {
+        "schema_version": 1,
+        "generated_at": generated.isoformat(),
+        "checked_at": current.isoformat(),
+        "evidence_age_seconds": max(0, int(age)),
+        "maximum_age_seconds": max_age_seconds,
+        "decision": "GO" if ok else "NO_GO",
+        "ok": ok,
+        "summary": {"passed": 1 if ok else 0, "failed": 0 if ok else 1, "total": 1},
+        "checks": [{
+            "name": "fresh_consistent_launch_acceptance",
+            "ok": ok,
+            "detail": "fresh website and full operational acceptance evidence passed"
+            if ok else "launch acceptance evidence contains a NO_GO result",
+        }],
+        "scope": "freshness and report-consistency validation only; does not rerun probes or certify continuing health",
+    }
+
+
+def _read_report(path: Path) -> object:
+    if not path.is_absolute():
+        raise ValueError("report path must be absolute")
+    for part in (path, *path.parents):
+        if part.is_symlink():
+            raise ValueError("report path must not contain symbolic links")
+    info = path.stat()
+    if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_REPORT_BYTES:
+        raise ValueError("report must be a regular file no larger than 1 MiB")
+    with path.open("rb") as handle:
+        raw = handle.read(MAX_REPORT_BYTES + 1)
+    if len(raw) > MAX_REPORT_BYTES:
+        raise ValueError("report exceeds the 1 MiB safety limit")
+    value = json.loads(raw.decode("utf-8"))
+    if not isinstance(value, dict):
+        raise ValueError("report must contain a JSON object")
+    return value
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("report", help="absolute path to launch_acceptance.py JSON output")
+    parser.add_argument("--max-age-seconds", type=int, default=7200)
+    args = parser.parse_args()
+    try:
+        result = validate_launch_report(_read_report(Path(args.report)), max_age_seconds=args.max_age_seconds)
+    except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
+        print(json.dumps({
+            "schema_version": 1, "decision": "NO_GO", "ok": False,
+            "summary": {"passed": 0, "failed": 1, "total": 1},
+            "checks": [{"name": "fresh_consistent_launch_acceptance", "ok": False,
+                        "detail": "evidence validation failed (" + type(exc).__name__ + ")"}],
+        }, indent=2), file=sys.stdout)
+        return 1
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0 if result["ok"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
