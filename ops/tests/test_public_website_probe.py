@@ -3,7 +3,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from public_website_probe import MAX_BODY_BYTES, probe_website
+from public_website_probe import MAX_BODY_BYTES, _HttpsOnlyRedirect, probe_website
+from urllib.request import Request
 
 
 class Headers(dict):
@@ -83,6 +84,28 @@ class PublicWebsiteProbeTests(unittest.TestCase):
             opener=lambda *a: FakeResponse(final_url="http://radio.rf983.in/"))
         self.assertFalse(report["ok"])
         self.assertFalse(next(x for x in report["checks"] if x["name"] == "https_redirect_integrity")["ok"])
+
+    def test_cross_origin_https_redirect_is_no_go(self):
+        report = probe_website("https://radio.rf983.in/",
+            opener=lambda *a: FakeResponse(final_url="https://attacker.example/"))
+        self.assertFalse(report["ok"])
+        self.assertFalse(next(x for x in report["checks"] if x["name"] == "https_redirect_integrity")["ok"])
+
+    def test_private_ip_redirect_is_rejected_by_redirect_handler(self):
+        handler = _HttpsOnlyRedirect("radio.rf983.in")
+        request = Request("https://radio.rf983.in/")
+        with self.assertRaisesRegex(ValueError, "approved HTTPS origin"):
+            handler.redirect_request(request, None, 302, "Found", {}, "https://127.0.0.1/")
+
+    def test_cross_host_redirect_is_rejected_by_redirect_handler(self):
+        handler = _HttpsOnlyRedirect("radio.rf983.in")
+        request = Request("https://radio.rf983.in/")
+        with self.assertRaisesRegex(ValueError, "approved HTTPS origin"):
+            handler.redirect_request(request, None, 302, "Found", {}, "https://attacker.example/")
+
+    def test_query_string_and_nonstandard_port_are_rejected(self):
+        self.assertFalse(probe_website("https://radio.rf983.in/?token=secret")["ok"])
+        self.assertFalse(probe_website("https://radio.rf983.in:8443/")["ok"])
 
     def test_transport_exception_is_redacted(self):
         report = probe_website("https://radio.rf983.in/",
