@@ -115,6 +115,14 @@ class BackupPolicyAuditTests(unittest.TestCase):
         self.assertFalse(next(c for c in report["checks"]
                               if c["name"] == "fresh_backup_available")["ok"])
 
+    def test_small_clock_skew_does_not_make_new_backup_stale(self):
+        archive = self._backup()
+        self._rewrite_manifest_time(archive, self.now + timedelta(seconds=30))
+        report = audit_backup_policy(self.backups, maximum_age_days=7, now=self.now)
+        self.assertTrue(report["ready"])
+        self.assertTrue(next(c for c in report["checks"]
+                             if c["name"] == "fresh_backup_available")["ok"])
+
     def test_policy_values_are_validated(self):
         for kwargs in ({"minimum_archives": -1}, {"maximum_age_days": -1},
                        {"target_retention": 0}):
