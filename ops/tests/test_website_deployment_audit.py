@@ -67,6 +67,24 @@ class WebsiteDeploymentAuditTests(unittest.TestCase):
         self.write_config(api="https://radio.example/health")
         self.assertFalse(audit_site(self.root)["ok"])
 
+    def test_stream_endpoint_must_use_exact_public_mount(self):
+        for path in ("/", "/rf983.mp3", "/stream/extra"):
+            with self.subTest(path=path):
+                self.write_config(stream="https://radio.rf983.in" + path)
+                self.assertFalse(audit_site(self.root)["ok"])
+
+    def test_nonstandard_https_ports_are_rejected(self):
+        self.write_config(stream="https://radio.rf983.in:8443/stream")
+        self.assertFalse(audit_site(self.root)["ok"])
+        self.write_config(api="https://radio.rf983.in:9443")
+        self.assertFalse(audit_site(self.root)["ok"])
+
+    def test_malformed_public_dns_hostname_is_rejected(self):
+        for host in ("radio_rf983.in", "-radio.rf983.in", "radio..rf983.in", "singlelabel"):
+            with self.subTest(host=host):
+                self.write_config(stream="https://" + host + "/stream")
+                self.assertFalse(audit_site(self.root)["ok"])
+
     def test_api_base_url_must_not_include_api_path(self):
         self.write_config(api="https://radio.rf983.in/api")
         self.assertFalse(audit_site(self.root)["ok"])
