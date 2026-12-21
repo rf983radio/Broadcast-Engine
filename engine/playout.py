@@ -119,6 +119,12 @@ def should_preempt_for_news(current_decision, due_items) -> bool:
     )
 
 
+def should_record_failed_music_attempt(kind: str, exit_code: int,
+                                     output_bytes: int, preempted: bool = False) -> bool:
+    """Keep failed music out of immediate rotation without recording intentional skips."""
+    return kind == "music" and not preempted and (exit_code != 0 or output_bytes <= 0)
+
+
 def run(store: AutomationStore, playlist_id: str, source_url: str,
         fallback_path: str | None = None, cooldown_tracks: int = 5,
         retry_seconds: float = 5.0, status_path: str | Path | None = None) -> None:
@@ -197,6 +203,7 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
 
             decoder = None
             started_recorded = False
+            decoder_output_bytes = 0
             preempted = False
             last_schedule_check = time.monotonic()
             artist = ""
@@ -251,6 +258,7 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                     chunk = decoder.stdout.read(CHUNK_BYTES)
                     if not chunk:
                         break
+                    decoder_output_bytes += len(chunk)
                     command_file, result_file = command_paths(status.path if status else None)
                     if consume_command(current_item_id=decision.item_id, command_path=command_file, result_path=result_file):
                         preempted = True
@@ -284,6 +292,18 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                             _terminate(decoder)
                             break
                 code = decoder.wait()
+                if should_record_failed_music_attempt(
+                    decision.kind, code, decoder_output_bytes, preempted
+                ):
+                    # A corrupt/empty item must not be selected on every loop.
+                    # Put it into the existing rotation cooldown, but do not
+                    # record operator/news preemptions as completed plays.
+                    store.record_play(decision.item_id)
+                    reason = "media_decode_failed" if code != 0 else "media_no_audio_output"
+                    if status:
+                        status.update("recovering", **current, error=reason,
+                                      restart_count=restart_count)
+                    print(f"Skipping failed music item {decision.item_id}: {reason}", file=sys.stderr)
                 if preempted:
                     restart_policy.reset()
                 elif code != 0:
