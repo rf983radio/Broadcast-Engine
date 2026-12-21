@@ -55,7 +55,7 @@ class LaunchAcceptanceTests(unittest.TestCase):
         operational = Mock()
         report = run_launch_acceptance(
             site_root=self.site, media_root=self.media, output_dir=self.output,
-            site_audit_fn=lambda _root: site_report(False),
+            site_audit_fn=lambda _root, **_kwargs: site_report(False),
             operational_fn=operational,
         )
         self.assertEqual(report["decision"], "NO_GO")
@@ -68,7 +68,7 @@ class LaunchAcceptanceTests(unittest.TestCase):
         report = run_launch_acceptance(
             site_root=self.site, media_root=self.media, output_dir=self.output,
             env={"STREAM_URL": "https://public.example/stream", "RF983_PUBLIC_WEBSITE_URL": "https://radio.rf983.in/"},
-            site_audit_fn=lambda root: site_report(root == self.site),
+            site_audit_fn=lambda root, **_kwargs: site_report(root == self.site),
             website_probe_fn=lambda _url: site_report(True),
             operational_fn=operational,
         )
@@ -77,6 +77,25 @@ class LaunchAcceptanceTests(unittest.TestCase):
         operational.assert_called_once()
         self.assertEqual(operational.call_args.kwargs["stream_url"], "https://public.example/stream")
         self.assertNotIn("/private/path", str(report))
+
+    def test_stream_url_mismatch_blocks_live_and_operational_acceptance(self):
+        live_probe = Mock(return_value=site_report(True))
+        operational = Mock(return_value=operational_report(True))
+        report = run_launch_acceptance(
+            site_root=self.site, media_root=self.media, output_dir=self.output,
+            env={
+                "STREAM_URL": "https://wrong.rf983.in/stream",
+                "RF983_PUBLIC_WEBSITE_URL": "https://radio.rf983.in/",
+            },
+            site_audit_fn=lambda _root, expected_stream_url: site_report(
+                expected_stream_url == "https://radio.rf983.in/stream"
+            ),
+            website_probe_fn=live_probe,
+            operational_fn=operational,
+        )
+        self.assertEqual(report["decision"], "NO_GO")
+        live_probe.assert_not_called()
+        operational.assert_not_called()
 
     def test_missing_public_website_url_blocks_operational_acceptance(self):
         operational = Mock()
@@ -132,7 +151,7 @@ class LaunchAcceptanceTests(unittest.TestCase):
 
     def test_site_audit_exception_fails_closed_and_skips_live_work(self):
         operational = Mock()
-        def broken(_root):
+        def broken(_root, **_kwargs):
             raise PermissionError("private deployment path")
         report = run_launch_acceptance(
             site_root=self.site, media_root=self.media, output_dir=self.output,

@@ -22,7 +22,7 @@ def section(ok=True, name="check"):
 def launch_report(generated=None, website=True, live=True, operational=True):
     passed = int(website) + int(live) + int(operational)
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "generated_at": (generated or NOW - timedelta(minutes=5)).isoformat(),
         "decision": "GO" if passed == 3 else "NO_GO",
         "ok": passed == 3,
