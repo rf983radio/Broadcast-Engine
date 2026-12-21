@@ -111,7 +111,7 @@ class LaunchAcceptanceTests(unittest.TestCase):
             operational_fn=lambda **_kwargs: operational_report(False),
         )
         self.assertEqual(report["decision"], "NO_GO")
-        self.assertFalse(report["checks"][1]["ok"])
+        self.assertFalse(report["checks"][2]["ok"])
 
     def test_site_audit_exception_fails_closed_and_skips_live_work(self):
         operational = Mock()
