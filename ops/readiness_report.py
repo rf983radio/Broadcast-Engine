@@ -29,6 +29,7 @@ from stream_capacity_audit import audit_stream_capacity
 from cloud_runtime_audit import audit_cloud_runtime
 from catalogue_intelligence import audit_catalogue
 from cloud_egress_readiness import build_cloud_egress_readiness_report, read_sample_state
+from unified_disaster_recovery_audit import audit_disaster_recovery
 
 _ENV_KEY = re.compile(r"^[A-Z][A-Z0-9_]*$")
 
@@ -171,6 +172,16 @@ def collect_readiness(
     cloud_egress_sys_class_net: str | Path = "/sys/class/net",
     cloud_egress_max_sample_interval_seconds: int = 900,
     cloud_egress_check: Callable = audit_cloud_egress,
+    audit_disaster_recovery_enabled: bool = False,
+    state_backup_directory: str | Path = "/var/backups/rf983/state",
+    recovery_state_max_age_hours: float = 36,
+    recovery_media_max_age_hours: float = 192,
+    recovery_state_minimum_archives: int = 1,
+    recovery_media_minimum_archives: int = 1,
+    recovery_state_target_retention: int = 14,
+    recovery_media_target_retention: int = 4,
+    require_separate_backup_filesystems: bool = False,
+    disaster_recovery_check: Callable = audit_disaster_recovery,
 ) -> dict:
     file_env, file_checks = load_environment_file(env_file)
     merged_env = dict(file_env)
@@ -271,6 +282,36 @@ def collect_readiness(
                 max_sample_interval_seconds=cloud_egress_max_sample_interval_seconds,
             )
         sections["cloud_egress"] = cloud_report
+    if audit_disaster_recovery_enabled:
+        data_directory = Path(merged_env.get("RF983_DATA_DIR", "/var/lib/rf983"))
+        media_root = Path(merged_env.get("RF983_MEDIA_ROOT", "/var/lib/rf983/media"))
+        try:
+            recovery_report = disaster_recovery_check(
+                state_backup_directory, backup_directory,
+                state_max_age_hours=recovery_state_max_age_hours,
+                media_max_age_hours=recovery_media_max_age_hours,
+                state_minimum_archives=recovery_state_minimum_archives,
+                media_minimum_archives=recovery_media_minimum_archives,
+                state_target_retention=recovery_state_target_retention,
+                media_target_retention=recovery_media_target_retention,
+                data_directory=data_directory, media_root=media_root,
+                require_separate_filesystems=require_separate_backup_filesystems,
+            )
+            sections["disaster_recovery"] = {
+                "ready": recovery_report.get("ready") is True,
+                "checks": recovery_report.get("state", {}).get("checks", [])
+                    + recovery_report.get("media", {}).get("checks", [])
+                    + recovery_report.get("filesystem_separation", []),
+                "summary": recovery_report.get("summary", {}),
+                "decision": recovery_report.get("decision", "NO_GO"),
+                "scope": recovery_report.get("scope", ""),
+            }
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            sections["disaster_recovery"] = {
+                "ready": False,
+                "checks": [{"name": "disaster_recovery_audit_execution", "ok": False,
+                    "detail": "state/media recovery audit could not complete (" + type(exc).__name__ + ")"}],
+            }
     if audit_catalogue_enabled:
         database = Path(merged_env.get("RF983_AUTOMATION_DB", "/var/lib/rf983/automation.sqlite3"))
         media_root = Path(merged_env.get("RF983_MEDIA_ROOT", "/var/lib/rf983/media"))
@@ -350,6 +391,15 @@ def main() -> int:
     parser.add_argument("--backup-minimum-archives", type=int, default=1)
     parser.add_argument("--backup-maximum-age-days", type=int, default=7)
     parser.add_argument("--backup-target-retention", type=int, default=4)
+    parser.add_argument("--audit-disaster-recovery", action="store_true", help="verify state and media backup archives, freshness, retention and filesystem separation")
+    parser.add_argument("--state-backup-directory", default="/var/backups/rf983/state")
+    parser.add_argument("--recovery-state-max-age-hours", type=float, default=36)
+    parser.add_argument("--recovery-media-max-age-hours", type=float, default=192)
+    parser.add_argument("--recovery-state-minimum-archives", type=int, default=1)
+    parser.add_argument("--recovery-media-minimum-archives", type=int, default=1)
+    parser.add_argument("--recovery-state-target-retention", type=int, default=14)
+    parser.add_argument("--recovery-media-target-retention", type=int, default=4)
+    parser.add_argument("--require-separate-backup-filesystems", action="store_true", help="make same-filesystem backup placement a hard failure")
     parser.add_argument("--audit-catalogue", action="store_true", help="fully decode and reconcile catalogue media, news, playlists and on-disk files")
     parser.add_argument("--catalogue-timeout", type=int, default=30, help="per-file media audit timeout in seconds (1–180)")
     parser.add_argument("--catalogue-max-files", type=int, default=10000, help="maximum audio files inspected (1–100000)")
@@ -383,6 +433,15 @@ def main() -> int:
     args = parser.parse_args()
     if not 1 <= args.catalogue_timeout <= 180 or not 1 <= args.catalogue_max_files <= 100000:
         parser.error("catalogue-timeout must be 1–180 and catalogue-max-files must be 1–100000")
+    if args.audit_disaster_recovery and (
+        not 0.1 <= args.recovery_state_max_age_hours <= 720
+        or not 0.1 <= args.recovery_media_max_age_hours <= 720
+        or args.recovery_state_minimum_archives < 0
+        or args.recovery_media_minimum_archives < 0
+        or args.recovery_state_target_retention < max(1, args.recovery_state_minimum_archives)
+        or args.recovery_media_target_retention < max(1, args.recovery_media_minimum_archives)
+    ):
+        parser.error("disaster-recovery age windows must be 0.1–720 hours and retention targets must meet minimum archive counts")
     if args.audit_cloud_egress and (
         not args.cloud_egress_interface or args.cloud_egress_usable_uplink_kbps is None
     ):
@@ -393,6 +452,15 @@ def main() -> int:
         env_file=args.env_file, unit_dir=args.unit_dir,
         require_running=args.require_running, icecast_config=args.icecast_config,
         audit_storage=args.audit_storage, audit_backups=args.audit_backups,
+        audit_disaster_recovery_enabled=args.audit_disaster_recovery,
+        state_backup_directory=args.state_backup_directory,
+        recovery_state_max_age_hours=args.recovery_state_max_age_hours,
+        recovery_media_max_age_hours=args.recovery_media_max_age_hours,
+        recovery_state_minimum_archives=args.recovery_state_minimum_archives,
+        recovery_media_minimum_archives=args.recovery_media_minimum_archives,
+        recovery_state_target_retention=args.recovery_state_target_retention,
+        recovery_media_target_retention=args.recovery_media_target_retention,
+        require_separate_backup_filesystems=args.require_separate_backup_filesystems,
         storage_min_free_bytes=args.storage_min_free_bytes,
         backup_directory=args.backup_directory,
         backup_minimum_archives=args.backup_minimum_archives,
