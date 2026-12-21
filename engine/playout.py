@@ -119,8 +119,8 @@ def should_preempt_for_news(current_decision, due_items) -> bool:
     )
 
 
-def should_record_failed_music_attempt(kind: str, exit_code: int,
-                                     output_bytes: int, preempted: bool = False) -> bool:
+def should_record_failed_music_attempt(kind: str, output_bytes: int,
+                                     preempted: bool = False) -> bool:
     """Keep failed music out of immediate rotation without recording intentional skips."""
     return kind == "music" and not preempted and output_bytes <= 0
 
@@ -293,7 +293,7 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                             break
                 code = decoder.wait()
                 if should_record_failed_music_attempt(
-                    decision.kind, code, decoder_output_bytes, preempted
+                    decision.kind, decoder_output_bytes, preempted
                 ):
                     # A corrupt/empty item must not be selected on every loop.
                     # Put it into the existing rotation cooldown, but do not
