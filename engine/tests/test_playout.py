@@ -7,7 +7,8 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from playout import (decoder_command, encoder_command, validate_source_url,
                      validate_media_for_playout, should_record_failed_music_attempt,
-                     read_decoder_chunk, DecoderStallError)
+                     read_decoder_chunk, DecoderStallError,
+                     record_failed_music_attempt)
 
 
 class PlayoutCommandTests(unittest.TestCase):
@@ -219,6 +220,19 @@ class PlayoutCommandTests(unittest.TestCase):
     def test_non_music_failures_do_not_enter_music_history(self):
         self.assertFalse(should_record_failed_music_attempt("news", 0))
         self.assertFalse(should_record_failed_music_attempt("fallback", 0))
+
+    def test_unplayable_music_is_recorded_for_rotation_cooldown(self):
+        store = unittest.mock.Mock()
+        self.assertTrue(record_failed_music_attempt(store, "music", "broken-track"))
+        store.record_play.assert_called_once_with("broken-track")
+
+    def test_unplayable_news_and_preemptions_are_not_recorded_as_music_failures(self):
+        store = unittest.mock.Mock()
+        self.assertFalse(record_failed_music_attempt(store, "news", "bulletin"))
+        self.assertFalse(record_failed_music_attempt(
+            store, "music", "preempted-track", preempted=True
+        ))
+        store.record_play.assert_not_called()
 
     def test_new_bulletin_can_preempt_previous_news(self):
         from types import SimpleNamespace
