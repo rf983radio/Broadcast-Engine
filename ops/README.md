@@ -295,3 +295,8 @@ A successful systemd command is not proof of restored audio. Repeat host accepta
 ## RF983 Cloud stream egress capacity audit
 
 Run `python3 ops/stream_capacity_audit.py --stream-bitrate-kbps 128 --target-listeners 25 --usable-uplink-kbps MEASURED_KBPS --json` to estimate listener capacity after protocol overhead and a reserved bandwidth margin. The usable uplink must be measured; nominal interface speed is not evidence. Integrate this optional gate into `ops/readiness_report.py` with `--audit-stream-capacity`, `--stream-bitrate-kbps`, `--stream-target-listeners` and `--stream-usable-uplink-kbps`. See [Stream egress capacity audit](STREAM-CAPACITY-AUDIT.md). This is a planning estimate, not a concurrent-listener load test, monthly traffic/billing estimate or proof of public audio/uptime.
+
+
+## RF983 Cloud network egress accounting
+
+Use `ops/network_egress_monitor.py --interface IFACE --state-file /var/lib/rf983/network-egress-state.json --monthly-budget-gb 500 --warning-threshold-percent 80 --json` to sample the Linux interface TX byte counter and estimate average outbound rate and a 30-day projection from successive samples. The first run creates a baseline; a counter reset creates a new baseline. The state file is atomically written with owner-only permissions. This measures all traffic on the selected interface, not only RF983 audio, and the projection is not measured billing usage or quota enforcement. See [Network egress monitor](NETWORK-EGRESS-MONITOR.md).
