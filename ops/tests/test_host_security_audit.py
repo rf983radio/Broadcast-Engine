@@ -75,7 +75,6 @@ class HostSecurityAuditTests(unittest.TestCase):
                 "RF983_OPERATOR_TOKEN=REPLACE_WITH_TOKEN\n"
                 "RF983_ICECAST_SOURCE_URL=icecast://source:local-secret@127.0.0.1:8000/rf983.mp3\n",
                 encoding="utf-8",
-",
             )
             report = audit_host_permissions(
                 env_file=env, directories=dirs,
