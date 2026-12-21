@@ -152,7 +152,7 @@ class RecoveryControllerTests(unittest.TestCase):
     def test_circuit_breaker_blocks_fourth_restart(self):
         _write_state(self.state, {"schema_version": 1,
                                   "attempts": [200, 300, 400],
-                                  "last_attempt": 300})
+                                  "last_attempt": 400})
         runner, calls = self.runner_for()
         report = run_controller(apply=True, state_path=self.state, lock_path=self.lock,
                                 now_fn=lambda: 1000, runner=runner)
