@@ -7,11 +7,11 @@ python3 ops/backup_policy_audit.py
 python3 ops/backup_policy_audit.py --json
 ~~~
 
-The default archive directory is \`/var/backups/rf983/media\`. The policy
+The default archive directory is `/var/backups/rf983/media`. The policy
 defaults require at least one valid archive, an archive no older than seven
 days, and a target retention inventory of four valid archives. Override the
 directory with the positional argument and adjust policy with
-\`--minimum-archives\`, \`--maximum-age-days\`, and \`--target-retention\`.
+`--minimum-archives`, `--maximum-age-days`, and `--target-retention`.
 
 Each matching RF983 media TAR archive is opened and fully verified using the
 existing media-backup manifest and SHA-256 verifier. Symlink archives,
