@@ -1,3 +1,21 @@
+## RF983 Cloud media backup policy audit
+
+Run \`python3 ops/backup_policy_audit.py --json\` to inventory local media
+archives, fully verify each manifest and SHA-256 digest, and check freshness
+and retention targets. The audit is read-only and never rotates or deletes
+archives. See [Media backup policy audit](BACKUP-POLICY-AUDIT.md).
+
+## RF983 Cloud persistent storage audit
+
+Run `python3 ops/storage_layout_audit.py --json` before provisioning media
+or relying on local backups. The read-only audit checks data, media, SQLite
+parent and backup directories for availability, symlink components and free
+capacity. It reports ownership and permission metadata, and warns when source
+and backup directories share a filesystem. The database may be absent before
+first startup, but its parent must exist. See
+[Persistent storage layout audit](STORAGE-LAYOUT-AUDIT.md). This does not
+write test files, verify archive contents or establish off-host recovery.
+
 # Host bootstrap
 
 See [Host bootstrap](HOST-BOOTSTRAP.md) and run `sudo python3 ops/host_bootstrap.py --plan` to preview the Debian/Ubuntu host preparation. `--all` installs Python, FFmpeg, Icecast and Nginx from configured APT sources, creates the dedicated service account and persistent directories, copies the example environment only when absent, installs the existing systemd units and reloads systemd. The temporary APT service-start policy is a valid executable shell script and is removed after package installation. It does not start services, change firewall rules, overwrite Icecast configuration, or certify public audio.
