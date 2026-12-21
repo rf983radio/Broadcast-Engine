@@ -14,7 +14,7 @@ class HostSecurityAuditTests(unittest.TestCase):
         env = root / "rf983.env"
         env.write_text(
             "RF983_OPERATOR_TOKEN=" + "x" * 48 + "\n"
-            "RF983_ICECAST_SOURCE_URL=icecast://source:local-secret@127.0.0.1:8000/rf983.mp3\n",
+            "RF983_ICECAST_SOURCE_URL=icecast://source:s3cr3t-value@127.0.0.1:8000/rf983.mp3\n",
             encoding="utf-8",
         )
         env.chmod(0o640)
@@ -40,7 +40,7 @@ class HostSecurityAuditTests(unittest.TestCase):
             )
             self.assertTrue(report["ok"], report["checks"])
             rendered = str(report)
-            self.assertNotIn("local-secret", rendered)
+            self.assertNotIn("s3cr3t-value", rendered)
             self.assertNotIn("x" * 48, rendered)
 
     def test_rejects_world_readable_environment_file(self):
@@ -73,7 +73,7 @@ class HostSecurityAuditTests(unittest.TestCase):
             env, dirs = self._fixture(Path(tmp))
             env.write_text(
                 "RF983_OPERATOR_TOKEN=REPLACE_WITH_TOKEN\n"
-                "RF983_ICECAST_SOURCE_URL=icecast://source:local-secret@127.0.0.1:8000/rf983.mp3\n",
+                "RF983_ICECAST_SOURCE_URL=icecast://source:s3cr3t-value@127.0.0.1:8000/rf983.mp3\n",
                 encoding="utf-8",
             )
             report = audit_host_permissions(
