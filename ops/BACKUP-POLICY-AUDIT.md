@@ -2,10 +2,10 @@
 
 Run the read-only backup inventory audit:
 
-\`\`\`sh
+~~~sh
 python3 ops/backup_policy_audit.py
 python3 ops/backup_policy_audit.py --json
-\`\`\`
+~~~
 
 The default archive directory is \`/var/backups/rf983/media\`. The policy
 defaults require at least one valid archive, an archive no older than seven
@@ -18,7 +18,7 @@ existing media-backup manifest and SHA-256 verifier. Symlink archives,
 unreadable archives and invalid bundles fail integrity. The report includes
 archive names, sizes, manifest timestamps and verified file/byte totals.
 Archive age is derived from the manifest creation timestamp, not filesystem
-mtime.
+mtime. Future-dated manifests do not satisfy freshness.
 
 The retention target is a warning rather than a destructive cleanup request.
 This utility never rotates or deletes archives, creates backups, uploads data,
