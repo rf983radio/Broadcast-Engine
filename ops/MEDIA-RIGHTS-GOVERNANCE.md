@@ -66,3 +66,35 @@ defamation review, source verification and Malayalam language verification
 remain separate controls. Passing this audit is not legal clearance and does
 not itself prevent playout; deployment policy must make a failed audit a
 release blocker.
+
+## Runtime enforcement in continuous playout
+
+The playout process can enforce this audit before it starts each selected media
+item. Configure the private service environment:
+
+```sh
+RF983_REQUIRE_MEDIA_RIGHTS=1
+RF983_MEDIA_RIGHTS_REGISTRY=/etc/rf983/media-rights.json
+RF983_MEDIA_RIGHTS_TERRITORY=IN
+```
+
+When enforcement is enabled, the runtime audits **all enabled tracks and
+Malayalam news assets** against the registry before decoding the selected
+item. Any missing, expired, future-dated, inactive, duplicate, malformed or
+out-of-territory permission blocks station playout. An absent registry or
+audit error also blocks playout. The runtime keeps the supervisor heartbeat
+alive, reports a credential-free policy error in runtime status, and retries
+after the normal bounded playout delay. It does not silently skip an
+unlicensed item and continue with other catalogue assets.
+
+The default in the example environment remains `0` for backward-compatible
+development installations. Set it to `1` on the production host only after
+the operator-maintained registry is complete and independently reviewed.
+A passing metadata audit is not legal clearance: verify master, publishing,
+performer, neighbouring-rights, collecting-society and territory permissions
+against the actual agreements. Keep evidence outside the Git repository.
+
+This is a station-wide release/runtime policy: one enabled asset without
+current permission blocks all playout, including otherwise cleared assets.
+Disable or remove an asset only through the normal audited operator workflow;
+do not weaken the registry to bypass a failure.
