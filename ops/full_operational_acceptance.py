@@ -30,7 +30,7 @@ from backup_status import read_backup_status
 from media_backup_recovery_drill import run_media_recovery_drill
 from readiness_report import collect_readiness
 from release_evidence_runner import run_release_checks
-from restore_bundle import verify_bundle
+from backup_recovery_drill import run_recovery_drill
 
 STATE_NAME = re.compile(r"^rf983-backup-\d{8}T\d{12}Z\.zip$")
 MEDIA_NAME = re.compile(r"^rf983-media-\d{8}T\d{12}Z\.tar$")
@@ -120,7 +120,7 @@ def run_operational_acceptance(
     audio_seconds: int = 30,
     readiness_fn=collect_readiness,
     backup_status_fn=read_backup_status,
-    state_verify_fn=verify_bundle,
+    state_drill_fn=run_recovery_drill,
     media_drill_fn=run_media_recovery_drill,
     api_get_fn=_api_get,
     release_fn=run_release_checks,
@@ -170,17 +170,20 @@ def run_operational_acceptance(
 
     state_archive = _newest(state_dir, STATE_NAME)
     media_archive = _newest(media_backup_dir, MEDIA_NAME)
-    state_ok = False
+    state_report = {"ok": False, "checks": []}
     if state_archive is not None:
         try:
-            with tempfile.TemporaryDirectory(prefix="rf983-state-verify-") as work:
-                state_verify_fn(state_archive, Path(work))
-            state_ok = True
+            # Exercise the real restore path, but only into a disposable
+            # TemporaryDirectory managed by backup_recovery_drill.
+            state_report = state_drill_fn(state_archive)
         except Exception:
-            state_ok = False
-    checks.append(_check("state_backup_integrity", state_ok,
-                         "newest state/SQLite bundle passed manifest, SHA-256 and SQLite quick_check"
-                         if state_ok else "newest state backup is missing or failed integrity verification"))
+            state_report = {"ok": False, "checks": []}
+    _write_json(run_dir / "state-recovery-drill.json", state_report)
+    artifacts["state_recovery_drill"] = run_dir / "state-recovery-drill.json"
+    state_ok = state_report.get("ok") is True
+    checks.append(_check("state_backup_recovery", state_ok,
+                         "newest state/SQLite bundle passed isolated restore and integrity checks"
+                         if state_ok else "newest state backup is missing or isolated restore failed"))
 
     media_report = {"ok": False, "checks": []}
     if media_archive is not None:

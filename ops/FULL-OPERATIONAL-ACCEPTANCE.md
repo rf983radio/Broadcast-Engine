@@ -16,18 +16,18 @@ The command combines seven fail-closed gates:
 
 1. Local deployment and active systemd runtime readiness (`readiness_report.py --require-running`).
 2. Freshness of both engine-state and media-library backup classes.
-3. SHA-256 manifest and SQLite quick-check verification of the newest state bundle, in a temporary directory.
+3. Full isolated restore of the newest state/SQLite bundle into disposable temporary storage, followed by JSON structure, SQLite quick-check and owner-only permission verification.
 4. Full media archive verification plus isolated temporary restore and restored-content checksum checks.
 5. Authenticated local operator audit-chain verification.
 6. Availability of all three local incident timeline sources: engine health, independent monitor and public-audio watchdog.
 7. The existing independent public-stream release gate: host acceptance, monitor, stream soak, concurrent listener smoke test, media audit and FFmpeg decode/silence probe.
 
-The live public-stream checks run only after all six local prerequisite gates pass. The final report is GO only when every gate passes. Missing backups, unavailable incident sources, a corrupt archive, failed restore, invalid audit chain or public audio NO-GO always produce NO_GO.
+The live public-stream checks run only after all six local prerequisite gates pass. The final report is GO only when every gate passes. Missing backups, unavailable incident sources, a corrupt archive, failed state or media restore, invalid audit chain or public audio NO-GO always produce NO_GO.
 
 ## Security and side effects
 
 - The control API check is restricted to a loopback HTTP endpoint. The operator token is read from `RF983_OPERATOR_TOKEN`, sent only in the Authorization header and never copied into reports.
-- The command never creates, deletes or restores production backups; the media recovery drill restores only into a disposable temporary directory.
+- The command never creates, deletes or restores production backups; both the state/SQLite recovery drill and media recovery drill restore only into disposable temporary directories.
 - Reports and SHA-256 evidence manifests are written beneath `RF983_ACCEPTANCE_DIR` (default `/var/lib/rf983/acceptance`) with owner-only directory/file permissions.
 - No report includes the listener URL, operator token, absolute backup paths or backup contents.
 - No service is started, stopped, enabled or restarted; no schedule or media catalogue is modified; no evidence is sent to a hosted service.

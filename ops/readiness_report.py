@@ -406,7 +406,6 @@ def main() -> int:
         stream_reserve_percent=args.stream_reserve_percent,
         audit_cloud_runtime_enabled=args.audit_cloud_runtime,
         cloud_snapshot_file=args.cloud_snapshot_file,
-        cloud_egress_state_file=args.cloud_egress_state_file,
         cloud_network_interface=args.cloud_network_interface,
         cloud_snapshot_max_age_seconds=args.cloud_snapshot_max_age_seconds,
         cloud_egress_max_age_seconds=args.cloud_egress_max_age_seconds,
