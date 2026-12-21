@@ -79,5 +79,93 @@ class ContinuousMonitorTests(unittest.TestCase):
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
 
+
+    def test_invalid_timeout_and_heartbeat_age_fail_closed_without_crashing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            status_path = Path(folder) / "status.json"
+            RuntimeStatus(status_path).update("playing")
+            for key, value in (
+                ("RF983_MONITOR_TIMEOUT", "nan"),
+                ("RF983_MONITOR_TIMEOUT", "inf"),
+                ("RF983_MONITOR_TIMEOUT", "0"),
+                ("RF983_MONITOR_MAX_STATUS_AGE", "not-a-number"),
+                ("RF983_MONITOR_MAX_STATUS_AGE", "2"),
+                ("RF983_MONITOR_MAX_STATUS_AGE", "601"),
+            ):
+                result = run_once({
+                    "RF983_PLAYOUT_STATUS_FILE": str(status_path),
+                    "RF983_MONITOR_CONTROL_URL": "http://127.0.0.1:8783/health",
+                    "RF983_PUBLIC_STREAM_URL": "https://radio.example/live",
+                    key: value,
+                }, control_probe_fn=lambda *_a, **_k: {"ok": True, "detail": "ok"},
+                   stream_probe_fn=lambda *_a, **_k: {"ok": True})
+                self.assertFalse(result["ok"])
+                config_check = next(x for x in result["checks"] if x["name"] == "monitor_configuration")
+                self.assertFalse(config_check["ok"])
+
+    def test_control_api_must_remain_loopback_and_credential_free(self):
+        with tempfile.TemporaryDirectory() as folder:
+            status_path = Path(folder) / "status.json"
+            RuntimeStatus(status_path).update("playing")
+            for url in (
+                "https://control.example/health",
+                "http://user:password@127.0.0.1:8783/health",
+                "http://127.0.0.1:8783/health?token=secret",
+                "file:///tmp/control",
+                "http://127.0.0.1:99999/health",
+            ):
+                called = []
+                result = run_once({
+                    "RF983_PLAYOUT_STATUS_FILE": str(status_path),
+                    "RF983_MONITOR_CONTROL_URL": url,
+                    "RF983_PUBLIC_STREAM_URL": "https://radio.example/live",
+                }, control_probe_fn=lambda *_a, **_k: called.append(True) or {"ok": True},
+                   stream_probe_fn=lambda *_a, **_k: {"ok": True})
+                self.assertFalse(result["ok"])
+                self.assertEqual(called, [])
+                self.assertFalse(result["configuration"]["control_endpoint_configured"])
+
+    def test_invalid_public_stream_url_is_not_probed_or_disclosed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            status_path = Path(folder) / "status.json"
+            RuntimeStatus(status_path).update("playing")
+            for url in ("ftp://radio.example/live", "https://user:pass@radio.example/live",
+                        "https://radio.example/live?token=secret", "https://radio.example/live#fragment"):
+                called = []
+                result = run_once({
+                    "RF983_PLAYOUT_STATUS_FILE": str(status_path),
+                    "RF983_MONITOR_CONTROL_URL": "http://localhost:8783/health",
+                    "RF983_PUBLIC_STREAM_URL": url,
+                }, control_probe_fn=lambda *_a, **_k: {"ok": True},
+                   stream_probe_fn=lambda *_a, **_k: called.append(True) or {"ok": True})
+                self.assertFalse(result["ok"])
+                self.assertEqual(called, [])
+                self.assertNotIn("secret", str(result))
+                self.assertFalse(result["configuration"]["public_stream_configured"])
+
+    def test_relative_heartbeat_path_fails_closed(self):
+        result = run_once({
+            "RF983_PLAYOUT_STATUS_FILE": "relative/status.json",
+            "RF983_MONITOR_CONTROL_URL": "http://127.0.0.1:8783/health",
+            "RF983_PUBLIC_STREAM_URL": "https://radio.example/live",
+        }, control_probe_fn=lambda *_a, **_k: {"ok": True},
+           stream_probe_fn=lambda *_a, **_k: {"ok": True})
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["configuration"]["runtime_status_configured"])
+
+    def test_valid_ipv6_loopback_control_url_is_accepted(self):
+        with tempfile.TemporaryDirectory() as folder:
+            status_path = Path(folder) / "status.json"
+            RuntimeStatus(status_path).update("playing")
+            result = run_once({
+                "RF983_PLAYOUT_STATUS_FILE": str(status_path),
+                "RF983_MONITOR_CONTROL_URL": "http://[::1]:8783/health",
+                "RF983_PUBLIC_STREAM_URL": "https://radio.example/live",
+            }, control_probe_fn=lambda *_a, **_k: {"ok": True, "detail": "ok"},
+               stream_probe_fn=lambda *_a, **_k: {"ok": True})
+            self.assertTrue(result["ok"])
+            self.assertTrue(result["configuration"]["control_endpoint_configured"])
+
+
 if __name__ == "__main__":
     unittest.main()
