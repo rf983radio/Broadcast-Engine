@@ -251,7 +251,7 @@ def run_launch_acceptance(
     # long soak/listener/audio rehearsal.
     generated_at = datetime.now(timezone.utc).isoformat()
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "generated_at": generated_at,
         "decision": "GO" if failed == 0 else "NO_GO",
         "ok": failed == 0,
