@@ -51,22 +51,6 @@ def read_cpu(proc_root: str | Path = "/proc") -> dict:
     return {"available": False}
 
 
-def read_cpu(proc_root: str | Path = "/proc") -> dict:
-    """Return cumulative Linux CPU time counters; consumers can derive deltas."""
-    for line in _read_text(Path(proc_root) / "stat").splitlines():
-        parts = line.split()
-        if parts and parts[0] == "cpu":
-            try:
-                return {
-                    "available": True,
-                    "time_counters": [int(value) for value in parts[1:]],
-                    "counter_unit": "USER_HZ (kernel clock ticks)",
-                }
-            except ValueError:
-                return {"available": False}
-    return {"available": False}
-
-
 def read_memory(proc_root: str | Path = "/proc") -> dict:
     values: dict[str, int] = {}
     for line in _read_text(Path(proc_root) / "meminfo").splitlines():
@@ -101,7 +85,7 @@ def read_network(proc_root: str | Path = "/proc") -> dict:
             continue
         name, counters = line.split(":", 1)
         fields = counters.split()
-        if len(fields) < 9:
+        if len(fields) < 10:
             continue
         try:
             interfaces[name.strip()] = {
@@ -188,7 +172,7 @@ def collect_snapshot(
             "machine": platform.machine(),
             "cpu_count": os.cpu_count(),
         },
-        "cpu": {"load_1m_5m_15m": load},
+        "cpu": {"load_1m_5m_15m": load, "counters": read_cpu(proc)},
         "memory": memory,
         "disk": disk_report,
         "network": network,

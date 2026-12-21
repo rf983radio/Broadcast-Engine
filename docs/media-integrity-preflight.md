@@ -24,3 +24,11 @@ The check verifies the presence of an audio stream and plausible codec, sample r
 ## Scope
 
 This is an optional operator preflight. The normal automation catalogue remains dependency-free and continues to perform path, extension and non-empty-file checks. Production operators should run this preflight before enabling new media batches.
+
+## Runtime playout enforcement
+
+The continuous playout process also calls the same FFprobe integrity checker immediately before launching a media decoder. When FFprobe is available, files that fail inspection (including files with no audio stream, invalid audio properties, corrupt data or a probe timeout) are skipped and the station proceeds to the next automation decision without restarting the persistent Icecast encoder.
+
+For compatibility with minimal self-hosted installations, a missing or unusable FFprobe is non-blocking by default. Operators who want a strict requirement can set `RF983_REQUIRE_MEDIA_PROBE=1` (also accepts `true`, `yes` or `on`) in the private service environment. In strict mode, unavailable probing causes the media item to be skipped. Install FFmpeg/FFprobe and run the batch preflight before enabling strict mode.
+
+This runtime gate verifies technical decodability only. It does not validate Malayalam language, editorial approval, rights/licensing, loudness or the public listener stream.
