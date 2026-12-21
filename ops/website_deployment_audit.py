@@ -28,6 +28,30 @@ _PLACEHOLDER_HOSTS = {
     "your-domain", "your-host", "change-me", "changeme",
 }
 _PLACEHOLDER_LABELS = {"example", "invalid", "localhost", "test", "your-domain", "your-host", "changeme"}
+_HOST_LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+
+
+def _srcset_urls(value: str) -> list[str]:
+    """Extract srcset URLs while keeping commas inside data: URLs intact."""
+    urls: list[str] = []
+    index = 0
+    while index < len(value):
+        while index < len(value) and (value[index].isspace() or value[index] == ","):
+            index += 1
+        if index >= len(value):
+            break
+        start = index
+        is_data = value[index:index + 5].lower() == "data:"
+        while index < len(value) and not value[index].isspace() and (is_data or value[index] != ","):
+            index += 1
+        candidate = value[start:index].strip()
+        if candidate:
+            urls.append(candidate)
+        while index < len(value) and value[index] != ",":
+            index += 1
+        if index < len(value):
+            index += 1
+    return urls
 
 
 class _ResourceParser(HTMLParser):
@@ -44,7 +68,9 @@ class _ResourceParser(HTMLParser):
             if rel & {"stylesheet", "icon", "manifest", "apple-touch-icon",
                       "preload", "modulepreload", "mask-icon"}:
                 self.resources.append(values["href"] or "")
-        elif tag.lower() in {"img", "audio", "source", "video", "iframe"}:
+        if tag.lower() in {"img", "source"} and values.get("srcset"):
+            self.resources.extend(_srcset_urls(values["srcset"] or ""))
+        if tag.lower() in {"img", "audio", "source", "video", "iframe"}:
             for attribute in ("src", "poster"):
                 if values.get(attribute):
                     self.resources.append(values[attribute] or "")
@@ -101,7 +127,9 @@ def _configured_url(config_text: str, key: str) -> tuple[bool, str]:
             return False, "public endpoint must not contain a query string or fragment"
         if key == "apiBaseUrl" and parsed.path not in ("", "/"):
             return False, "public API base URL must be origin-only because the website appends /api routes"
-        _ = parsed.port  # Reject malformed ports without echoing the URL.
+        port = parsed.port  # Reject malformed ports without echoing the URL.
+        if port not in (None, 443):
+            return False, "public endpoint must use standard HTTPS port 443"
         host = parsed.hostname.rstrip(".").lower()
         if host in _PLACEHOLDER_HOSTS or any(
             label in _PLACEHOLDER_LABELS for label in host.split(".")
@@ -111,8 +139,13 @@ def _configured_url(config_text: str, key: str) -> tuple[bool, str]:
             address = ipaddress.ip_address(host)
         except ValueError:
             address = None
+            labels = host.split(".")
+            if len(labels) < 2 or any(not _HOST_LABEL.fullmatch(label) for label in labels):
+                return False, "public endpoint hostname is not valid public DNS syntax"
         if address is not None and not address.is_global:
             return False, "public endpoint must not use a private or non-global IP address"
+        if key == "streamUrl" and parsed.path != "/stream":
+            return False, "public stream endpoint path must be exactly /stream"
     except ValueError:
         return False, "public endpoint URL is malformed"
     return True, "configured HTTPS endpoint has no embedded credentials"
@@ -168,10 +201,9 @@ def audit_site(site_root: Path) -> dict:
             for reference in references:
                 if not reference or reference.startswith(("data:", "#")):
                     continue
-                try:
-                    _resolve_local_resource(root, reference)
-                except (OSError, ValueError) as exc:
-                    resource_errors.append(str(exc))
+                # Queue CSS imports as well as checking their existence so a
+                # nested stylesheet cannot hide a remote or unsafe dependency.
+                pending.append(reference)
         elif target.name == "manifest.webmanifest":
             try:
                 manifest = json.loads(target.read_text(encoding="utf-8"))

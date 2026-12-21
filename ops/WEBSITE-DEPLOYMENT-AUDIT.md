@@ -21,12 +21,18 @@ and 2 when the audit cannot run.
 - Required deployed files: index.html, config.js and styles.css.
 - Local HTML script, stylesheet, icon, manifest, image, audio and video
   references resolve to regular files beneath the document root.
-- CSS url(...) and @import references do not introduce missing files,
-  path traversal or third-party hosted assets. Inline data: resources are
-  permitted.
-- streamUrl and apiBaseUrl are configured as HTTPS endpoints, without
-  embedded credentials, query strings, fragments, private/non-global IP
-  addresses or obvious placeholder hostnames.
+- CSS url(...) and @import references are followed recursively, so nested
+  stylesheets cannot hide missing files, path traversal or third-party hosted
+  assets. Inline data: resources are permitted.
+- Responsive image srcset references are inspected alongside ordinary src
+  and poster attributes, including local image candidates.
+- streamUrl and apiBaseUrl are configured as HTTPS endpoints on standard
+  port 443, without embedded credentials, query strings, fragments,
+  private/non-global IP addresses or obvious placeholder hostnames.
+- streamUrl uses the exact public `/stream` reverse-proxy route; API paths
+  must not be embedded in apiBaseUrl, which remains origin-only.
+- DNS hostnames use valid fully-qualified label syntax; malformed names,
+  single-label hosts and underscore-containing labels fail closed.
 - apiBaseUrl is origin-only because the public website appends its own
   /api/live, /api/public/schedule and /api/public/news routes.
 - Browser-delivered configuration contains no credential-like property names

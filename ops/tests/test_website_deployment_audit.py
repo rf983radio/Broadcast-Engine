@@ -67,6 +67,24 @@ class WebsiteDeploymentAuditTests(unittest.TestCase):
         self.write_config(api="https://radio.example/health")
         self.assertFalse(audit_site(self.root)["ok"])
 
+    def test_stream_endpoint_must_use_exact_public_mount(self):
+        for path in ("/", "/rf983.mp3", "/stream/extra"):
+            with self.subTest(path=path):
+                self.write_config(stream="https://radio.rf983.in" + path)
+                self.assertFalse(audit_site(self.root)["ok"])
+
+    def test_nonstandard_https_ports_are_rejected(self):
+        self.write_config(stream="https://radio.rf983.in:8443/stream")
+        self.assertFalse(audit_site(self.root)["ok"])
+        self.write_config(api="https://radio.rf983.in:9443")
+        self.assertFalse(audit_site(self.root)["ok"])
+
+    def test_malformed_public_dns_hostname_is_rejected(self):
+        for host in ("radio_rf983.in", "-radio.rf983.in", "radio..rf983.in", "singlelabel"):
+            with self.subTest(host=host):
+                self.write_config(stream="https://" + host + "/stream")
+                self.assertFalse(audit_site(self.root)["ok"])
+
     def test_api_base_url_must_not_include_api_path(self):
         self.write_config(api="https://radio.rf983.in/api")
         self.assertFalse(audit_site(self.root)["ok"])
@@ -97,6 +115,32 @@ class WebsiteDeploymentAuditTests(unittest.TestCase):
     def test_missing_manifest_icon_is_rejected(self):
         (self.root / "manifest.webmanifest").write_text(
             json.dumps({"icons": [{"src": "missing-icon.svg"}]}), encoding="utf-8"
+        )
+        self.assertFalse(audit_site(self.root)["ok"])
+
+    def test_external_responsive_image_source_is_rejected(self):
+        index = (self.root / "index.html").read_text(encoding="utf-8")
+        index = index.replace(
+            '<img src="media/texture.svg">',
+            '<img src="media/texture.svg" srcset="https://images.example.net/photo.webp 2x">',
+        )
+        (self.root / "index.html").write_text(index, encoding="utf-8")
+        self.assertFalse(audit_site(self.root)["ok"])
+
+    def test_local_responsive_image_sources_are_followed(self):
+        index = (self.root / "index.html").read_text(encoding="utf-8")
+        index = index.replace(
+            '<img src="media/texture.svg">',
+            '<img src="media/texture.svg" srcset="media/texture.svg 1x, media/texture.svg 2x">',
+        )
+        (self.root / "index.html").write_text(index, encoding="utf-8")
+        self.assertTrue(audit_site(self.root)["ok"])
+
+    def test_nested_css_import_cannot_hide_external_dependency(self):
+        (self.root / "styles.css").write_text('@import "nested.css";', encoding="utf-8")
+        (self.root / "nested.css").write_text(
+            'body { background: url("https://assets.example.net/bg.png"); }',
+            encoding="utf-8",
         )
         self.assertFalse(audit_site(self.root)["ok"])
 
