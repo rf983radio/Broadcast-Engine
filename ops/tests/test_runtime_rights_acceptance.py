@@ -63,7 +63,7 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
     def test_enabled_runtime_and_all_current_rights_pass(self):
         result = self.audit()
         self.assertTrue(result["ok"], result)
-        self.assertEqual(result["summary"], {"passed": 8, "failed": 0, "total": 8})
+        self.assertEqual(result["summary"], {"passed": 10, "failed": 0, "total": 10})
         self.assertEqual(result["rights_summary"]["enabled_assets"], 2)
 
     def test_disabled_runtime_gate_fails(self):
@@ -75,6 +75,30 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
         result = self.audit()
         self.assertFalse(result["ok"])
         self.assertFalse(next(x for x in result["checks"] if x["name"] == "playout_unit_environment_file")["ok"])
+
+    def test_extra_environment_file_override_is_rejected(self):
+        with self.unit_file.open("a", encoding="utf-8") as stream:
+            stream.write("\n[Service]\nEnvironmentFile=/etc/rf983/override.env\n")
+        result = self.audit()
+        self.assertFalse(result["ok"])
+        check = next(x for x in result["checks"] if x["name"] == "playout_unit_environment_file")
+        self.assertFalse(check["ok"])
+
+    def test_alternate_execstart_is_rejected(self):
+        with self.unit_file.open("a", encoding="utf-8") as stream:
+            stream.write("\n[Service]\nExecStart=/bin/sh -c true\n")
+        result = self.audit()
+        self.assertFalse(result["ok"])
+        check = next(x for x in result["checks"] if x["name"] == "playout_unit_exec")
+        self.assertFalse(check["ok"])
+
+    def test_unset_environment_cannot_disable_rights_enforcement(self):
+        with self.unit_file.open("a", encoding="utf-8") as stream:
+            stream.write("\n[Service]\nUnsetEnvironment=RF983_REQUIRE_MEDIA_RIGHTS=1\n")
+        result = self.audit()
+        self.assertFalse(result["ok"])
+        check = next(x for x in result["checks"] if x["name"] == "playout_unit_preserves_rights_environment")
+        self.assertFalse(check["ok"])
 
     def test_missing_catalogue_rights_blocks_acceptance(self):
         self.registry.write_text(json.dumps({"schema_version": 1, "assets": []}), encoding="utf-8")
@@ -118,6 +142,7 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         check = next(x for x in result["checks"] if x["name"] == "environment_file_private")
         self.assertFalse(check["ok"])
+
     def test_no_enabled_assets_is_not_a_vacuous_pass(self):
         with sqlite3.connect(self.database) as db:
             db.execute("UPDATE tracks SET enabled=0")
