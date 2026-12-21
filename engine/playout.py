@@ -9,6 +9,7 @@ from __future__ import annotations
 import fcntl
 import os
 import signal
+import select
 import subprocess
 import sys
 import time
@@ -64,6 +65,45 @@ def decoder_command(media_path: Path) -> list[str]:
         "-acodec", "pcm_s16le", "-ar", str(SAMPLE_RATE), "-ac", str(CHANNELS),
         "pipe:1",
     ]
+
+
+class DecoderStallError(RuntimeError):
+    """Raised when a decoder stops producing PCM before the stall deadline."""
+
+
+def read_decoder_chunk(decoder, *, stall_timeout: float = 30.0,
+                       poll_interval: float = 1.0, on_wait=None) -> bytes:
+    """Read one PCM chunk without allowing a silent decoder to block forever.
+
+    The wait is interruptible in short intervals so the systemd watchdog can
+    continue receiving heartbeats while FFmpeg is legitimately working.
+    """
+    import math
+
+    if (not math.isfinite(stall_timeout) or stall_timeout <= 0
+            or stall_timeout > 3600):
+        raise ValueError("stall_timeout must be greater than zero and at most 3600 seconds")
+    if (not math.isfinite(poll_interval) or poll_interval <= 0
+            or poll_interval > 10):
+        raise ValueError("poll_interval must be greater than zero and at most 10 seconds")
+    output = getattr(decoder, "stdout", None)
+    if output is None:
+        raise RuntimeError("media decoder has no stdout pipe")
+    deadline = time.monotonic() + stall_timeout
+    while True:
+        if on_wait is not None:
+            on_wait()
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise DecoderStallError("media decoder stopped producing audio")
+        try:
+            readable, _, _ = select.select([output], [], [], min(poll_interval, remaining))
+        except InterruptedError:
+            continue
+        if readable:
+            return output.read(CHUNK_BYTES)
+        if decoder.poll() is not None:
+            return b""
 
 
 class ProcessLock:
@@ -291,7 +331,25 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                     watchdog.ping()
                     if encoder.poll() is not None:
                         raise RuntimeError("persistent stream publisher stopped")
-                    chunk = decoder.stdout.read(CHUNK_BYTES)
+                    stall_timeout = float(os.environ.get(
+                        "RF983_DECODER_STALL_TIMEOUT_SECONDS", "30"
+                    ))
+                    try:
+                        chunk = read_decoder_chunk(
+                            decoder, stall_timeout=stall_timeout,
+                            on_wait=watchdog.ping,
+                        )
+                    except DecoderStallError:
+                        print(
+                            f"Media decoder stalled for item {decision.item_id}; skipping",
+                            file=sys.stderr,
+                        )
+                        _terminate(decoder)
+                        if status:
+                            status.update("recovering", **current,
+                                          error="media_decoder_stalled",
+                                          restart_count=restart_count)
+                        break
                     if not chunk:
                         break
                     decoder_output_bytes += len(chunk)
