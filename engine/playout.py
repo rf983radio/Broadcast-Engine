@@ -22,6 +22,7 @@ from audio_monitor import SilenceMonitor, AudioQualityMonitor
 from icecast_metadata import update_icecast_metadata
 from playout_control import consume_command, command_paths
 from systemd_notify import SystemdWatchdog
+from media_validation import inspect_media
 
 SAMPLE_RATE = 44100
 CHANNELS = 2
@@ -108,6 +109,28 @@ def _terminate(process):
     except subprocess.TimeoutExpired:
         process.kill()
         process.wait()
+
+
+
+def validate_media_for_playout(media_path: Path, *, require_probe: bool = False) -> dict:
+    """Reject invalid audio before decoding; optionally require FFprobe availability.
+
+    A missing FFprobe keeps existing minimal installations compatible by default.
+    Set RF983_REQUIRE_MEDIA_PROBE=1 to make probe availability a launch requirement.
+    Invalid or corrupt media is always rejected when a probe can run.
+    """
+    result = inspect_media(media_path)
+    if result.get("state") == "unavailable":
+        return {
+            "ok": not require_probe,
+            "reason": result.get("reason", "probe_unavailable"),
+            "probe_available": False,
+        }
+    return {
+        "ok": bool(result.get("ok")),
+        "reason": result.get("reason", "invalid_probe_result"),
+        "probe_available": True,
+    }
 
 
 def should_preempt_for_news(current_decision, due_items) -> bool:
@@ -197,6 +220,20 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                                   error=f"media_{type(exc).__name__}",
                                   restart_count=restart_count)
                 print(f"Skipping unavailable media item {decision.item_id}: {type(exc).__name__}", file=sys.stderr)
+                watchdog.ping()
+                time.sleep(0.2)
+                continue
+
+            require_media_probe = os.environ.get("RF983_REQUIRE_MEDIA_PROBE", "").strip().lower() in {"1", "true", "yes", "on"}
+            media_check = validate_media_for_playout(media, require_probe=require_media_probe)
+            if not media_check["ok"]:
+                reason = str(media_check["reason"] or "invalid_media")
+                if status:
+                    status.update("recovering", item_id=decision.item_id,
+                                  title=decision.title, kind=decision.kind,
+                                  error=f"media_probe_{reason}",
+                                  restart_count=restart_count)
+                print(f"Skipping media item {decision.item_id}: integrity check {reason}", file=sys.stderr)
                 watchdog.ping()
                 time.sleep(0.2)
                 continue
