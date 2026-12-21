@@ -46,7 +46,7 @@ class RecoveryReplicaAuditTests(unittest.TestCase):
         report = self.audit()
         self.assertTrue(report["ok"])
         self.assertEqual(report["decision"], "GO")
-        self.assertEqual(report["summary"], {"passed": 7, "failed": 0, "total": 7})
+        self.assertEqual(report["summary"], {"passed": 8, "failed": 0, "total": 8})
 
     def test_unmounted_replica_fails_closed(self):
         report = self.audit(is_mount_fn=lambda path: False)
