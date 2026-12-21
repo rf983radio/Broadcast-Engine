@@ -172,7 +172,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             with patch("release_evidence_runner._run", side_effect=fake) as call:
                 run_release_checks(stream_url="https://radio.example/stream", media_root=media,
                     output_dir=output, audio_seconds=86365, command_timeout=86400,
-                    env={"PATH": os.environ.get("PATH", "")})
+                    env=_release_env(root))
             gate_call = next(call.args[0] for call in call.call_args_list
                              if Path(call.args[0][1]).name == "production_gate.py")
             self.assertEqual(gate_call[gate_call.index("--max-age-hours") + 1], "146")
