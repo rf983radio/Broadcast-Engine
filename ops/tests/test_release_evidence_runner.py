@@ -5,6 +5,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from release_evidence_runner import _private_directory, _write_json, _valid_go_report, run_release_checks
 
 
+def _release_env(root):
+    registry=Path(root)/"rights.json"
+    registry.write_text("{}",encoding="utf-8")
+    return {"PATH":os.environ.get("PATH",""),"RF983_REQUIRE_MEDIA_RIGHTS":"1",
+            "RF983_MEDIA_RIGHTS_REGISTRY":str(registry),"RF983_MEDIA_RIGHTS_TERRITORY":"IN"}
+
+
 class ReleaseEvidenceRunnerTests(unittest.TestCase):
     def test_go_report_must_contain_all_seven_successful_checks(self):
         names = ("host_acceptance", "independent_monitor", "continuous_stream_soak",
@@ -18,6 +25,52 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             *valid["checks"][:-1], {"name": "public_audio_decode", "ok": False}]}))
         self.assertFalse(_valid_go_report({**valid, "checks": [
             *valid["checks"][:-1], {"name": "unexpected_check", "ok": True}]}))
+
+    def test_release_requires_runtime_rights_enforcement(self):
+        with tempfile.TemporaryDirectory() as root:
+            media=Path(root)/"media"; media.mkdir()
+            with self.assertRaisesRegex(ValueError,"RF983_REQUIRE_MEDIA_RIGHTS=1"):
+                run_release_checks(stream_url="https://radio.example/stream",media_root=media,
+                    output_dir=Path(root)/"out",env={"PATH":os.environ.get("PATH","")})
+
+    def test_release_requires_existing_non_symlink_rights_registry(self):
+        with tempfile.TemporaryDirectory() as root:
+            media=Path(root)/"media"; media.mkdir()
+            env={"PATH":os.environ.get("PATH",""),"RF983_REQUIRE_MEDIA_RIGHTS":"1",
+                 "RF983_MEDIA_RIGHTS_REGISTRY":str(Path(root)/"missing.json")}
+            with self.assertRaisesRegex(ValueError,"existing regular non-symlink"):
+                run_release_checks(stream_url="https://radio.example/stream",media_root=media,
+                    output_dir=Path(root)/"out",env=env)
+
+    def test_release_uses_the_same_territory_variable_as_runtime(self):
+        with tempfile.TemporaryDirectory() as root:
+            media=Path(root)/"media"; media.mkdir()
+            env=_release_env(root)
+            env["RF983_MEDIA_RIGHTS_TERRITORY"]="US"
+            def fake(command,env,timeout,stdout=None):
+                name=Path(command[1]).name
+                if name=="host_acceptance.py":
+                    stdout.write(json.dumps({"ok":True,"checks":[]})); return 0
+                if name=="media_rights.py":
+                    self.assertEqual(command[command.index("--territory")+1],"US")
+                    _write_json(Path(command[command.index("--json-out")+1]),{
+                        "schema_version":1,"generated_at":"2026-12-20T00:00:00+00:00",
+                        "territory":"US","ok":False,"summary":{"enabled_assets":0,
+                        "assets_with_rights_records":0,"errors":1,"warnings":0},
+                        "checked_assets":[],"findings":[]})
+                    return 1
+                if name=="production_gate.py":
+                    self.assertEqual(command[command.index("--rights-territory")+1],"US")
+                    _write_json(Path(command[command.index("--report")+1]),{
+                        "schema_version":3,"decision":"NO_GO","ok":False,
+                        "checks":[{"name":"broadcast_rights_clearance","ok":False}]})
+                    return 1
+                flag="--json-out" if "--json-out" in command else "--report"
+                _write_json(Path(command[command.index(flag)+1]),{"ok":True}); return 0
+            with patch("release_evidence_runner._run",side_effect=fake):
+                result=run_release_checks(stream_url="https://radio.example/stream",
+                    media_root=media,output_dir=Path(root)/"out",env=env)
+            self.assertFalse(result["ok"])
 
     def test_rejects_non_http_listener(self):
         with tempfile.TemporaryDirectory() as root:
@@ -86,7 +139,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                 raise AssertionError(name)
             with patch("release_evidence_runner._run", side_effect=fake) as call:
                 result = run_release_checks(stream_url="https://radio.example/stream", media_root=media,
-                    output_dir=output, audio_seconds=3600, env={"PATH": os.environ.get("PATH", "")})
+                    output_dir=output, audio_seconds=3600, env=_release_env(root))
             self.assertTrue(result["ok"]); self.assertEqual(call.call_count, 8)
             self.assertEqual(len(result["steps"]), 7)
             self.assertTrue(Path(result["decision_report"]).is_file())
