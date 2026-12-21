@@ -1,11 +1,12 @@
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from readiness_report import collect_readiness, load_environment_file
+from readiness_report import audit_cloud_egress, collect_readiness, load_environment_file
 
 
 class ReadinessReportTests(unittest.TestCase):
@@ -294,6 +295,40 @@ class ReadinessReportTests(unittest.TestCase):
                 icecast_check=lambda path, source_url: {'ready': True, 'checks': []},
                 cloud_egress_check=unexpected)
             self.assertNotIn('cloud_egress', report['sections'])
+
+    def test_real_cloud_egress_audit_uses_local_state_and_tx_counter(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            counter = root / 'sys' / 'eth0' / 'statistics' / 'tx_bytes'
+            counter.parent.mkdir(parents=True)
+            counter.write_text('2000000', encoding='ascii')
+            state = root / 'state.json'
+            state.write_text('{"schema_version":1,"interface":"eth0","tx_bytes":1000000,"sampled_at":' +
+                             str(time.time() - 60) + '}', encoding='utf-8')
+            report = audit_cloud_egress(interface='eth0', state_file=state,
+                usable_uplink_kbps=5000, sys_class_net=root / 'sys')
+            self.assertTrue(report['ready'])
+            self.assertEqual(report['interface_egress']['status'], 'measured')
+            self.assertEqual(report['interface_egress']['interval']['transmitted_bytes'], 1000000)
+
+    def test_real_cloud_egress_audit_fails_closed_on_first_sample(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            counter = root / 'sys' / 'eth0' / 'statistics' / 'tx_bytes'
+            counter.parent.mkdir(parents=True)
+            counter.write_text('2000000', encoding='ascii')
+            report = audit_cloud_egress(interface='eth0', state_file=root / 'missing.json',
+                usable_uplink_kbps=5000, sys_class_net=root / 'sys')
+            self.assertFalse(report['ready'])
+            self.assertEqual(report['interface_egress']['status'], 'baseline')
+
+    def test_real_cloud_egress_audit_redacts_local_io_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = audit_cloud_egress(interface='eth0', state_file=Path(directory) / 'missing.json',
+                usable_uplink_kbps=5000, sys_class_net=Path(directory) / 'missing-sys')
+            self.assertFalse(report['ready'])
+            self.assertEqual(report['checks'][0]['name'], 'cloud_egress_evidence')
+            self.assertNotIn(directory, str(report))
 
 if __name__ == "__main__":
     unittest.main()
