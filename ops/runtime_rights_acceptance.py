@@ -5,6 +5,7 @@ import argparse
 import os
 import re
 import stat
+import subprocess
 import sys
 from pathlib import Path
 
@@ -51,29 +52,77 @@ def audit_runtime_rights_configuration(
     env_private, env_detail = _private_regular_file(env_path)
     checks.append(_check("environment_file_private", env_private, env_detail))
 
-    unit_ok = False
+    unit_text = None
+    unit_read_ok = False
     try:
-        unit_meta = unit_path.lstat()
-        if stat.S_ISREG(unit_meta.st_mode):
-            unit_text = unit_path.read_text(encoding="utf-8")
-            configured = []
-            for raw in unit_text.splitlines():
-                line = raw.strip()
-                if not line or line.startswith("#") or not line.startswith("EnvironmentFile="):
-                    continue
-                value = line.split("=", 1)[1].strip()
+        if unit_path == Path("/etc/systemd/system/rf983-playout.service"):
+            effective = subprocess.run(
+                ["systemctl", "cat", "--no-pager", "rf983-playout.service"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL, text=True, timeout=8, check=False,
+            )
+            if effective.returncode == 0:
+                unit_text = effective.stdout
+        else:
+            unit_meta = unit_path.lstat()
+            if stat.S_ISREG(unit_meta.st_mode):
+                unit_text = unit_path.read_text(encoding="utf-8")
+        unit_read_ok = isinstance(unit_text, str) and bool(unit_text)
+    except (OSError, UnicodeError, subprocess.SubprocessError):
+        unit_read_ok = False
+
+    environment_files = []
+    exec_starts = []
+    unset_variables = []
+    if unit_read_ok:
+        for raw in unit_text.splitlines():
+            line = raw.strip()
+            if not line or line.startswith(("#", ";")) or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            if key == "EnvironmentFile":
+                value = value.strip()
                 if value.startswith("-"):
                     value = value[1:]
                 if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
                     value = value[1:-1]
-                configured.append(value)
-            unit_ok = configured.count(str(env_path)) == 1
-    except (OSError, UnicodeError):
-        unit_ok = False
+                environment_files.append(value)
+            elif key == "ExecStart" and value.strip():
+                exec_starts.append(value.strip())
+            elif key == "UnsetEnvironment":
+                unset_variables.extend(value.split())
+
+    unit_ok = unit_read_ok and environment_files == [str(env_path)]
     checks.append(_check(
         "playout_unit_environment_file", unit_ok,
-        "playout unit references the configured environment file exactly once"
-        if unit_ok else "playout unit does not reference the configured environment file exactly once",
+        "effective playout unit references only the configured environment file"
+        if unit_ok else "effective playout unit is unreadable or has missing/extra EnvironmentFile entries",
+    ))
+
+    expected_playout = "/opt/rf983/Broadcast-Engine/engine/playout.py"
+    exec_ok = False
+    if len(exec_starts) == 1:
+        try:
+            command = __import__("shlex").split(exec_starts[0])
+            exec_ok = len(command) >= 2 and command[0] == "/usr/bin/python3" and command[1] == expected_playout
+        except ValueError:
+            exec_ok = False
+    checks.append(_check(
+        "playout_unit_exec", exec_ok,
+        "effective ExecStart invokes the RF983 playout engine with system Python"
+        if exec_ok else "effective ExecStart is missing, ambiguous, or does not invoke the RF983 playout engine",
+    ))
+
+    protected_unset = {"RF983_REQUIRE_MEDIA_RIGHTS", "RF983_AUTOMATION_DB",
+                       "RF983_MEDIA_RIGHTS_REGISTRY", "RF983_MEDIA_RIGHTS_TERRITORY"}
+    unset_ok = not any(
+        token in protected_unset for value in unset_variables
+        for token in re.split(r"[,;]", value)
+    )
+    checks.append(_check(
+        "playout_unit_preserves_rights_environment", unset_ok,
+        "effective unit does not unset rights enforcement or its required inputs"
+        if unset_ok else "effective unit unsets a required rights enforcement variable",
     ))
 
     values: dict[str, str] = {}
@@ -165,9 +214,9 @@ def audit_runtime_rights_configuration(
             "warnings": summary.get("warnings") if isinstance(summary, dict) else None,
         },
         "scope": (
-            "checks the configured playout EnvironmentFile, unit-fragment reference and current "
-            "rights metadata; it does not inspect systemd drop-in overrides, authenticate licence "
-            "documents, or prove that live playout remains healthy"
+            "checks the effective systemd unit configuration, rights EnvironmentFile and current "
+            "rights metadata; it does not authenticate licence documents or prove that live "
+            "playout remains healthy"
         ),
     }
 
