@@ -158,3 +158,15 @@ authenticate the report producer or prevent a privileged local attacker from
 racing replacement of ancestor directories. The release decision still depends
 on fresh, independently generated evidence from the actual RF983 host and
 public listener.
+
+
+## Public audio probe transport hardening
+
+The FFmpeg public audio probe accepts HTTPS only, rejects embedded credentials,
+query strings, fragments and non-standard ports, and explicitly allowlists only
+the HTTP(S)/TCP/TLS/crypto protocols required for the public listener. This
+prevents accidentally placing URL tokens in process arguments and blocks
+FFmpeg from switching to local-file, device or unrelated protocol handlers.
+Use a credential-free public HTTPS /stream URL. This is defense in depth; it
+does not replace DNS/TLS validation, redirect destination controls, or network
+egress restrictions on the RF983 host.
