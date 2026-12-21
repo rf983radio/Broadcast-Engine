@@ -26,6 +26,7 @@ class RuntimeStatus:
 
     def update(self, state: str, *, item_id: str | None = None,
                title: str | None = None, kind: str | None = None,
+               decision_reason: str | None = None,
                artist: str | None = None, language: str | None = None,
                programme: str | None = None, started_at: str | None = None,
                error: str | None = None, restart_count: int = 0,
@@ -37,6 +38,10 @@ class RuntimeStatus:
             raise ValueError("unsupported playout state")
         if restart_count < 0:
             raise ValueError("restart_count cannot be negative")
+        if decision_reason is not None and (
+                not isinstance(decision_reason, str) or len(decision_reason) > 160
+                or any(ord(char) < 32 for char in decision_reason)):
+            raise ValueError("decision_reason must be safe text of at most 160 characters")
         value = {
             "state": state,
             "pid": os.getpid(),
@@ -44,6 +49,7 @@ class RuntimeStatus:
             "item_id": item_id,
             "title": title,
             "kind": kind,
+            "decision_reason": decision_reason,
             "artist": artist,
             "language": language,
             "programme": programme,
