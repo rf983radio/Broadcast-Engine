@@ -295,8 +295,9 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
             due = store.due_items(__import__("datetime").datetime.now().astimezone())
             programme = next((item.title for item in due if item.kind == "programme"), None)
             current = {"item_id": decision.item_id, "title": decision.title,
-                       "kind": decision.kind, "artist": artist or None,
-                       "language": language, "programme": programme,
+                       "kind": decision.kind, "decision_reason": decision.reason,
+                       "artist": artist or None, "language": language,
+                       "programme": programme,
                        "started_at": __import__("datetime").datetime.now().astimezone().isoformat()}
             admin_user = os.environ.get("RF983_ICECAST_ADMIN_USER", "")
             admin_password = os.environ.get("RF983_ICECAST_ADMIN_PASSWORD", "")
