@@ -291,5 +291,53 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             self.assertFalse(result["ok"])
 
 
+    def test_evidence_directory_rejects_symlinked_parent(self):
+        with tempfile.TemporaryDirectory() as root:
+            real = Path(root) / "real"; real.mkdir()
+            linked = Path(root) / "linked"
+            try:
+                linked.symlink_to(real, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("directory symlinks are unavailable")
+            with self.assertRaisesRegex(PermissionError, "symbolic links"):
+                _private_directory(linked / "evidence")
+
+    def test_evidence_directory_requires_absolute_path(self):
+        with self.assertRaisesRegex(ValueError, "absolute"):
+            _private_directory(Path("relative/evidence"))
+
+    def test_json_writer_rejects_symlinked_parent(self):
+        with tempfile.TemporaryDirectory() as root:
+            real = Path(root) / "real"; real.mkdir()
+            linked = Path(root) / "linked"
+            try:
+                linked.symlink_to(real, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("directory symlinks are unavailable")
+            with self.assertRaisesRegex(PermissionError, "symbolic links"):
+                _write_json(linked / "report.json", {"ok": True})
+
+    def test_release_rejects_symlinked_media_root_ancestor(self):
+        with tempfile.TemporaryDirectory() as root:
+            media = Path(root) / "real-media"; media.mkdir()
+            linked = Path(root) / "linked-media"
+            try:
+                linked.symlink_to(media, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("directory symlinks are unavailable")
+            env = _release_env(root)
+            with self.assertRaisesRegex(PermissionError, "symbolic links"):
+                run_release_checks(stream_url="https://radio.example/stream",
+                    media_root=linked, output_dir=Path(root) / "out", env=env)
+
+    def test_release_rejects_relative_output_directory(self):
+        with tempfile.TemporaryDirectory() as root:
+            media = Path(root) / "media"; media.mkdir()
+            with self.assertRaisesRegex(ValueError, "absolute"):
+                run_release_checks(stream_url="https://radio.example/stream",
+                    media_root=media, output_dir=Path("relative/evidence"),
+                    env=_release_env(root))
+
+
 if __name__ == "__main__":
     unittest.main()
