@@ -26,6 +26,7 @@ def evaluate_ufw(status: str, *, ssh_port: int = 22) -> dict:
         "default routed policy denies forwarding" if routed_ok else "default routed policy must be deny or reject"))
     allowed_ports = {f"{ssh_port}/tcp", "80/tcp", "443/tcp"}
     unexpected, parsed_rules = [], 0
+    ssh_rule_present = False
     for original in lines:
         line = re.sub(r"^\[\s*\d+\]\s*", "", original)
         tokens = line.split()
@@ -37,12 +38,17 @@ def evaluate_ufw(status: str, *, ssh_port: int = 22) -> dict:
         rule = re.sub(r"\s*\(v6\)$", "", tokens[0].rstrip(","), flags=re.IGNORECASE)
         match = re.fullmatch(r"([0-9,]+)/tcp", rule, re.IGNORECASE)
         ports = {f"{part}/tcp" for part in match.group(1).split(",")} if match else set()
+        if direction == "IN" and f"{ssh_port}/tcp" in ports:
+            ssh_rule_present = True
         if direction == "FWD" or not ports or not ports.issubset(allowed_ports):
             unexpected.append(original)
     rules_ok = not unexpected
     checks.append(_check("inbound_allowlist", rules_ok,
         "all inbound allow/limit rules are explicit SSH/HTTP/HTTPS TCP ports" if rules_ok
         else "unsupported or unexpected inbound allow/forward rule(s): " + "; ".join(unexpected[:8])))
+    checks.append(_check("ssh_access_rule", ssh_rule_present,
+        f"an explicit inbound TCP rule exists for SSH port {ssh_port}" if ssh_rule_present
+        else f"an explicit inbound TCP allow/limit rule for SSH port {ssh_port} is required"))
     checks.append(_check("rules_detected", parsed_rules > 0,
         f"inspected {parsed_rules} inbound allow/limit rule(s)" if parsed_rules
         else "no inbound allow/limit rules were found; verify SSH access"))
