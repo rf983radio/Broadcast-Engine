@@ -15,6 +15,7 @@ from media_backup import verify_media_backup
 
 ARCHIVE_PREFIX = "rf983-media-"
 ARCHIVE_SUFFIX = ".tar"
+FUTURE_CLOCK_SKEW_TOLERANCE = timedelta(seconds=30)
 
 
 def audit_backup_policy(
@@ -74,7 +75,10 @@ def audit_backup_policy(
                 "total_media_bytes": manifest["total_bytes"],
                 "sha256_verified": True,
             })
-            if age < timedelta(0):
+            # Creation and audit timestamps are captured independently. Treat
+            # small host-clock/scheduling skew as age zero, but reject a
+            # materially future-dated manifest as unreliable freshness evidence.
+            if age < -FUTURE_CLOCK_SKEW_TOLERANCE:
                 item["warning"] = "archive_creation_time_is_in_the_future"
             elif age > timedelta(days=maximum_age_days):
                 item["warning"] = "archive_is_stale"

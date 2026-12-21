@@ -242,3 +242,21 @@ The playout loop reads decoder PCM through a bounded readiness wait rather than 
 The wait is polled in one-second intervals and continues sending the systemd watchdog heartbeat while the decoder is legitimately working. This prevents a silent media decoder from freezing the application loop until the outer systemd watchdog restarts the entire station. A decoder that exits normally still produces the ordinary end-of-item path. The stall detector is local process supervision and does not establish that the public stream is audible; it also cannot recover a blocked write to the persistent encoder pipe, which remains covered by the outer service watchdog.
 
 Validation: `python -m unittest discover -s engine/tests -v`. Unit tests cover ready PCM, EOF, bounded stall timeout, heartbeat callbacks and invalid timeout configuration. A real-host soak test with intentionally stalled FFmpeg processes is still required before production rollout.
+
+
+## Persistent encoder backpressure and write-stall recovery
+
+The PCM handoff to the persistent FFmpeg encoder uses a nonblocking pipe writer.
+Partial writes are completed explicitly, and writable waits are polled in short
+intervals while systemd watchdog heartbeats continue. If the encoder exits or
+stops accepting PCM for the configured deadline, the runtime abandons that
+publisher process and enters the existing bounded publisher-recovery loop.
+This protects the station supervisor from an indefinite blocking write while
+preserving the single persistent Icecast publisher model during normal playback.
+
+Configure the deadline with `RF983_ENCODER_STALL_TIMEOUT_SECONDS`; the default
+is 30 seconds and the valid range is greater than zero through 3600 seconds.
+The wait poll interval is one second. This is local pipe backpressure detection:
+it does not prove the remote Icecast mount or listener audio is healthy. Test
+the behavior under real encoder/network backpressure on the RF983 host before
+production rollout.

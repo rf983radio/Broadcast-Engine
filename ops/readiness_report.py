@@ -21,6 +21,8 @@ from systemd_audit import audit_units
 from runtime_service_audit import audit_runtime_services
 from effective_systemd_audit import audit_effective_units
 from icecast_config_audit import audit_icecast_config
+from storage_layout_audit import audit_storage_layout
+from backup_policy_audit import audit_backup_policy
 
 _ENV_KEY = re.compile(r"^[A-Z][A-Z0-9_]*$")
 
@@ -85,6 +87,16 @@ def collect_readiness(
     runtime_security_check: Callable = audit_effective_units,
     icecast_check: Callable = audit_icecast_config,
     icecast_config: str | Path = "/etc/icecast2/icecast.xml",
+    audit_storage: bool = False,
+    audit_backups: bool = False,
+    storage_check: Callable = audit_storage_layout,
+    backup_check: Callable = audit_backup_policy,
+    storage_paths: Mapping[str, str | Path] | None = None,
+    storage_min_free_bytes: int = 1024**3,
+    backup_directory: str | Path = "/var/backups/rf983/media",
+    backup_minimum_archives: int = 1,
+    backup_maximum_age_days: int = 7,
+    backup_target_retention: int = 4,
 ) -> dict:
     file_env, file_checks = load_environment_file(env_file)
     merged_env = dict(file_env)
@@ -115,14 +127,36 @@ def collect_readiness(
     if require_running:
         sections["runtime_services"] = runtime_check()
         sections["effective_systemd_security"] = runtime_security_check()
-    failed = sum(1 for section in sections.values()
-                 for item in section.get("checks", []) if not item.get("ok", False))
+    if audit_storage:
+        storage_report = storage_check(
+            storage_paths, min_free_bytes=storage_min_free_bytes
+        )
+        sections["persistent_storage"] = storage_report
+    if audit_backups:
+        backup_report = backup_check(
+            Path(backup_directory),
+            minimum_archives=backup_minimum_archives,
+            maximum_age_days=backup_maximum_age_days,
+            target_retention=backup_target_retention,
+        )
+        sections["media_backup_policy"] = backup_report
+    failed = sum(
+        1 for section in sections.values()
+        for item in section.get("checks", [])
+        if not item.get("ok", False) and not item.get("warning", False)
+    )
+    warnings = sum(
+        1 for section in sections.values()
+        for item in section.get("checks", [])
+        if item.get("warning", False)
+    )
     return {
-        "schema_version": 3,
+        "schema_version": 4,
         "ready": failed == 0 and all(section.get("ready", False) for section in sections.values()),
         "passed": sum(1 for section in sections.values()
                       for item in section.get("checks", []) if item.get("ok", False)),
         "failed": failed,
+        "warnings": warnings,
         "sections": sections,
         "scope": (
             "read-only local readiness report; optional runtime mode checks systemd "
@@ -137,6 +171,15 @@ def main() -> int:
     parser.add_argument("--env-file", default="/etc/rf983/rf983.env")
     parser.add_argument("--unit-dir", default="/etc/systemd/system")
     parser.add_argument("--icecast-config", default="/etc/icecast2/icecast.xml")
+    parser.add_argument("--audit-storage", action="store_true",
+                        help="include persistent data/media/database/backup capacity checks")
+    parser.add_argument("--storage-min-free-bytes", type=int, default=1024**3)
+    parser.add_argument("--audit-backups", action="store_true",
+                        help="include local media archive integrity and freshness checks")
+    parser.add_argument("--backup-directory", default="/var/backups/rf983/media")
+    parser.add_argument("--backup-minimum-archives", type=int, default=1)
+    parser.add_argument("--backup-maximum-age-days", type=int, default=7)
+    parser.add_argument("--backup-target-retention", type=int, default=4)
     parser.add_argument("--json", action="store_true")
     parser.add_argument(
         "--require-running", action="store_true",
@@ -146,6 +189,12 @@ def main() -> int:
     report = collect_readiness(
         env_file=args.env_file, unit_dir=args.unit_dir,
         require_running=args.require_running, icecast_config=args.icecast_config,
+        audit_storage=args.audit_storage, audit_backups=args.audit_backups,
+        storage_min_free_bytes=args.storage_min_free_bytes,
+        backup_directory=args.backup_directory,
+        backup_minimum_archives=args.backup_minimum_archives,
+        backup_maximum_age_days=args.backup_maximum_age_days,
+        backup_target_retention=args.backup_target_retention,
     )
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
@@ -153,7 +202,8 @@ def main() -> int:
         for section_name, section in report["sections"].items():
             print(f"\n[{section_name}] {'READY' if section['ready'] else 'BLOCKED'}")
             for item in section["checks"]:
-                print(f"  [{'PASS' if item['ok'] else 'FAIL'}] {item['name']}: {item['detail']}")
+                status = 'WARN' if item.get('warning') else ('PASS' if item['ok'] else 'FAIL')
+                print(f"  [{status}] {item['name']}: {item['detail']}")
         print(f"\nSummary: {report['passed']} passed, {report['failed']} failed")
         print(report["scope"])
     return 0 if report["ready"] else 1
