@@ -317,3 +317,14 @@ See [Cloud runtime telemetry readiness](READINESS-REPORT.md#part-24--live-rf983-
 Use `python3 ops/readiness_report.py --audit-catalogue --json` before launch or after a media-library update. It invokes the read-only `catalogue_intelligence.py` audit against `RF983_AUTOMATION_DB` and `RF983_MEDIA_ROOT` from the configured environment. The gate fully probes/decodes files, reconciles catalogue references, and reports unsafe/missing paths, duplicate content hashes, orphan files, duration mismatches and empty playlists. Catalogue errors or audit execution failures block readiness; warnings are retained in the report.
 
 The check is opt-in, bounded by `--catalogue-timeout` (default 30 seconds per file, maximum 180) and `--catalogue-max-files` (default 10,000, maximum 100,000). It does not change the catalogue or media. Language labels are not verified by speech recognition, and this check does not establish licensing or editorial approval.
+
+
+## Public DNS and TLS certificate audit
+
+Run `python3 ops/public_tls_audit.py --hostname radio.example.org --json`
+from a trusted administrative machine after configuring the real public
+hostname. This read-only check verifies DNS answers, system CA trust, TLS
+hostname validation and the certificate renewal safety window. It requires
+TLS 1.2 or newer and defaults to a 21-day remaining-validity threshold. It
+does not modify DNS or certificates and does not prove public audio, uptime
+or listener capacity. See [Public DNS and TLS audit](PUBLIC-DNS-TLS-AUDIT.md).
