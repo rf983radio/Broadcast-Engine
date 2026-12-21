@@ -400,3 +400,13 @@ python3 ops/readiness_report.py --audit-disaster-recovery --json
 By default it checks state archives under `/var/backups/rf983/state` and media archives under `/var/backups/rf983/media`. Override the state path with `--state-backup-directory`; the existing `--backup-directory` selects the media archive directory. Policy flags control freshness and retention. Add `--require-separate-backup-filesystems` to turn same-device placement from a warning into a hard NO_GO. Source paths are read from `RF983_DATA_DIR` and `RF983_MEDIA_ROOT` in the protected runtime environment.
 
 This does not create backups, restore data, prove an off-host copy, or certify recovery after total host loss. It supplements rather than replaces the independent restore drills and production release gate.
+
+## Restore rollback integrity rehearsal
+
+The isolated backup recovery drill also injects a controlled failure on the
+second file replacement in its private temporary workspace. It verifies that
+the first replacement is rolled back, the original JSON and SQLite targets
+remain byte-identical, and temporary stage/rollback files are cleaned up.
+Run it with the same `ops/backup_recovery_drill.py` command above. This tests
+handled process-level failures only; it does not prove crash-atomicity across
+two files or simulate host/power/storage failure.

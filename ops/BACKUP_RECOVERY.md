@@ -75,3 +75,20 @@ python3 ops/backup_recovery_drill.py /var/backups/rf983/rf983-backup-YYYYMMDDTHH
 The drill calls the existing archive verifier and restores both files only beneath a newly created temporary directory. It checks that the JSON state is an object, SQLite passes `PRAGMA quick_check`, and restored files have owner-only permissions on POSIX systems. Temporary files are removed automatically. It does not write to production paths, stop services, copy media, inspect secrets or contact external services.
 
 This rehearsal covers only the JSON/SQLite backup bundle. It does not validate the separate media archive, environment/configuration recovery, a full host rebuild, off-host availability or live broadcast continuity. Test media restore separately using the self-hosted media-backup workflow, and retain protected recovery copies under RF983 control.
+
+## Rollback integrity rehearsal
+
+The isolated state/database drill also performs a controlled failure-injection
+rehearsal against temporary copies. It deliberately makes the second file
+replacement fail after the first has been installed, then verifies that the
+first target is restored byte-for-byte, both original targets remain unchanged,
+and staging and rollback temporary files are cleaned up. The injected failure
+and all targets remain inside the drill's private temporary directory. This
+check runs whether or not the optional media bundle is supplied.
+
+This validates the restore utility's handled process-level rollback path. It
+does not simulate sudden power loss, kernel failure, storage-controller
+failure, or a crash between renames; the two-file restore is not a
+crash-atomic transaction. When `--media-bundle` is used, the existing combined
+state/database/media verification remains enabled alongside this rollback
+check.
