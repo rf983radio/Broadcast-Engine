@@ -42,6 +42,31 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                 run_release_checks(stream_url="https://radio.example/stream",media_root=media,
                     output_dir=Path(root)/"out",env=env)
 
+    def test_release_rejects_symlinked_rights_registry(self):
+        with tempfile.TemporaryDirectory() as root:
+            media=Path(root)/"media"; media.mkdir()
+            env=_release_env(root)
+            link=Path(root)/"rights-link.json"
+            try:
+                link.symlink_to(Path(env["RF983_MEDIA_RIGHTS_REGISTRY"]))
+            except (OSError,NotImplementedError):
+                self.skipTest("symlinks are unavailable")
+            env["RF983_MEDIA_RIGHTS_REGISTRY"]=str(link)
+            with self.assertRaisesRegex(ValueError,"non-symlink"):
+                run_release_checks(stream_url="https://radio.example/stream",media_root=media,
+                    output_dir=Path(root)/"out",env=env)
+
+    def test_release_rejects_group_or_world_writable_rights_registry(self):
+        if os.name!="posix":
+            self.skipTest("POSIX permission bits")
+        with tempfile.TemporaryDirectory() as root:
+            media=Path(root)/"media"; media.mkdir()
+            env=_release_env(root)
+            Path(env["RF983_MEDIA_RIGHTS_REGISTRY"]).chmod(0o666)
+            with self.assertRaisesRegex(PermissionError,"group/world writable"):
+                run_release_checks(stream_url="https://radio.example/stream",media_root=media,
+                    output_dir=Path(root)/"out",env=env)
+
     def test_release_uses_the_same_territory_variable_as_runtime(self):
         with tempfile.TemporaryDirectory() as root:
             media=Path(root)/"media"; media.mkdir()
