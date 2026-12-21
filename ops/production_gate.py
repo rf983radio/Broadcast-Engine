@@ -10,6 +10,7 @@ import json
 import math
 import os
 import re
+import stat
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -20,10 +21,39 @@ _REQUIRED_EVIDENCE = ("host", "monitor", "soak", "listeners", "media", "rights",
 
 
 def _load(path: str | Path) -> dict[str, Any]:
+    """Read one bounded regular evidence file without following symlinks."""
     source = Path(path)
-    if source.stat().st_size > MAX_REPORT_BYTES:
-        raise ValueError("evidence report exceeds the 2 MiB limit")
-    value = json.loads(source.read_text(encoding="utf-8"))
+    if not source.is_absolute():
+        raise ValueError("evidence report path must be absolute")
+    for component in (source, *source.parents):
+        try:
+            if component.is_symlink():
+                raise PermissionError("evidence report path must not contain symbolic links")
+        except OSError as exc:
+            raise PermissionError("evidence report path components could not be inspected") from exc
+
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(source, flags)
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError("evidence report must be a regular file")
+        if info.st_size > MAX_REPORT_BYTES:
+            raise ValueError("evidence report exceeds the 2 MiB limit")
+        chunks: list[bytes] = []
+        remaining = MAX_REPORT_BYTES + 1
+        while remaining:
+            chunk = os.read(descriptor, min(65536, remaining))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        raw = b"".join(chunks)
+        if len(raw) > MAX_REPORT_BYTES:
+            raise ValueError("evidence report exceeds the 2 MiB limit")
+        value = json.loads(raw.decode("utf-8"))
+    finally:
+        os.close(descriptor)
     if not isinstance(value, dict):
         raise ValueError("evidence report must contain a JSON object")
     return value
