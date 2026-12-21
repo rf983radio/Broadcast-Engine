@@ -87,11 +87,24 @@ def _aware_timestamp(value: object) -> bool:
         return False
     return parsed.tzinfo is not None and parsed.utcoffset() is not None
 
+def _reject_symlink_components(path: Path, label: str) -> None:
+    """Reject relative paths and symlinks in every existing path component."""
+    if not path.is_absolute():
+        raise ValueError(label + " path must be absolute")
+    for component in (path, *path.parents):
+        try:
+            if component.is_symlink():
+                raise ValueError(label + " path must not contain symbolic links")
+        except OSError as exc:
+            raise ValueError(label + " path components could not be inspected") from exc
+
+
 def verify_operational_acceptance(evidence_dir: Path) -> dict:
     """Verify a bundle using fixed filenames; never follow manifest-supplied paths."""
     root = Path(evidence_dir)
-    if root.is_symlink() or not root.is_dir():
-        raise ValueError("evidence directory must be an existing non-symlink directory")
+    _reject_symlink_components(root, "evidence directory")
+    if not root.is_dir():
+        raise ValueError("evidence directory must be an existing directory")
     if stat.S_IMODE(root.stat().st_mode) & 0o077:
         raise PermissionError("evidence directory must be owner-only (mode 0700)")
     report = _read_json(root / "acceptance-report.json", maximum_bytes=_MAX_REPORT_BYTES)
