@@ -1,3 +1,10 @@
+## Playout decision provenance
+
+The local runtime status now records why the current item was selected,
+including when the continuity playlist is in use. Operator Studio shows this
+reason without exposing it on the public listener API. See
+[Playout decision provenance](PLAYOUT-DECISION-PROVENANCE.md).
+
 ## RF983 Cloud media backup policy audit
 
 Run `python3 ops/backup_policy_audit.py --json` to inventory local media

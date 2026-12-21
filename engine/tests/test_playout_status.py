@@ -16,7 +16,8 @@ class RuntimeStatusTests(unittest.TestCase):
             path = Path(folder) / "status.json"
             value = RuntimeStatus(path).update(
                 "playing", item_id="track-1", title="Test Song",
-                kind="music", artist="RF983 Artist", language="en",
+                kind="music", decision_reason="failover playlist rotation",
+                artist="RF983 Artist", language="en",
                 programme="Evening Mix", started_at="2026-12-20T18:00:00+05:30",
                 restart_count=2, audio_level_dbfs=-18.5,
                 silence_seconds=0.0, audio_warning=False,
@@ -32,6 +33,7 @@ class RuntimeStatusTests(unittest.TestCase):
             self.assertEqual(read["item_id"], "track-1")
             self.assertEqual(read["artist"], "RF983 Artist")
             self.assertEqual(read["programme"], "Evening Mix")
+            self.assertEqual(read["decision_reason"], "failover playlist rotation")
             self.assertEqual(read["audio_level_dbfs"], -18.5)
             self.assertEqual(read["peak_dbfs"], -1.0)
             self.assertEqual(read["clipped_samples"], 12)
@@ -82,6 +84,10 @@ class RuntimeStatusTests(unittest.TestCase):
                 status.update("broadcasting")
             with self.assertRaises(ValueError):
                 status.update("idle", restart_count=-1)
+            with self.assertRaises(ValueError):
+                status.update("playing", decision_reason="x" * 161)
+            with self.assertRaises(ValueError):
+                status.update("playing", decision_reason="unsafe\nreason")
 
 
 if __name__ == "__main__":
