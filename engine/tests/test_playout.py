@@ -67,7 +67,8 @@ class PlayoutCommandTests(unittest.TestCase):
     def test_failed_music_decode_is_recorded_for_rotation_cooldown(self):
         self.assertTrue(should_record_failed_music_attempt("music", 1, 0))
         self.assertTrue(should_record_failed_music_attempt("music", 0, 0))
-        self.assertFalse(should_record_failed_music_attempt("music", 0, 4096))
+        # Once PCM has flowed, the normal first-chunk path already recorded it.
+        self.assertFalse(should_record_failed_music_attempt("music", 1, 4096))
 
     def test_intentional_preemption_is_not_recorded_as_failed_music(self):
         self.assertFalse(should_record_failed_music_attempt("music", -15, 0, True))
