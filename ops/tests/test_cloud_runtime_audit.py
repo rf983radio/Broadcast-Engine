@@ -167,5 +167,14 @@ class CloudRuntimeAuditTests(unittest.TestCase):
                 )
 
 
+    def test_group_or_world_readable_telemetry_is_rejected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            snapshot, egress = self.fixtures(folder)
+            snapshot.chmod(0o644)
+            report = self.audit(snapshot, egress)
+        self.assertFalse(report["ready"])
+        self.assertIn("host_snapshot_file", [x["name"] for x in report["checks"]])
+
+
 if __name__ == "__main__":
     unittest.main()
