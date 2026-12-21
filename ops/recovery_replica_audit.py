@@ -115,13 +115,19 @@ def audit_recovery_replica(
             add(role + "_freshness", False, "source archive is unavailable")
             continue
         try:
-            source_info = source.stat()
-            age = current - datetime.fromtimestamp(source_info.st_mtime, timezone.utc)
+            source_info = source.lstat()
+            if not stat.S_ISREG(source_info.st_mode) or source.is_symlink():
+                raise ValueError("source archive is not a regular non-symlink file")
+            if os.name == "posix" and stat.S_IMODE(source_info.st_mode) & 0o077:
+                raise PermissionError("source archive permissions are not owner-only")
+            created = _verified_manifest_time(source, role)
+            age = current - created
             fresh = timedelta(seconds=-60) <= age <= max_age
-            add(role + "_source_archive", True, "latest source archive is a regular non-symlink file")
+            add(role + "_source_archive", True,
+                "source archive is a private regular file with valid internal checksums")
             add(role + "_freshness", fresh,
-                "source archive is within the configured freshness window"
-                if fresh else "source archive is future-dated or stale")
+                "archive manifest timestamp is within the configured freshness window"
+                if fresh else "archive manifest timestamp is future-dated or stale")
             target = replica / source.name
             safe_target = _safe_path(target) and target.is_file() and not target.is_symlink()
             matches = False
