@@ -125,6 +125,15 @@ class ProductionGateTests(unittest.TestCase):
         self.evidence["rights"]["generated_at"] = "2026-12-18T12:00:00+00:00"
         self.assertFalse(self.evaluate()["checks"][5]["ok"])
 
+    def test_rights_schema_and_findings_must_be_valid(self):
+        self.evidence["rights"]["schema_version"] = 2
+        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+        self.evidence["rights"]["schema_version"] = 1
+        self.evidence["rights"]["findings"] = [{"severity": "error", "code": "forged_clean_summary"}]
+        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+        self.evidence["rights"]["findings"] = ["malformed finding"]
+        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+
     def test_invalid_required_territory_is_rejected(self):
         with self.assertRaises(ValueError):
             self.evaluate(required_territory="India")

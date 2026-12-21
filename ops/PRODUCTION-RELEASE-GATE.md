@@ -10,7 +10,7 @@ The release runner invokes the fail-closed rights audit against the configured a
 python3 ops/media_rights.py --database "$RF983_AUTOMATION_DB" --registry /etc/rf983/media-rights.json --territory IN --json-out /var/tmp/rf983-rights-audit.json
 ```
 
-A rights report is mandatory input to `production_gate.py`; missing, stale, wrong-territory, incomplete or failing evidence produces NO_GO. The default territory is India (`IN`). The rights audit validates supplied metadata only, not the legal validity of the underlying agreements.
+A rights report is mandatory input to `production_gate.py`; missing, stale, wrong-territory, incomplete or failing evidence produces NO_GO. The default territory is India (`IN`). The rights audit validates supplied metadata only, not the legal validity of the underlying agreements. The gate also validates the report schema and requires a findings list with no error-severity entries; contradictory clean summaries fail closed.
 
 ## Collect evidence on the target host
 

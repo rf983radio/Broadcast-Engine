@@ -185,12 +185,21 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
         enabled = _count(summary.get("enabled_assets"), "rights enabled_assets")
         covered = _count(summary.get("assets_with_rights_records"), "rights assets_with_rights_records")
         errors = _count(summary.get("errors"), "rights errors")
+        findings = rights.get("findings")
+        if not isinstance(findings, list):
+            raise ValueError("rights findings must be a list")
+        no_error_findings = all(
+            isinstance(item, dict) and item.get("severity") != "error"
+            for item in findings
+        )
         rights_ok = (
-            rights.get("ok") is True
+            rights.get("schema_version") == 1
+            and rights.get("ok") is True
             and territory == required_territory
             and enabled > 0
             and covered == enabled
             and errors == 0
+            and no_error_findings
             and isinstance(rights.get("checked_assets"), list)
             and len(rights["checked_assets"]) == enabled
         )
