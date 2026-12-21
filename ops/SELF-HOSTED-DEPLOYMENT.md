@@ -195,3 +195,22 @@ sudo -u rf983 sh -c 'set -a; . /etc/rf983/rf983.env; set +a; python3 /opt/rf983/
 This verifies that catalogued tracks/news resolve to safe media paths, decodes the audio inventory, and reports duplicate files, orphan files, duration mismatches and empty playlists. Any error or incomplete audit blocks the selected readiness result. The audit never edits or deletes content. It is deliberately opt-in and bounded; tune `--catalogue-timeout` and `--catalogue-max-files` for the actual library size.
 
 This is technical media-integrity evidence only. It does not automatically identify spoken language, prove music/news licensing, approve editorial content, or verify public listener playback.
+
+
+## Public website deployment audit
+
+After deploying the static website to the RF983-controlled Nginx document
+root and configuring its public HTTPS stream/API endpoints, run:
+
+~~~sh
+sudo -u rf983 python3 /opt/rf983/Broadcast-Engine/ops/website_deployment_audit.py \
+  --site-root /var/www/rf983 --json
+~~~
+
+Replace the example document root with the actual site root. The read-only
+audit verifies required files, local HTML/CSS resource integrity, rejects
+third-party hosted runtime assets, checks the public stream/API URL contract,
+and detects credential-like keys in browser-delivered config. It does not
+contact endpoints or prove DNS, TLS, CORS or live audio. A passing result is
+not a substitute for the production public-stream release gate. See
+[Website deployment audit](WEBSITE-DEPLOYMENT-AUDIT.md).
