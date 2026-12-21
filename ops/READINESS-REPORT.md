@@ -44,3 +44,8 @@ The report remains read-only. It does not change services, configure DNS/TLS
 or firewall, test public listener audio, or prove off-host disaster recovery
 or 24/7 uptime. A READY result only covers the checks actually selected and
 executed at that time.
+
+
+## Unified RF983 Cloud egress readiness
+
+The unified report optionally enforces fresh local interface TX evidence and measured-uplink listener capacity. Use `--audit-cloud-egress --cloud-egress-interface eth0 --cloud-egress-usable-uplink-kbps MEASURED_KBPS`. It reads the existing egress monitor state and current Linux TX counter, requires a recent two-sample interval (15 minutes by default), and blocks on a first-sample baseline, stale interval, counter reset or capacity shortfall. The interface measurement includes all host traffic; the uplink is operator-measured. This is read-only evidence, not a concurrent-listener test, billing/quota check, public audio decode or uptime proof.
