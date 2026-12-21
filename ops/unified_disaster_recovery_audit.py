@@ -145,7 +145,7 @@ def audit_disaster_recovery(state_directory, media_directory, *, state_max_age_h
                 raise OSError("storage path is not a directory")
             same = si.st_dev == bi.st_dev
             separation.append({"name": role + "_backup_filesystem_separation",
-                "ok": not same or not require_separate_filesystems, "warning": same,
+                "ok": not same or not require_separate_filesystems, "warning": same and not require_separate_filesystems,
                 "detail": "source and backup share a filesystem; a device failure can affect both"
                 if same else "source and backup are on different filesystems"})
         except OSError:
