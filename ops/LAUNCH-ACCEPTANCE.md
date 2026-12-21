@@ -2,8 +2,9 @@
 
 Use this command for the final launch rehearsal after the website has been
 deployed and the self-hosted broadcast host has been configured. It combines
-the static public-website audit with the existing full operational acceptance
-sequence in one ordered, fail-closed command.
+the static public-website audit, a real public HTTPS reachability probe, and
+the existing full operational acceptance sequence in one ordered, fail-closed
+command.
 
 ## Run on the RF983-controlled host
 
@@ -17,6 +18,7 @@ sudo -u rf983 -H bash -lc '
   . /etc/rf983/rf983.env
   set +a
   test -n "${STREAM_URL:-}" || { echo "STREAM_URL is required" >&2; exit 2; }
+  test -n "${RF983_PUBLIC_WEBSITE_URL:-}" || { echo "RF983_PUBLIC_WEBSITE_URL is required" >&2; exit 2; }
   python3 /opt/rf983/Broadcast-Engine/ops/launch_acceptance.py \
     --site-root /var/www/rf983 \
     --media-root /var/lib/rf983/media \
@@ -36,11 +38,14 @@ registry for India (`IN`).
    stream/API endpoint configuration and public-config secret hygiene.
 2. If the website audit is NO_GO or cannot run, stop the sequence. No live
    acceptance checks are started.
-3. If the website audit passes, run the existing full operational acceptance:
+3. Probe `RF983_PUBLIC_WEBSITE_URL` over HTTPS. Require a successful response,
+   valid TLS, an HTML content type and a bounded HTML document. Redirects must
+   remain HTTPS. If the URL is missing or the probe fails, stop the sequence.
+4. Only after both website gates pass, run the existing full operational acceptance:
    host/runtime readiness, runtime rights enforcement, fresh state and media
    backups, isolated recovery drills, operator audit-chain integrity, incident
    source availability, and the full production release evidence gate.
-4. Return one combined GO/NO_GO JSON result. The output omits private evidence
+5. Return one combined GO/NO_GO JSON result. The output omits private evidence
    directory paths and does not echo stream URLs or credentials.
 
 Exit status: `0` means both gates returned GO; `1` means a gate returned
