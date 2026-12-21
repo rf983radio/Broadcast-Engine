@@ -57,16 +57,22 @@ def _audit_class(directory, *, kind, pattern, verifier, now, maximum_age_hours, 
     archives = []
     try:
         with os.scandir(directory) as entries:
-            candidates = sorted((entry.name, Path(entry.path), entry.is_symlink())
-                                for entry in entries if pattern.fullmatch(entry.name))
+            prefix, suffix = (("rf983-backup-", ".zip") if kind == "state"
+                              else ("rf983-media-", ".tar"))
+            candidates = sorted((entry.name, Path(entry.path), entry.is_symlink(),
+                                 bool(pattern.fullmatch(entry.name)))
+                                for entry in entries
+                                if entry.name.startswith(prefix) and entry.name.endswith(suffix))
     except OSError:
         return {"kind": kind, "ready": False, "directory_available": False,
                 "summary": {"discovered": 0, "valid": 0, "invalid": 0, "fresh": 0},
                 "archives": [], "checks": [{"name": kind + "_directory", "ok": False,
                 "detail": "backup directory could not be inspected"}]}
-    for filename, path, is_link in candidates:
+    for filename, path, is_link, valid_name in candidates:
         item = {"name": filename, "valid": False, "fresh": False}
         try:
+            if not valid_name:
+                raise ValueError("archive filename does not match the RF983 timestamp format")
             if is_link:
                 raise ValueError("symbolic link archive is not allowed")
             info = path.lstat()
