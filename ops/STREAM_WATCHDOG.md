@@ -4,8 +4,9 @@
 
 `stream_watchdog.py` runs repeated, independent listener-side FFmpeg decode
 samples. It publishes a private atomic status snapshot and appends state-change
-incidents to a JSON Lines event log. Optional webhook notifications are sent
-only when the health state changes.
+incidents to a local JSON Lines event log. It is deliberately local-only:
+there are no webhooks, hosted alerting dependencies or outbound notification
+calls. RF983's runtime must remain independent of third-party services.
 
 Health states:
 - `starting`: initial state before a successful sample.
@@ -26,7 +27,7 @@ flapping during transient network interruptions.
 Install FFmpeg and Python 3.10+, then configure the public listener URL:
 
 ```sh
-export STREAM_URL='https://YOUR-PUBLIC-LISTENER/mount'
+export RF983_PUBLIC_STREAM_URL='https://YOUR-PUBLIC-LISTENER/stream'
 python3 ops/stream_watchdog.py \
   --interval 30 --sample-duration 8 --timeout 20 \
   --failure-threshold 2 --recovery-threshold 2 \
@@ -34,23 +35,26 @@ python3 ops/stream_watchdog.py \
   --events /var/log/rf983/watchdog-events.jsonl
 ```
 
-Optional notifications use a generic JSON webhook:
-
-```sh
-export RF983_ALERT_WEBHOOK='https://YOUR-ALERT-ENDPOINT'
-```
-
-The webhook receives state transitions only. Protect webhook URLs as secrets.
-Notification failures do not stop monitoring.
+Do not put credentials or tokens in the URL. Query parameters, embedded
+credentials, fragments, malformed ports and non-HTTP(S) URLs are rejected
+before FFmpeg is started. This also prevents secret-bearing URLs from appearing
+in the FFmpeg process command line.
 
 ## Files and security
 
 - Status is atomically replaced and created with mode 0600.
-- Event log is append-only JSONL and created with mode 0600.
+- Event log is append-only JSONL, created with mode 0600, and fsynced after
+  each transition.
+- Status and event paths must be absolute and must not contain symbolic links;
+  existing targets must be regular files.
+- Event-log appends use no-follow open semantics where the operating system
+  supports them, verify the opened target is a regular file, and handle partial
+  writes.
 - The public stream URL is not written to status or incident events.
 - FFmpeg stderr is deliberately suppressed from reports to avoid leaking
-  endpoint details or tokens.
-- Store the URL and webhook in protected environment configuration, not Git.
+  endpoint details.
+- Non-finite timing and silence thresholds are rejected rather than passed to
+  FFmpeg or the scheduler.
 
 Ensure the service account can write to both parent directories. Use logrotate
 for the event log; do not rotate it while a writer is in the middle of a write.
@@ -64,8 +68,8 @@ validate now-playing metadata, or certify 24/7 uptime.
 A failed listener probe may be caused by DNS, routing, TLS, firewall, the
 streaming server, or the publisher. The watchdog deliberately does **not**
 restart the publisher automatically: an external listener failure alone is
-insufficient evidence that restarting the local publisher is safe. Route
-incidents to an operator for diagnosis.
+insufficient evidence that restarting the local publisher is safe. Record
+transitions locally and route them through RF983's own operator procedures.
 
 The watchdog is separate from the engine's local playout heartbeat. Compare
 both signals during incident response:
