@@ -67,6 +67,10 @@ class WebsiteDeploymentAuditTests(unittest.TestCase):
         self.write_config(api="https://radio.example/health")
         self.assertFalse(audit_site(self.root)["ok"])
 
+    def test_api_base_url_must_not_include_api_path(self):
+        self.write_config(api="https://radio.rf983.in/api")
+        self.assertFalse(audit_site(self.root)["ok"])
+
     def test_private_ip_endpoint_is_rejected(self):
         self.write_config(api="https://192.168.1.10")
         self.assertFalse(audit_site(self.root)["ok"])
