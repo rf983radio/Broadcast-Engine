@@ -26,13 +26,13 @@ class NetworkEgressMonitorTests(unittest.TestCase):
         self.assertEqual(report["status"], "measured")
         self.assertEqual(report["interval"]["transmitted_bytes"], 1_000_000)
         self.assertEqual(report["interval"]["average_egress_kbps"], 8.0)
-        self.assertAlmostEqual(report["projection"]["thirty_day_egress_gb"], 25.92, places=2)
+        self.assertAlmostEqual(report["projection"]["thirty_day_egress_gb"], 2.592, places=3)
 
     def test_budget_threshold_warns_without_claiming_billing_usage(self):
         report, _ = build_egress_report(
             interface="eth0", tx_bytes=1_000_000, sampled_at=1100,
             previous_state={"interface": "eth0", "tx_bytes": 0, "sampled_at": 100},
-            monthly_budget_gb=20, warning_threshold_percent=80,
+            monthly_budget_gb=2, warning_threshold_percent=80,
         )
         self.assertTrue(report["projection"]["budget_warning"])
 
@@ -54,7 +54,7 @@ class NetworkEgressMonitorTests(unittest.TestCase):
                 previous_state={"interface": "eth0", "tx_bytes": 1, "sampled_at": 100})
 
     def test_rejects_invalid_inputs_and_interface_traversal(self):
-        for interface in ("", "../eth0", "eth0/../../tmp", "bad name"):
+        for interface in ("", ".", "..", "../eth0", "eth0/../../tmp", "bad name"):
             with self.subTest(interface=interface), self.assertRaises(ValueError):
                 validate_interface(interface)
         for kwargs in ({"tx_bytes": -1}, {"sampled_at": float("nan")},
