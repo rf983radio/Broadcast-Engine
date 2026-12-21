@@ -37,6 +37,7 @@ python3 ops/production_gate.py \
   --listener-report /var/tmp/rf983-listeners.json \
   --media-report /var/tmp/rf983-media.json \
   --audio-report /var/tmp/rf983-audio.json \
+  --rights-report /var/tmp/rf983-rights-audit.json \
   --min-audio-seconds 20 \
   --max-silence-seconds 3 \
   --report /var/tmp/rf983-release-decision.json
