@@ -104,6 +104,23 @@ class BackupPolicyAuditTests(unittest.TestCase):
                               if c["name"] == "fresh_backup_available")["ok"])
         self.assertEqual(report["summary"]["valid"], 1)
 
+    def test_small_creation_clock_skew_is_treated_as_fresh(self):
+        archive = self._backup()
+        self._rewrite_manifest_time(archive, self.now + timedelta(seconds=20))
+        report = audit_backup_policy(self.backups, maximum_age_days=7, now=self.now)
+        self.assertTrue(next(c for c in report["checks"]
+                             if c["name"] == "fresh_backup_available")["ok"])
+        self.assertTrue(report["ready"], report["checks"])
+
+    def test_materially_future_dated_backup_does_not_satisfy_freshness(self):
+        archive = self._backup()
+        self._rewrite_manifest_time(archive, self.now + timedelta(seconds=31))
+        report = audit_backup_policy(self.backups, maximum_age_days=7, now=self.now)
+        item = report["archives"][0]
+        self.assertEqual(item["warning"], "archive_creation_time_is_in_the_future")
+        self.assertFalse(next(c for c in report["checks"]
+                              if c["name"] == "fresh_backup_available")["ok"])
+
     def test_future_dated_backup_does_not_satisfy_freshness(self):
         archive = self._backup()
         self._rewrite_manifest_time(archive, self.now + timedelta(days=2))
