@@ -87,7 +87,7 @@ class ReadinessReportTests(unittest.TestCase):
     def test_require_running_adds_runtime_section_and_blocks_when_services_fail(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "rf983.env"
-            path.write_text("RF983_HOST=127.0.0.1\\n", encoding="utf-8")
+            path.write_text("RF983_HOST=127.0.0.1\n", encoding="utf-8")
             path.chmod(0o640)
             report = collect_readiness(
                 env_file=path, unit_dir=directory, process_env={},
@@ -110,7 +110,7 @@ class ReadinessReportTests(unittest.TestCase):
     def test_runtime_section_is_omitted_before_activation(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "rf983.env"
-            path.write_text("RF983_HOST=127.0.0.1\\n", encoding="utf-8")
+            path.write_text("RF983_HOST=127.0.0.1\n", encoding="utf-8")
             path.chmod(0o640)
             report = collect_readiness(
                 env_file=path, unit_dir=directory, process_env={},
@@ -197,7 +197,7 @@ class ReadinessReportTests(unittest.TestCase):
     def test_optional_stream_capacity_audit_is_integrated_and_blocks_when_insufficient(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "rf983.env"
-            path.write_text("RF983_HOST=127.0.0.1\\n", encoding="utf-8")
+            path.write_text("RF983_HOST=127.0.0.1\n", encoding="utf-8")
             path.chmod(0o640)
             seen = {}
             def capacity(**values):
@@ -227,7 +227,7 @@ class ReadinessReportTests(unittest.TestCase):
     def test_stream_capacity_audit_is_opt_in(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "rf983.env"
-            path.write_text("RF983_HOST=127.0.0.1\\n", encoding="utf-8")
+            path.write_text("RF983_HOST=127.0.0.1\n", encoding="utf-8")
             path.chmod(0o640)
             def unexpected(**kwargs):
                 raise AssertionError("capacity audit should not run")
@@ -245,7 +245,7 @@ class ReadinessReportTests(unittest.TestCase):
     def test_optional_catalogue_audit_is_integrated_and_blocks_on_corrupt_media(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "rf983.env"
-            path.write_text("RF983_HOST=127.0.0.1\\n", encoding="utf-8")
+            path.write_text("RF983_HOST=127.0.0.1\n", encoding="utf-8")
             path.chmod(0o640)
             seen = {}
             def catalogue(database, media_root, **limits):
@@ -283,7 +283,7 @@ class ReadinessReportTests(unittest.TestCase):
     def test_catalogue_audit_is_opt_in(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "rf983.env"
-            path.write_text("RF983_HOST=127.0.0.1\\n", encoding="utf-8")
+            path.write_text("RF983_HOST=127.0.0.1\n", encoding="utf-8")
             path.chmod(0o640)
             def unexpected(*args, **kwargs):
                 raise AssertionError("catalogue audit should not run")
@@ -300,7 +300,7 @@ class ReadinessReportTests(unittest.TestCase):
     def test_catalogue_audit_exception_fails_closed_without_leaking_exception_text(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "rf983.env"
-            path.write_text("RF983_HOST=127.0.0.1\\n", encoding="utf-8")
+            path.write_text("RF983_HOST=127.0.0.1\n", encoding="utf-8")
             path.chmod(0o640)
             report = collect_readiness(
                 env_file=path, unit_dir=directory, process_env={},
