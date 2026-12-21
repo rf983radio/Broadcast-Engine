@@ -119,5 +119,23 @@ class OperationalAcceptanceEvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "directory"):
             verify_operational_acceptance(link)
 
-if __name__ == "__main__":
+
+    def test_unhashable_manifest_name_is_rejected_cleanly(self):
+        self.report["artifacts"][0]["name"] = ["readiness"]
+        self.write_report()
+        with self.assertRaisesRegex(ValueError, "unknown or duplicate"):
+            verify_operational_acceptance(self.root)
+
+    def test_non_string_decision_is_rejected_cleanly(self):
+        self.report["decision"] = ["GO"]
+        self.write_report()
+        with self.assertRaisesRegex(ValueError, "decision"):
+            verify_operational_acceptance(self.root)
+
+    def test_boolean_summary_count_is_rejected(self):
+        self.report["summary"]["passed"] = True
+        self.write_report()
+        with self.assertRaisesRegex(ValueError, "summary"):
+            verify_operational_acceptance(self.root)
+\nif __name__ == "__main__":
     unittest.main()
