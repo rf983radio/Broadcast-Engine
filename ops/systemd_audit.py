@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail-closed static audit of all RF983 systemd services and backup timers."""
+"""Fail-closed static audit of RF983 systemd services and operational timers."""
 from __future__ import annotations
 
 import argparse
