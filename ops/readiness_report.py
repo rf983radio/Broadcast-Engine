@@ -23,6 +23,7 @@ from effective_systemd_audit import audit_effective_units
 from icecast_config_audit import audit_icecast_config
 from storage_layout_audit import audit_storage_layout
 from backup_policy_audit import audit_backup_policy
+from stream_capacity_audit import audit_stream_capacity
 
 _ENV_KEY = re.compile(r"^[A-Z][A-Z0-9_]*$")
 
@@ -97,6 +98,13 @@ def collect_readiness(
     backup_minimum_archives: int = 1,
     backup_maximum_age_days: int = 7,
     backup_target_retention: int = 4,
+    audit_stream_capacity_enabled: bool = False,
+    stream_bitrate_kbps: int = 128,
+    stream_target_listeners: int = 25,
+    stream_usable_uplink_kbps: float | None = None,
+    stream_protocol_overhead_percent: float = 5.0,
+    stream_reserve_percent: float = 20.0,
+    stream_capacity_check: Callable = audit_stream_capacity,
 ) -> dict:
     file_env, file_checks = load_environment_file(env_file)
     merged_env = dict(file_env)
@@ -140,6 +148,15 @@ def collect_readiness(
             target_retention=backup_target_retention,
         )
         sections["media_backup_policy"] = backup_report
+    if audit_stream_capacity_enabled:
+        capacity_report = stream_capacity_check(
+            stream_bitrate_kbps=stream_bitrate_kbps,
+            target_listeners=stream_target_listeners,
+            usable_uplink_kbps=stream_usable_uplink_kbps,
+            protocol_overhead_percent=stream_protocol_overhead_percent,
+            reserve_percent=stream_reserve_percent,
+        )
+        sections["stream_capacity"] = capacity_report
     failed = sum(
         1 for section in sections.values()
         for item in section.get("checks", [])
@@ -151,7 +168,7 @@ def collect_readiness(
         if item.get("warning", False)
     )
     return {
-        "schema_version": 4,
+        "schema_version": 5,
         "ready": failed == 0 and all(section.get("ready", False) for section in sections.values()),
         "passed": sum(1 for section in sections.values()
                       for item in section.get("checks", []) if item.get("ok", False)),
@@ -180,6 +197,12 @@ def main() -> int:
     parser.add_argument("--backup-minimum-archives", type=int, default=1)
     parser.add_argument("--backup-maximum-age-days", type=int, default=7)
     parser.add_argument("--backup-target-retention", type=int, default=4)
+    parser.add_argument("--audit-stream-capacity", action="store_true", help="include listener egress planning using measured usable uplink")
+    parser.add_argument("--stream-bitrate-kbps", type=int, default=128)
+    parser.add_argument("--stream-target-listeners", type=int, default=25)
+    parser.add_argument("--stream-usable-uplink-kbps", type=float, help="measured sustained usable outbound capacity")
+    parser.add_argument("--stream-protocol-overhead-percent", type=float, default=5.0)
+    parser.add_argument("--stream-reserve-percent", type=float, default=20.0)
     parser.add_argument("--json", action="store_true")
     parser.add_argument(
         "--require-running", action="store_true",
@@ -195,6 +218,12 @@ def main() -> int:
         backup_minimum_archives=args.backup_minimum_archives,
         backup_maximum_age_days=args.backup_maximum_age_days,
         backup_target_retention=args.backup_target_retention,
+        audit_stream_capacity_enabled=args.audit_stream_capacity,
+        stream_bitrate_kbps=args.stream_bitrate_kbps,
+        stream_target_listeners=args.stream_target_listeners,
+        stream_usable_uplink_kbps=args.stream_usable_uplink_kbps,
+        stream_protocol_overhead_percent=args.stream_protocol_overhead_percent,
+        stream_reserve_percent=args.stream_reserve_percent,
     )
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
