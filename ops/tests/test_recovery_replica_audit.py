@@ -59,12 +59,19 @@ class RecoveryReplicaAuditTests(unittest.TestCase):
         report = self.audit()
         self.assertTrue(report["ok"], report)
         self.assertEqual(report["decision"], "GO")
-        self.assertEqual(report["summary"], {"passed": 8, "failed": 0, "total": 8})
+        self.assertEqual(report["summary"], {"passed": 9, "failed": 0, "total": 9})
 
     def test_unmounted_replica_fails_closed(self):
         report = self.audit(is_mount_fn=lambda path: False)
         self.assertFalse(report["ok"])
         self.assertFalse(self.check(report, "replica_is_mountpoint")["ok"])
+
+    @unittest.skipUnless(os.name == "posix", "POSIX permission semantics required")
+    def test_world_accessible_replica_root_fails_closed(self):
+        self.replica.chmod(0o755)
+        report = self.audit()
+        self.assertFalse(report["ok"])
+        self.assertFalse(self.check(report, "replica_root_private")["ok"])
 
     def test_same_device_fails_closed(self):
         report = self.audit(device_id_fn=lambda path: 1)
