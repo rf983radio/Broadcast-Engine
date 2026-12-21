@@ -8,7 +8,7 @@ def good(unit):
 class EffectiveSystemdAuditTests(unittest.TestCase):
  def test_all_units_pass(self):
   def run(c,**kw): return subprocess.CompletedProcess(c,0,good(c[-1]),"")
-  r=audit_effective_units(run); self.assertTrue(r["ready"],r["checks"]); self.assertEqual(len(UNIT_POLICY),6)
+  r=audit_effective_units(run); self.assertTrue(r["ready"],r["checks"]); self.assertEqual(len(UNIT_POLICY),7)
  def test_weakened_dropin_fails(self):
   def run(c,**kw): return subprocess.CompletedProcess(c,0,good(c[-1]).replace("ProtectSystem=strict","ProtectSystem=full"),"")
   r=audit_effective_units(run); self.assertFalse(r["ready"]); self.assertIn("rf983-control.service_ProtectSystem",[x["name"] for x in r["checks"] if not x["ok"]])
