@@ -116,7 +116,7 @@ def audit_runtime_rights_configuration(
     protected_unset = {"RF983_REQUIRE_MEDIA_RIGHTS", "RF983_AUTOMATION_DB",
                        "RF983_MEDIA_RIGHTS_REGISTRY", "RF983_MEDIA_RIGHTS_TERRITORY"}
     unset_ok = not any(
-        token in protected_unset for value in unset_variables
+        token.split("=", 1)[0] in protected_unset for value in unset_variables
         for token in re.split(r"[,;]", value)
     )
     checks.append(_check(
