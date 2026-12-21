@@ -93,12 +93,12 @@ def verify_operational_acceptance(evidence_dir: Path) -> dict:
     if stat.S_IMODE(root.stat().st_mode) & 0o077:
         raise PermissionError("evidence directory must be owner-only (mode 0700)")
     report = _read_json(root / "acceptance-report.json", maximum_bytes=_MAX_REPORT_BYTES)
-    if report.get("schema_version") != 1:
+    if isinstance(report.get("schema_version"), bool) or report.get("schema_version") != 1:
         raise ValueError("unsupported acceptance report schema")
     if not _aware_timestamp(report.get("generated_at")):
         raise ValueError("acceptance report timestamp must be timezone-aware")
     decision, ok = report.get("decision"), report.get("ok")
-    if decision not in {"GO", "NO_GO"} or not isinstance(ok, bool):
+    if not isinstance(decision, str) or decision not in {"GO", "NO_GO"} or not isinstance(ok, bool):
         raise ValueError("acceptance decision fields are invalid")
     checks = report.get("checks")
     if not isinstance(checks, list) or not checks:
@@ -115,7 +115,7 @@ def verify_operational_acceptance(evidence_dir: Path) -> dict:
     failed = sum(item["ok"] is False for item in checks)
     summary = report.get("summary")
     expected = {"passed": len(checks) - failed, "failed": failed, "total": len(checks)}
-    if not isinstance(summary, dict) or summary != expected:
+    if (not isinstance(summary, dict) or any(isinstance(summary.get(key), bool) or not isinstance(summary.get(key), int) for key in expected) or summary != expected):
         raise ValueError("acceptance summary does not match its check results")
     if (decision == "GO") != (failed == 0) or ok != (failed == 0):
         raise ValueError("acceptance decision conflicts with its check results")
@@ -127,7 +127,7 @@ def verify_operational_acceptance(evidence_dir: Path) -> dict:
         if not isinstance(item, dict):
             raise ValueError("artifact manifest entry is malformed")
         name, size, digest = item.get("name"), item.get("bytes"), item.get("sha256")
-        if name not in ARTIFACT_FILES or name in entries:
+        if not isinstance(name, str) or name not in ARTIFACT_FILES or name in entries:
             raise ValueError("artifact manifest contains an unknown or duplicate item")
         if isinstance(size, bool) or not isinstance(size, int) or size < 0:
             raise ValueError("artifact manifest size is invalid")
