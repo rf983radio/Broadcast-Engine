@@ -84,6 +84,21 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
     if parsed.scheme not in {"http","https"} or not parsed.hostname:
         raise ValueError("STREAM_URL must be an absolute HTTP(S) listener URL")
     if parsed.username or parsed.password: raise ValueError("STREAM_URL must not contain embedded credentials")
+    child_env=dict(os.environ if env is None else env)
+    rights_required=child_env.get("RF983_REQUIRE_MEDIA_RIGHTS","").strip().lower()
+    if rights_required not in {"1","true","yes","on"}:
+        raise ValueError("production release requires RF983_REQUIRE_MEDIA_RIGHTS=1 in the runtime environment")
+    registry_value=child_env.get("RF983_MEDIA_RIGHTS_REGISTRY","/etc/rf983/media-rights.json").strip()
+    if not registry_value:
+        raise ValueError("RF983_MEDIA_RIGHTS_REGISTRY must identify the runtime rights registry")
+    registry_path=Path(registry_value)
+    if registry_path.is_symlink() or not registry_path.is_file():
+        raise ValueError("runtime rights registry must be an existing regular non-symlink file")
+    if os.name=="posix" and stat.S_IMODE(registry_path.stat().st_mode)&0o022:
+        raise PermissionError("runtime rights registry must not be group/world writable")
+    rights_territory=child_env.get("RF983_MEDIA_RIGHTS_TERRITORY","IN").strip()
+    if len(rights_territory)!=2 or not rights_territory.isalpha() or rights_territory.upper()!=rights_territory:
+        raise ValueError("RF983_MEDIA_RIGHTS_TERRITORY must be a two-letter uppercase country code")
     if not media_root.is_dir(): raise ValueError("media root must be an existing directory")
     if not 1<=soak_seconds<=86400 or not 2<=listeners<=100:
         raise ValueError("soak/listener thresholds are outside supported bounds")
@@ -93,7 +108,7 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
     _private_directory(output_dir)
     run_dir=output_dir/("run-"+datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ"))
     _private_directory(run_dir)
-    child_env=dict(os.environ if env is None else env); child_env["STREAM_URL"]=stream_url; child_env["RF983_PUBLIC_STREAM_URL"]=stream_url
+    child_env["STREAM_URL"]=stream_url; child_env["RF983_PUBLIC_STREAM_URL"]=stream_url
     py=sys.executable
     files={k:run_dir/(k+".json") for k in ("host","monitor","soak","listeners","media","rights","audio","decision")}
     steps=[]
@@ -109,10 +124,7 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
     finally: host_tmp.unlink(missing_ok=True)
     steps.append({"name":"host_acceptance","exit_code":code})
     rights_database=child_env.get("RF983_AUTOMATION_DB", "/var/lib/rf983/automation.sqlite3")
-    rights_registry=child_env.get("RF983_MEDIA_RIGHTS_REGISTRY", "/etc/rf983/media-rights.json")
-    rights_territory=child_env.get("RF983_RIGHTS_TERRITORY", "IN")
-    if len(rights_territory) != 2 or not rights_territory.isalpha() or rights_territory.upper() != rights_territory:
-        raise ValueError("RF983_RIGHTS_TERRITORY must be a two-letter uppercase country code")
+    rights_registry=str(registry_path)
     try:
         rights_code=_run([py,str(OPS/"media_rights.py"),"--database",rights_database,
             "--registry",rights_registry,"--territory",rights_territory,
