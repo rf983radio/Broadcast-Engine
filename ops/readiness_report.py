@@ -167,7 +167,6 @@ def collect_readiness(
     catalogue_max_files: int = 10000,
     audit_cloud_egress_enabled: bool = False,
     cloud_egress_interface: str | None = None,
-    cloud_egress_state_file: str | Path = "/var/lib/rf983/network-egress-state.json",
     cloud_egress_usable_uplink_kbps: float | None = None,
     cloud_egress_sys_class_net: str | Path = "/sys/class/net",
     cloud_egress_max_sample_interval_seconds: int = 900,
