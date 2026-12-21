@@ -19,18 +19,20 @@ Bundles contain a manifest with SHA-256 digests and byte sizes. Files are writte
 
 ## Verify and restore
 
-**Stop the RF983 service before restoring.** Restore verifies the exact archive member set, JSON structure, SHA-256 digests and SQLite `quick_check` before touching target files.
+**Stop the RF983 services that use the state and database before restoring.** Restore verifies the exact archive member set, JSON structure, SHA-256 digests and SQLite `quick_check` before touching target files.
 
 ```sh
-sudo systemctl stop rf983-control
+sudo systemctl stop rf983-control.service rf983-playout.service
 python3 ops/restore_bundle.py /var/backups/rf983/rf983-backup-YYYYMMDDTHHMMSSffffffZ.zip \
   --state /var/lib/rf983/state.json \
   --database /var/lib/rf983/automation.sqlite3
-sudo systemctl start rf983-control
+sudo systemctl start rf983-control.service rf983-playout.service
 python3 ops/control_api_check.py
 ```
 
-The restore stages both files and atomically replaces each target. The two replacements are not a single filesystem transaction: keep the service stopped throughout restore. For disaster recovery, preserve a separately verified copy on RF983-controlled offline or independently administered storage. A same-host backup does not protect against host or disk loss; no third-party hosted backup account is required or assumed.
+The restore stages both incoming files on their destination filesystems, preserves private rollback copies of existing targets, and then replaces the database and state files. If an ordinary replacement or directory-sync operation fails, it attempts to restore every already-replaced target; a target that did not previously exist is removed during rollback. Unsafe symlink and special-file targets are rejected. If rollback itself cannot complete, the command reports and retains the recovery-copy paths instead of deleting the remaining recovery material.
+
+This is rollback-safe for handled process-level failures, **not a crash-atomic transaction across two files**: sudden power loss or kernel failure between the two renames can still leave a mixed pair. Keep all services stopped throughout restore, maintain a known-good backup, and verify service/data health before returning to broadcast. For disaster recovery, preserve a separately verified copy on RF983-controlled offline or independently administered storage. A same-host backup does not protect against host or disk loss; no third-party hosted backup account is required or assumed.
 
 ## Scope and limitations
 

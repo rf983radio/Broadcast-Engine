@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import sqlite3
+import stat
 import tempfile
 import zipfile
 from pathlib import Path
@@ -70,27 +71,139 @@ def verify_bundle(bundle: Path, work: Path) -> tuple[Path, Path]:
     return state, database
 
 
+def _private_copy(source: Path, directory: Path, prefix: str) -> Path:
+    """Copy a file to a private temporary file on the destination filesystem."""
+    descriptor, name = tempfile.mkstemp(prefix=prefix, dir=directory)
+    target = Path(name)
+    try:
+        with source.open("rb") as source_stream, os.fdopen(descriptor, "wb") as target_stream:
+            shutil.copyfileobj(source_stream, target_stream, length=1024 * 1024)
+            target_stream.flush()
+            os.fsync(target_stream.fileno())
+        os.chmod(target, 0o600)
+        return target
+    except Exception:
+        try:
+            os.close(descriptor)
+        except OSError:
+            pass
+        target.unlink(missing_ok=True)
+        raise
+
+
+def _sync_directory(directory: Path) -> None:
+    """Persist directory-entry changes where directory fsync is supported."""
+    if os.name != "posix":
+        return
+    descriptor = os.open(directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def _validate_target(target: Path) -> bool:
+    """Reject special files and symlinks; return whether a regular file exists."""
+    try:
+        metadata = target.lstat()
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISREG(metadata.st_mode):
+        raise ValueError(f"restore target must be a regular file, not a symlink or special file: {target.name}")
+    return True
+
+
 def restore_bundle(bundle: Path, state_target: Path, database_target: Path) -> None:
     if state_target.resolve() == database_target.resolve():
         raise ValueError("state and database targets must be different files")
     state_target.parent.mkdir(parents=True, exist_ok=True)
     database_target.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="rf983-restore-") as work_name:
-        state, database = verify_bundle(bundle, Path(work_name))
-        staged_state = state_target.with_name(state_target.name + ".restore.tmp")
-        staged_db = database_target.with_name(database_target.name + ".restore.tmp")
+    staged: dict[Path, Path] = {}
+    rollback: dict[Path, Path | None] = {}
+    replaced: list[Path] = []
+    keep_recovery_copies = False
+    try:
+        with tempfile.TemporaryDirectory(prefix="rf983-restore-") as work_name:
+            state, database = verify_bundle(bundle, Path(work_name))
+            staged[state_target] = _private_copy(
+                state, state_target.parent, f".{state_target.name}.rf983-stage-"
+            )
+            staged[database_target] = _private_copy(
+                database, database_target.parent, f".{database_target.name}.rf983-stage-"
+            )
+
+        # Preserve the previous files before the first live replacement. These
+        # private copies let us roll back if a later replacement fails.
+        for target in (database_target, state_target):
+            if _validate_target(target):
+                rollback[target] = _private_copy(
+                    target, target.parent, f".{target.name}.rf983-rollback-"
+                )
+            else:
+                rollback[target] = None
+
         try:
-            shutil.copyfile(state, staged_state)
-            shutil.copyfile(database, staged_db)
-            os.chmod(staged_state, 0o600)
-            os.chmod(staged_db, 0o600)
-            # Stop the service first. Each replacement is atomic, not a
-            # cross-file transaction; verify the service after restoring both.
-            os.replace(staged_db, database_target)
-            os.replace(staged_state, state_target)
-        finally:
-            staged_state.unlink(missing_ok=True)
-            staged_db.unlink(missing_ok=True)
+            # Replace the database first, then state. The service must remain
+            # stopped throughout this operation.
+            for target in (database_target, state_target):
+                os.replace(staged[target], target)
+                staged.pop(target, None)
+                replaced.append(target)
+            _sync_directory(database_target.parent)
+            if state_target.parent != database_target.parent:
+                _sync_directory(state_target.parent)
+        except Exception as restore_error:
+            rollback_errors: list[str] = []
+            for target in reversed(replaced):
+                previous = rollback.get(target)
+                try:
+                    if previous is None:
+                        target.unlink(missing_ok=True)
+                    else:
+                        os.replace(previous, target)
+                    rollback[target] = None
+                except OSError:
+                    retained = (
+                        str(previous) if previous is not None and previous.exists()
+                        else "no usable recovery copy remains"
+                    )
+                    rollback_errors.append(f"{target.name} (recovery copy: {retained})")
+                    continue
+                try:
+                    _sync_directory(target.parent)
+                except OSError as sync_error:
+                    rollback_errors.append(
+                        f"{target.name} (original restored but directory sync failed: "
+                        f"{type(sync_error).__name__})"
+                    )
+            if rollback_errors:
+                keep_recovery_copies = True
+                retained_paths = [
+                    str(path) for target, path in rollback.items()
+                    if target in replaced and path is not None and path.exists()
+                ]
+                detail = "; retained recovery copies: " + ", ".join(retained_paths) if retained_paths else ""
+                raise RuntimeError(
+                    "restore failed and automatic rollback was incomplete: "
+                    + "; ".join(rollback_errors) + detail
+                ) from restore_error
+            raise
+
+    finally:
+        for temporary in staged.values():
+            temporary.unlink(missing_ok=True)
+        if keep_recovery_copies:
+            retained = {
+                path for target, path in rollback.items()
+                if target in replaced and path is not None and path.exists()
+            }
+            for temporary in rollback.values():
+                if temporary is not None and temporary not in retained:
+                    temporary.unlink(missing_ok=True)
+        else:
+            for temporary in rollback.values():
+                if temporary is not None:
+                    temporary.unlink(missing_ok=True)
 
 
 def main() -> int:
@@ -108,7 +221,7 @@ def main() -> int:
         else:
             restore_bundle(Path(args.bundle), Path(args.state), Path(args.database))
             print("Backup verified and restored. Start the RF983 service and run its health checks.")
-    except (OSError, ValueError, KeyError, json.JSONDecodeError, zipfile.BadZipFile, sqlite3.Error) as exc:
+    except (OSError, ValueError, KeyError, json.JSONDecodeError, zipfile.BadZipFile, sqlite3.Error, RuntimeError) as exc:
         print(f"Restore/verification failed: {exc}")
         return 1
     return 0

@@ -76,13 +76,13 @@ sudo -u rf983 python3 ops/restore_bundle.py /var/backups/rf983/FILE.zip --verify
 Restore only during a maintenance window, with the service stopped:
 
 ```sh
-sudo systemctl stop rf983-control.service
+sudo systemctl stop rf983-control.service rf983-playout.service
 sudo -u rf983 python3 ops/restore_bundle.py /var/backups/rf983/FILE.zip
-sudo systemctl start rf983-control.service
+sudo systemctl start rf983-control.service rf983-playout.service
 python3 ops/control_api_check.py
 ```
 
-Restore replaces the two files individually, not as one cross-file transaction. Stop the service first and verify API health and automation data after restoration. Keep a known-good copy before any restore.
+Restore stages both files and keeps private rollback copies of existing targets. If a replacement fails, it attempts to restore the previous pair (or remove a newly created target); if rollback cannot finish, it retains and reports the recovery-copy paths. This protects against handled process-level failures, not sudden power loss between the two renames. Stop both control and playout services throughout restore, then verify API health and automation data before returning to broadcast. Keep a known-good copy before any restore.
 
 ## Weekly media-library backup
 
