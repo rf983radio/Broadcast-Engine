@@ -1,15 +1,14 @@
 # RF983 Station ID audio asset
 
-Upload the approved RF983 station intro audio into this directory.
+The approved RF983 station introduction is stored here:
 
-## Expected asset
+- File: `rf983-intro.mp3`
+- Path: `media/station-id/rf983-intro.mp3`
+- Format: MP3
+- Current asset is committed to the Broadcast-Engine `main` branch.
 
-- Filename: `rf983-intro.mp3`
-- Format: MP3 audio
-- This directory is an asset location only. Uploading the file does not start the radio, alter the live stream, or enable automatic insertion.
-- The Broadcast Engine must be configured separately to schedule and insert this asset into the single continuous broadcast.
-- Keep the original master file and confirm RF983 has the rights required to broadcast it.
+This directory is an asset location only. The file is **not automatically inserted into the live broadcast** and uploading it does not start or alter the radio stream. Scheduling and insertion into the single continuous broadcast require a separate, tested playout feature and explicit operator configuration.
 
-## Upload
+The same approved introduction is also published as the visitor-controlled website preview at `media/rf983-intro.mp3` in the RF983-Radio repository. Keep the two files identical when replacing the master.
 
-In GitHub, open this directory on the `feat/rf983-station-id-asset-slot` branch, choose **Add file → Upload files**, upload `rf983-intro.mp3`, and commit the upload to this branch. Do not upload it to `main` directly.
+Before any replacement, retain the original master and confirm RF983 has the rights required for the intended broadcast and website preview. Submit replacements through a reviewed branch and pull request; do not overwrite the production asset directly on `main`.

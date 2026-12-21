@@ -38,7 +38,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             media=Path(root)/"media"; media.mkdir()
             env={"PATH":os.environ.get("PATH",""),"RF983_REQUIRE_MEDIA_RIGHTS":"1",
                  "RF983_MEDIA_RIGHTS_REGISTRY":str(Path(root)/"missing.json")}
-            with self.assertRaisesRegex(ValueError,"existing regular non-symlink"):
+            with self.assertRaisesRegex(ValueError,"existing regular file"):
                 run_release_checks(stream_url="https://radio.example/stream",media_root=media,
                     output_dir=Path(root)/"out",env=env)
 
@@ -52,7 +52,33 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             except (OSError,NotImplementedError):
                 self.skipTest("symlinks are unavailable")
             env["RF983_MEDIA_RIGHTS_REGISTRY"]=str(link)
-            with self.assertRaisesRegex(ValueError,"non-symlink"):
+            with self.assertRaisesRegex(ValueError,"symbolic-link components"):
+                run_release_checks(stream_url="https://radio.example/stream",media_root=media,
+                    output_dir=Path(root)/"out",env=env)
+
+    def test_release_requires_absolute_rights_registry_path(self):
+        with tempfile.TemporaryDirectory() as root:
+            media=Path(root)/"media"; media.mkdir()
+            env=_release_env(root)
+            env["RF983_MEDIA_RIGHTS_REGISTRY"]="relative/rights.json"
+            with self.assertRaisesRegex(ValueError,"absolute path"):
+                run_release_checks(stream_url="https://radio.example/stream",media_root=media,
+                    output_dir=Path(root)/"out",env=env)
+
+    def test_release_rejects_symlinked_parent_of_rights_registry(self):
+        with tempfile.TemporaryDirectory() as root:
+            media=Path(root)/"media"; media.mkdir()
+            env=_release_env(root)
+            target=Path(root)/"real-directory"; target.mkdir()
+            registry=target/"rights.json"
+            registry.write_text("{}",encoding="utf-8")
+            link=Path(root)/"linked-directory"
+            try:
+                link.symlink_to(target, target_is_directory=True)
+            except (OSError,NotImplementedError):
+                self.skipTest("directory symlinks are unavailable")
+            env["RF983_MEDIA_RIGHTS_REGISTRY"]=str(link/"rights.json")
+            with self.assertRaisesRegex(ValueError,"symbolic-link components"):
                 run_release_checks(stream_url="https://radio.example/stream",media_root=media,
                     output_dir=Path(root)/"out",env=env)
 
