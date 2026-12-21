@@ -183,3 +183,15 @@ control API port 8783, the explicit Icecast `/rf983.mp3` mount, marked public wi
 publisher URL uses the same mount, port and source password. It is read-only
 and never prints secret values. It does not test public routing, TLS or decoded
 audio; use the production release evidence runner for those live checks.
+
+## Full media catalogue integrity before launch
+
+After the actual catalogue database and media root have been populated, run the full read-only reconciliation gate:
+
+```sh
+sudo -u rf983 sh -c 'set -a; . /etc/rf983/rf983.env; set +a; python3 /opt/rf983/Broadcast-Engine/ops/readiness_report.py --audit-catalogue --json'
+```
+
+This verifies that catalogued tracks/news resolve to safe media paths, decodes the audio inventory, and reports duplicate files, orphan files, duration mismatches and empty playlists. Any error or incomplete audit blocks the selected readiness result. The audit never edits or deletes content. It is deliberately opt-in and bounded; tune `--catalogue-timeout` and `--catalogue-max-files` for the actual library size.
+
+This is technical media-integrity evidence only. It does not automatically identify spoken language, prove music/news licensing, approve editorial content, or verify public listener playback.

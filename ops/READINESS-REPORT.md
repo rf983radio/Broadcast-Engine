@@ -74,3 +74,15 @@ The host snapshot must be refreshed by the operator before the command; this
 change does not install a new timer or alter host services. A passing result
 does not prove public reachability, decoded audio, listener capacity, billing
 usage, disaster recovery or 24/7 uptime. The report schema is now version 6.
+
+## Full media-catalogue integrity gate
+
+Add `--audit-catalogue` to the readiness command when a populated media library is available:
+
+~~~sh
+sudo -u rf983 sh -c 'set -a; . /etc/rf983/rf983.env; set +a; python3 /opt/rf983/Broadcast-Engine/ops/readiness_report.py --audit-catalogue --json'
+~~~
+
+The gate reads `RF983_AUTOMATION_DB` and `RF983_MEDIA_ROOT` from the merged environment (defaults: `/var/lib/rf983/automation.sqlite3` and `/var/lib/rf983/media`). It fully probes/decodes the audio inventory and reconciles track/news references, unsafe or missing paths, duplicate hashes, orphan files, duration mismatches and empty playlists. Any catalogue error or inability to complete the audit blocks readiness; warnings remain visible without automatically blocking it.
+
+Control work with `--catalogue-timeout` (1–180 seconds per file; default 30) and `--catalogue-max-files` (1–100000; default 10000). The audit is opt-in because it can take time on a large library. It is read-only: it never edits the database, moves/deletes media or changes playout. Language labels remain operator metadata, not automatic speech recognition; the gate does not verify music/news rights or editorial suitability.

@@ -311,3 +311,9 @@ disk below 85%, active Nginx/Icecast/RF983 core services and a matching
 `RF983_NETWORK_INTERFACE`. It is read-only and fail-closed; the host snapshot
 is refreshed manually and the check does not prove public audio or uptime.
 See [Cloud runtime telemetry readiness](READINESS-REPORT.md#part-24--live-rf983-cloud-telemetry-readiness-gate).
+
+## Full media catalogue readiness gate
+
+Use `python3 ops/readiness_report.py --audit-catalogue --json` before launch or after a media-library update. It invokes the read-only `catalogue_intelligence.py` audit against `RF983_AUTOMATION_DB` and `RF983_MEDIA_ROOT` from the configured environment. The gate fully probes/decodes files, reconciles catalogue references, and reports unsafe/missing paths, duplicate content hashes, orphan files, duration mismatches and empty playlists. Catalogue errors or audit execution failures block readiness; warnings are retained in the report.
+
+The check is opt-in, bounded by `--catalogue-timeout` (default 30 seconds per file, maximum 180) and `--catalogue-max-files` (default 10,000, maximum 100,000). It does not change the catalogue or media. Language labels are not verified by speech recognition, and this check does not establish licensing or editorial approval.

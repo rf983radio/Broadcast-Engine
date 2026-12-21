@@ -11,6 +11,7 @@ import json
 import os
 import re
 import stat
+import sqlite3
 import sys
 from pathlib import Path
 from typing import Callable, Mapping
@@ -25,6 +26,7 @@ from storage_layout_audit import audit_storage_layout
 from backup_policy_audit import audit_backup_policy
 from stream_capacity_audit import audit_stream_capacity
 from cloud_runtime_audit import audit_cloud_runtime
+from catalogue_intelligence import audit_catalogue
 
 _ENV_KEY = re.compile(r"^[A-Z][A-Z0-9_]*$")
 
@@ -115,6 +117,10 @@ def collect_readiness(
     cloud_max_memory_percent: float = 90.0,
     cloud_max_disk_percent: float = 85.0,
     cloud_runtime_check: Callable = audit_cloud_runtime,
+    audit_catalogue_enabled: bool = False,
+    catalogue_check: Callable = audit_catalogue,
+    catalogue_timeout: int = 30,
+    catalogue_max_files: int = 10000,
 ) -> dict:
     file_env, file_checks = load_environment_file(env_file)
     merged_env = dict(file_env)
@@ -192,6 +198,45 @@ def collect_readiness(
                     "checks": [{"name": "cloud_runtime_configuration", "ok": False,
                                 "detail": f"configuration is invalid ({exc})"}],
                 }
+    if audit_catalogue_enabled:
+        database = Path(merged_env.get("RF983_AUTOMATION_DB", "/var/lib/rf983/automation.sqlite3"))
+        media_root = Path(merged_env.get("RF983_MEDIA_ROOT", "/var/lib/rf983/media"))
+        try:
+            catalogue_report = catalogue_check(
+                database, media_root, timeout=catalogue_timeout,
+                max_files=catalogue_max_files,
+            )
+            summary = catalogue_report.get("summary", {})
+            catalogue_checks = [{
+                "name": "catalogue_media_integrity",
+                "ok": catalogue_report.get("ok") is True,
+                "detail": (
+                    f"{summary.get('decoded', 0)}/{summary.get('media_files', 0)} media files decoded; "
+                    f"{summary.get('errors', 0)} error(s), {summary.get('warnings', 0)} warning(s)"
+                ),
+            }]
+            for finding in catalogue_report.get("findings", []):
+                catalogue_checks.append({
+                    "name": "catalogue_" + str(finding.get("code", "finding"))[:80],
+                    "ok": finding.get("severity") != "error",
+                    "warning": finding.get("severity") == "warning",
+                    "detail": str(finding.get("detail", "catalogue finding"))[:240],
+                })
+            sections["media_catalogue"] = {
+                "ready": catalogue_report.get("ok") is True,
+                "checks": catalogue_checks,
+                "summary": summary,
+                "limitations": catalogue_report.get("limitations", []),
+            }
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            sections["media_catalogue"] = {
+                "ready": False,
+                "checks": [{
+                    "name": "catalogue_audit_execution",
+                    "ok": False,
+                    "detail": "media catalogue audit could not complete (" + type(exc).__name__ + ")",
+                }],
+            }
     failed = sum(
         1 for section in sections.values()
         for item in section.get("checks", [])
@@ -232,6 +277,9 @@ def main() -> int:
     parser.add_argument("--backup-minimum-archives", type=int, default=1)
     parser.add_argument("--backup-maximum-age-days", type=int, default=7)
     parser.add_argument("--backup-target-retention", type=int, default=4)
+    parser.add_argument("--audit-catalogue", action="store_true", help="fully decode and reconcile catalogue media, news, playlists and on-disk files")
+    parser.add_argument("--catalogue-timeout", type=int, default=30, help="per-file media audit timeout in seconds (1–180)")
+    parser.add_argument("--catalogue-max-files", type=int, default=10000, help="maximum audio files inspected (1–100000)")
     parser.add_argument("--audit-stream-capacity", action="store_true", help="include listener egress planning using measured usable uplink")
     parser.add_argument("--stream-bitrate-kbps", type=int, default=128)
     parser.add_argument("--stream-target-listeners", type=int, default=25)
@@ -253,6 +301,8 @@ def main() -> int:
         help="also audit active/enabled runtime services and effective systemd security properties",
     )
     args = parser.parse_args()
+    if not 1 <= args.catalogue_timeout <= 180 or not 1 <= args.catalogue_max_files <= 100000:
+        parser.error("catalogue-timeout must be 1–180 and catalogue-max-files must be 1–100000")
     report = collect_readiness(
         env_file=args.env_file, unit_dir=args.unit_dir,
         require_running=args.require_running, icecast_config=args.icecast_config,
@@ -276,6 +326,9 @@ def main() -> int:
         cloud_egress_max_age_seconds=args.cloud_egress_max_age_seconds,
         cloud_max_memory_percent=args.cloud_max_memory_percent,
         cloud_max_disk_percent=args.cloud_max_disk_percent,
+        audit_catalogue_enabled=args.audit_catalogue,
+        catalogue_timeout=args.catalogue_timeout,
+        catalogue_max_files=args.catalogue_max_files,
     )
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
