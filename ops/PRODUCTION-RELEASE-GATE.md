@@ -2,6 +2,16 @@
 
 `ops/production_gate.py` is the final evidence aggregator for a release decision. It consumes reports produced by the existing host acceptance, independent monitor, stream soak, concurrent-listener smoke test, media decode audit and independent public audio decode probe tools. It does not start services, contact a provider, or create evidence itself.
 
+## Rights clearance prerequisite
+
+Before collecting production evidence, run the separate fail-closed rights audit against the same catalogue snapshot:
+
+```sh
+python3 ops/media_rights.py --database "$RF983_AUTOMATION_DB" --registry /etc/rf983/media-rights.json --territory IN --json-out /var/tmp/rf983-rights-audit.json
+```
+
+Do not proceed with a release when this command exits non-zero. Preserve its report with the release evidence. The current `production_gate.py` does not ingest this rights report; this is an explicit operator prerequisite, not an automated seventh gate. The rights audit validates metadata only, not the legal validity of the underlying agreements.
+
 ## Collect evidence on the target host
 
 Run each underlying check against the same deployment and media snapshot. Keep the original reports private because they may contain internal paths or operational details.
