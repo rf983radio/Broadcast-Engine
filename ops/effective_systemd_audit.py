@@ -9,7 +9,7 @@ UNIT_POLICY={
 "rf983-monitor.service":{"restart":"always","rw":{"/var/lib/rf983"},"ro":{"/opt/rf983/Broadcast-Engine"}},
 "rf983-watchdog.service":{"restart":"always","rw":{"/var/lib/rf983","/var/log/rf983"},"ro":set()},
 "rf983-backup.service":{"restart":None,"rw":{"/var/backups/rf983"},"ro":{"/var/lib/rf983"}},
-"rf983-media-backup.service":{"restart":None,"rw":{"/var/backups/rf983/media"},"ro":{"/var/lib/rf983/media"},
+"rf983-media-backup.service":{"restart":None,"rw":{"/var/backups/rf983/media"},"ro":{"/var/lib/rf983/media"},}
 "rf983-egress.service":{"restart":None,"rw":{"/var/lib/rf983"},"ro":{"/opt/rf983/Broadcast-Engine"}}}
 PROPERTIES=("LoadState","FragmentPath","NeedDaemonReload","User","Group","NoNewPrivileges","PrivateTmp","ProtectSystem","ProtectHome","UMask","Restart","ReadWritePaths","ReadOnlyPaths","Type","NotifyAccess","WatchdogUSec")
 def parse_properties(output):
