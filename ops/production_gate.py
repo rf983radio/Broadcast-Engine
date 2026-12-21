@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 MAX_REPORT_BYTES = 2 * 1024 * 1024
-_REQUIRED_EVIDENCE = ("host", "monitor", "soak", "listeners", "media", "audio")
+_REQUIRED_EVIDENCE = ("host", "monitor", "soak", "listeners", "media", "audio", "rights")
 
 
 def _load(path: str | Path) -> dict[str, Any]:
@@ -81,7 +81,7 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
                       max_silence_seconds: float = 3.0) -> dict:
     """Return a redacted go/no-go report; no source payloads or URLs are copied."""
     if not isinstance(evidence, dict) or any(key not in evidence for key in _REQUIRED_EVIDENCE):
-        raise ValueError("all six evidence reports (host, monitor, soak, listeners, media, audio) are required")
+        raise ValueError("all seven evidence reports (host, monitor, soak, listeners, media, audio, rights) are required")
     for key in _REQUIRED_EVIDENCE:
         if not isinstance(evidence[key], dict):
             raise ValueError(f"{key} evidence must be a JSON object")
@@ -171,6 +171,38 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
     except (TypeError, ValueError, OverflowError):
         add("media_decode_audit", False, "media audit counts or timestamp are invalid")
 
+    rights = evidence["rights"]
+    try:
+        _fresh(rights.get("generated_at"), "media rights audit", current, max_age)
+        summary = rights.get("summary")
+        findings = rights.get("findings")
+        if not isinstance(summary, dict) or not isinstance(findings, list):
+            raise ValueError("media rights report summary or findings are invalid")
+        errors = summary.get("errors")
+        enabled = summary.get("enabled_assets")
+        recorded = summary.get("assets_with_rights_records")
+        if any(isinstance(v, bool) or not isinstance(v, int) or v < 0
+               for v in (errors, enabled, recorded)):
+            raise ValueError("media rights report counts are invalid")
+        no_error_findings = all(
+            isinstance(item, dict) and item.get("severity") != "error"
+            for item in findings
+        )
+        rights_ok = (
+            rights.get("schema_version") == 1
+            and rights.get("ok") is True
+            and rights.get("territory") == "IN"
+            and errors == 0
+            and enabled == recorded
+            and no_error_findings
+        )
+        add("media_broadcast_rights", rights_ok,
+            f"{recorded}/{enabled} enabled assets have current India broadcast-rights records"
+            if rights_ok else
+            "rights audit failed, is incomplete, is stale, or does not cover India")
+    except (TypeError, ValueError) as exc:
+        add("media_broadcast_rights", False, str(exc))
+
     audio = evidence["audio"]
     try:
         _fresh(audio.get("checked_at"), "public audio decode", current, max_age)
@@ -232,6 +264,7 @@ def main() -> int:
     parser.add_argument("--listener-report", required=True)
     parser.add_argument("--media-report", required=True)
     parser.add_argument("--audio-report", required=True, help="fresh report from ops/audio_stream_probe.py")
+    parser.add_argument("--rights-report", required=True, help="fresh report from ops/media_rights.py for India")
     parser.add_argument("--min-audio-seconds", type=float, default=20)
     parser.add_argument("--max-silence-seconds", type=float,
                         default=float(os.environ.get("RF983_WATCHDOG_MAX_SILENCE_SECONDS", "3")))
@@ -248,6 +281,7 @@ def main() -> int:
             "listeners": _load(args.listener_report),
             "media": _load(args.media_report),
             "audio": _load(args.audio_report),
+            "rights": _load(args.rights_report),
         }
         result = evaluate_evidence(evidence, max_age_hours=args.max_age_hours,
                                    min_soak_seconds=args.min_soak_seconds,
