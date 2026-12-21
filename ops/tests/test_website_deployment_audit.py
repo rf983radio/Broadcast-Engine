@@ -94,6 +94,12 @@ class WebsiteDeploymentAuditTests(unittest.TestCase):
         )
         self.assertFalse(audit_site(self.root)["ok"])
 
+    def test_missing_manifest_icon_is_rejected(self):
+        (self.root / "manifest.webmanifest").write_text(
+            json.dumps({"icons": [{"src": "missing-icon.svg"}]}), encoding="utf-8"
+        )
+        self.assertFalse(audit_site(self.root)["ok"])
+
     def test_css_data_uri_is_allowed_without_external_dependency(self):
         (self.root / "styles.css").write_text(
             'body { background: url("data:image/svg+xml,%3Csvg/%3E"); }',
