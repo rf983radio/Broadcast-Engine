@@ -53,6 +53,9 @@ class PublicWebsiteProbeTests(unittest.TestCase):
         self.assertFalse(report["ok"])
         self.assertNotIn("secret", str(report))
 
+    def test_private_ip_host_is_rejected(self):
+        self.assertFalse(probe_website("https://192.168.1.20/")["ok"])
+
     def test_placeholder_host_is_rejected(self):
         self.assertFalse(probe_website("https://radio.example/")["ok"])
 
