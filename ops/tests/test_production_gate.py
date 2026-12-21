@@ -1,10 +1,12 @@
+import json
 import sys
+import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from production_gate import evaluate_evidence
+from production_gate import _load, evaluate_evidence
 
 
 class ProductionGateTests(unittest.TestCase):
@@ -262,6 +264,64 @@ class ProductionGateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             evaluate_evidence(self.evidence, now=datetime(2026, 12, 20, 12, 0))
 
+
+
+    def test_evidence_loader_accepts_bounded_regular_json_file(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "evidence.json"
+            path.write_text(json.dumps({"ok": True}), encoding="utf-8")
+            self.assertEqual(_load(path), {"ok": True})
+
+    def test_evidence_loader_rejects_relative_path(self):
+        with self.assertRaisesRegex(ValueError, "absolute"):
+            _load("relative/evidence.json")
+
+    def test_evidence_loader_rejects_final_symlink(self):
+        with tempfile.TemporaryDirectory() as root:
+            target = Path(root) / "real.json"
+            target.write_text('{"ok": true}', encoding="utf-8")
+            link = Path(root) / "evidence.json"
+            try:
+                link.symlink_to(target)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks are unavailable")
+            with self.assertRaisesRegex(PermissionError, "symbolic links"):
+                _load(link)
+
+    def test_evidence_loader_rejects_symlinked_parent(self):
+        with tempfile.TemporaryDirectory() as root:
+            real = Path(root) / "real"
+            real.mkdir()
+            (real / "evidence.json").write_text('{"ok": true}', encoding="utf-8")
+            linked = Path(root) / "linked"
+            try:
+                linked.symlink_to(real, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("directory symlinks are unavailable")
+            with self.assertRaisesRegex(PermissionError, "symbolic links"):
+                _load(linked / "evidence.json")
+
+    def test_evidence_loader_rejects_oversized_document(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "evidence.json"
+            path.write_bytes(b" " * (2 * 1024 * 1024 + 1))
+            with self.assertRaisesRegex(ValueError, "2 MiB"):
+                _load(path)
+
+    def test_evidence_loader_rejects_non_regular_file(self):
+        with tempfile.TemporaryDirectory() as root:
+            with self.assertRaisesRegex(ValueError, "regular file"):
+                _load(Path(root))
+
+    def test_evidence_loader_rejects_non_object_and_malformed_json(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "evidence.json"
+            path.write_text("[]", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "JSON object"):
+                _load(path)
+            path.write_text("{broken", encoding="utf-8")
+            with self.assertRaises(json.JSONDecodeError):
+                _load(path)
 
 if __name__ == "__main__":
     unittest.main()

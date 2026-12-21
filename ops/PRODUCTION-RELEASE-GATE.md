@@ -141,3 +141,20 @@ Run it as the dedicated `rf983` account with the protected runtime environment
 loaded and the actual public `STREAM_URL` set. Exit 0 is GO, 1 is NO_GO, and 2
 means the command could not start. This orchestration does not start or
 configure services and does not weaken any existing release requirement.
+
+
+## Evidence file input protection
+
+`production_gate.py` requires every evidence report path to be absolute,
+rejects symbolic links in all existing path components, opens the final file
+without following a symlink where supported, verifies that the opened object is
+a regular file, and enforces the 2 MiB limit while reading (not only before
+opening). Malformed JSON and non-object documents are rejected. Keep all
+evidence in RF983-owned directories that are not writable by untrusted local
+users.
+
+These checks protect evidence-file selection and bounded parsing; they do not
+authenticate the report producer or prevent a privileged local attacker from
+racing replacement of ancestor directories. The release decision still depends
+on fresh, independently generated evidence from the actual RF983 host and
+public listener.
