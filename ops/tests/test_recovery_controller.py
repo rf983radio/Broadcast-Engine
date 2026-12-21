@@ -131,6 +131,18 @@ class RecoveryControllerTests(unittest.TestCase):
                            now_fn=lambda: 1000, runner=runner)
         self.assertEqual(len(calls), 1)
 
+
+    def test_systemd_query_timeout_fails_closed_without_traceback_or_restart(self):
+        calls = []
+        def runner(command, **kwargs):
+            calls.append(command)
+            raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+        with self.assertRaisesRegex(RuntimeError, "systemd_state_query_failed"):
+            run_controller(apply=True, state_path=self.state, lock_path=self.lock,
+                           now_fn=lambda: 1000, runner=runner)
+        self.assertEqual(len(calls), 1)
+        self.assertFalse(self.state.exists())
+
     def test_circuit_breaker_blocks_fourth_restart(self):
         _write_state(self.state, {"schema_version": 1,
                                   "attempts": [100, 200, 300],
