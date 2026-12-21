@@ -137,7 +137,7 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
                 decision = json.loads((directory / "decision.json").read_text())
                 decision["checks"][-1]["name"] = replacement
                 self._rewrite_decision(directory, decision)
-                with self.assertRaisesRegex(EvidenceError, "exactly six passing"):
+                with self.assertRaisesRegex(EvidenceError, "exactly seven passing"):
                     verify_bundle(directory)
 
     def test_rejects_go_when_any_producer_exit_status_failed(self):
