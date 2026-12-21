@@ -33,7 +33,7 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
             "items": [{"kind": "engine_state", "status": "fresh"},
                       {"kind": "media_library", "status": "fresh"}],
         }
-        self.state_verify = Mock()
+        self.state_drill = lambda archive: {"ok": True, "checks": [{"name": "isolated_restore", "ok": True}]}
         self.media_drill = lambda archive: {"ok": True, "checks": [{"name": "restore", "ok": True}]}
         self.api = lambda base, token, path: (
             {"valid": True, "entries": 12, "head_hash": "sensitive-hash", "checked_at": "2026-12-20T12:00:00Z"}
@@ -55,7 +55,7 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
             env=self.env,
             readiness_fn=self.readiness,
             backup_status_fn=self.backups,
-            state_verify_fn=self.state_verify,
+            state_drill_fn=self.state_drill,
             media_drill_fn=self.media_drill,
             api_get_fn=self.api,
             release_fn=self.release,
@@ -70,7 +70,8 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
         self.assertEqual(self.release.call_count, 1)
         report = json.loads((Path(result["evidence_directory"]) / "acceptance-report.json").read_text())
         self.assertEqual(report["decision"], "GO")
-        self.assertEqual(len(report["artifacts"]), 6)
+        self.assertEqual(len(report["artifacts"]), 7)
+        self.assertIn("state_recovery_drill", {item["name"] for item in report["artifacts"]})
 
     def test_stale_backup_blocks_live_release_gate(self):
         def stale(**kwargs):
@@ -85,13 +86,24 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
         result = self.run_gate()
         self.assertEqual(result["decision"], "NO_GO")
         self.assertEqual(self.release.call_count, 0)
-        self.assertFalse(next(x for x in result["checks"] if x["name"] == "state_backup_integrity")["ok"])
+        self.assertFalse(next(x for x in result["checks"] if x["name"] == "state_backup_recovery")["ok"])
 
     def test_corrupt_state_bundle_blocks_release(self):
-        self.state_verify.side_effect = ValueError("bad archive")
+        self.state_drill = lambda archive: {"ok": False, "checks": [{"name": "isolated_restore", "ok": False}]}
         result = self.run_gate()
         self.assertEqual(result["decision"], "NO_GO")
         self.assertEqual(self.release.call_count, 0)
+
+    def test_failed_isolated_state_restore_blocks_release(self):
+        result = self.run_gate(
+            state_drill_fn=lambda archive: {"ok": False, "checks": [{"name": "restore", "ok": False}]}
+        )
+        self.assertEqual(result["decision"], "NO_GO")
+        self.assertEqual(self.release.call_count, 0)
+        report = json.loads(
+            (Path(result["evidence_directory"]) / "state-recovery-drill.json").read_text()
+        )
+        self.assertFalse(report["ok"])
 
     def test_failed_isolated_media_restore_blocks_release(self):
         result = self.run_gate(media_drill_fn=lambda path: {"ok": False, "checks": []})
