@@ -162,7 +162,6 @@ def audit_site(site_root: Path) -> dict:
             continue
         checked.add(target)
         if target.suffix.lower() == ".css":
-            css_files.add(target)
             css = target.read_text(encoding="utf-8")
             references = [match.group(2).strip() for match in _URL_RE.finditer(css)]
             references.extend(match.group(2).strip() for match in _IMPORT_RE.finditer(css))
@@ -173,6 +172,18 @@ def audit_site(site_root: Path) -> dict:
                     _resolve_local_resource(root, reference)
                 except (OSError, ValueError) as exc:
                     resource_errors.append(str(exc))
+        elif target.name == "manifest.webmanifest":
+            try:
+                manifest = json.loads(target.read_text(encoding="utf-8"))
+                icons = manifest.get("icons", []) if isinstance(manifest, dict) else None
+                if not isinstance(icons, list):
+                    raise ValueError("web app manifest icons must be a list")
+                for icon in icons:
+                    if not isinstance(icon, dict) or not isinstance(icon.get("src"), str):
+                        raise ValueError("web app manifest icon entry is invalid")
+                    pending.append(icon["src"])
+            except (OSError, ValueError, json.JSONDecodeError) as exc:
+                resource_errors.append(str(exc))
     add(
         "website_resource_integrity",
         not resource_errors,
