@@ -101,6 +101,34 @@ class BackupBundleTests(unittest.TestCase):
         self.assertEqual(target_state.read_bytes(), original_state)
         self.assertFalse(target_db.exists())
 
+    def test_failed_rollback_retains_and_reports_recovery_copy(self):
+        target_state = self.root / "restore" / "state.json"
+        target_db = self.root / "restore" / "automation.sqlite3"
+        target_state.parent.mkdir()
+        target_state.write_text('{"keep": true}', encoding="utf-8")
+        with sqlite3.connect(target_db) as conn:
+            conn.execute("CREATE TABLE old_table(value TEXT)")
+        real_replace = os.replace
+        calls = 0
+
+        def fail_install_and_rollback(source, destination):
+            nonlocal calls
+            calls += 1
+            if calls in {2, 3}:
+                raise OSError("injected replacement failure")
+            return real_replace(source, destination)
+
+        with patch("restore_bundle.os.replace", side_effect=fail_install_and_rollback):
+            with self.assertRaisesRegex(RuntimeError, "retained recovery copies"):
+                restore_bundle(self.bundle, target_state, target_db)
+
+        retained = list(target_db.parent.glob(".*.rf983-rollback-*"))
+        self.assertEqual(len(retained), 1)
+        self.assertTrue(retained[0].is_file())
+        self.assertEqual(retained[0].stat().st_mode & 0o777, 0o600)
+        # The untouched state target's unnecessary rollback copy is cleaned up.
+        self.assertEqual(list(target_state.parent.glob(".state.json.rf983-rollback-*")), [])
+
     def test_symlink_restore_target_is_rejected_without_touching_link(self):
         target_state = self.root / "restore" / "state.json"
         target_db = self.root / "restore" / "automation.sqlite3"
