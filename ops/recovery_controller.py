@@ -88,11 +88,14 @@ def _systemd_active_state(unit: str, runner: Callable = subprocess.run,
                           timeout: float = 5.0) -> str:
     if unit != ALLOWED_UNIT:
         raise ValueError("unit_not_allowlisted")
-    result = runner(
-        ["systemctl", "show", "--property=ActiveState", "--value", unit],
-        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL, text=True, timeout=timeout, check=False,
-    )
+    try:
+        result = runner(
+            ["systemctl", "show", "--property=ActiveState", "--value", unit],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, text=True, timeout=timeout, check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise RuntimeError("systemd_state_query_failed") from exc
     if result.returncode != 0:
         raise RuntimeError("systemd_state_query_failed")
     value = (result.stdout or "").strip()
