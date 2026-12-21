@@ -421,3 +421,8 @@ checks the public HTTPS stream/API configuration and detects credential-like
 keys in browser-delivered config. It is read-only and does not test DNS, TLS,
 API responses or live audio. See
 [Public website deployment audit](WEBSITE-DEPLOYMENT-AUDIT.md).
+
+
+## Ordered December 27 launch acceptance
+
+Use [Launch acceptance](LAUNCH-ACCEPTANCE.md) and run `python3 ops/launch_acceptance.py --site-root /var/www/rf983` as the dedicated RF983 account with the protected runtime environment loaded. The command runs the deployed website audit first and starts the existing full operational acceptance only after the static website gate passes. It does not start or configure services. See the document for the complete command, exit codes and evidence limits.

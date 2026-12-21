@@ -1,0 +1,132 @@
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import Mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from launch_acceptance import run_launch_acceptance, _summary
+
+
+def site_report(ok=True):
+    return {
+        "ok": ok,
+        "decision": "GO" if ok else "NO_GO",
+        "summary": {"passed": 1 if ok else 0, "failed": 0 if ok else 1, "total": 1},
+        "checks": [{"name": "website_resource_integrity", "ok": ok, "detail": "static check"}],
+        "scope": "static website test",
+    }
+
+
+def operational_report(ok=True):
+    return {
+        "ok": ok,
+        "decision": "GO" if ok else "NO_GO",
+        "summary": {"passed": 1 if ok else 0, "failed": 0 if ok else 1, "total": 1},
+        "checks": [{"name": "public_stream_release_gate", "ok": ok, "detail": "stream check"}],
+        "artifacts": [{"name": "rights", "bytes": 12, "sha256": "a" * 64}],
+        "evidence_directory": "/private/path/that/must/not/leak",
+    }
+
+
+class LaunchAcceptanceTests(unittest.TestCase):
+    def setUp(self):
+        self.site = Path("/srv/rf983/site")
+        self.media = Path("/srv/rf983/media")
+        self.output = Path("/var/lib/rf983/acceptance")
+
+    def test_site_no_go_skips_all_live_operational_work(self):
+        operational = Mock()
+        report = run_launch_acceptance(
+            site_root=self.site, media_root=self.media, output_dir=self.output,
+            site_audit_fn=lambda _root: site_report(False),
+            operational_fn=operational,
+        )
+        self.assertEqual(report["decision"], "NO_GO")
+        self.assertFalse(report["ok"])
+        self.assertTrue(report["operational_acceptance"]["skipped"])
+        operational.assert_not_called()
+
+    def test_site_and_operational_go_produce_go(self):
+        operational = Mock(return_value=operational_report(True))
+        report = run_launch_acceptance(
+            site_root=self.site, media_root=self.media, output_dir=self.output,
+            env={"STREAM_URL": "https://public.example/stream"},
+            site_audit_fn=lambda root: site_report(root == self.site),
+            operational_fn=operational,
+        )
+        self.assertEqual(report["decision"], "GO")
+        self.assertTrue(report["ok"])
+        operational.assert_called_once()
+        self.assertEqual(operational.call_args.kwargs["stream_url"], "https://public.example/stream")
+        self.assertNotIn("/private/path", str(report))
+
+    def test_operational_no_go_blocks_launch(self):
+        report = run_launch_acceptance(
+            site_root=self.site, media_root=self.media, output_dir=self.output,
+            site_audit_fn=lambda _root: site_report(True),
+            operational_fn=lambda **_kwargs: operational_report(False),
+        )
+        self.assertEqual(report["decision"], "NO_GO")
+        self.assertFalse(report["checks"][1]["ok"])
+
+    def test_site_audit_exception_fails_closed_and_skips_live_work(self):
+        operational = Mock()
+        def broken(_root):
+            raise PermissionError("private deployment path")
+        report = run_launch_acceptance(
+            site_root=self.site, media_root=self.media, output_dir=self.output,
+            site_audit_fn=broken, operational_fn=operational,
+        )
+        self.assertEqual(report["decision"], "NO_GO")
+        self.assertIn("PermissionError", report["website_deployment"]["checks"][0]["detail"])
+        self.assertNotIn("private deployment path", str(report))
+        operational.assert_not_called()
+
+    def test_operational_exception_fails_closed_without_leaking_exception_text(self):
+        def broken(**_kwargs):
+            raise RuntimeError("private stream URL and password")
+        report = run_launch_acceptance(
+            site_root=self.site, media_root=self.media, output_dir=self.output,
+            site_audit_fn=lambda _root: site_report(True),
+            operational_fn=broken,
+        )
+        self.assertEqual(report["decision"], "NO_GO")
+        self.assertNotIn("private stream URL", str(report))
+        self.assertNotIn("password", str(report))
+
+    def test_malformed_operational_report_fails_closed(self):
+        report = run_launch_acceptance(
+            site_root=self.site, media_root=self.media, output_dir=self.output,
+            site_audit_fn=lambda _root: site_report(True),
+            operational_fn=lambda **_kwargs: {"ok": True, "decision": "GO"},
+        )
+        self.assertEqual(report["decision"], "NO_GO")
+
+    def test_inconsistent_check_summary_fails_closed(self):
+        malformed = operational_report(True)
+        malformed["checks"][0]["ok"] = False
+        report = run_launch_acceptance(
+            site_root=self.site, media_root=self.media, output_dir=self.output,
+            site_audit_fn=lambda _root: site_report(True),
+            operational_fn=lambda **_kwargs: malformed,
+        )
+        self.assertEqual(report["decision"], "NO_GO")
+
+    def test_malformed_artifact_digest_fails_closed(self):
+        malformed = operational_report(True)
+        malformed["artifacts"][0]["sha256"] = "not-a-digest"
+        report = run_launch_acceptance(
+            site_root=self.site, media_root=self.media, output_dir=self.output,
+            site_audit_fn=lambda _root: site_report(True),
+            operational_fn=lambda **_kwargs: malformed,
+        )
+        self.assertEqual(report["decision"], "NO_GO")
+
+    def test_summary_omits_private_evidence_directory(self):
+        rendered = str(_summary(operational_report(True)))
+        self.assertNotIn("evidence_directory", rendered)
+        self.assertNotIn("/private/path", rendered)
+
+
+if __name__ == "__main__":
+    unittest.main()

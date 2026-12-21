@@ -1,0 +1,64 @@
+# RF983 RADIO — ordered launch acceptance
+
+Use this command for the final launch rehearsal after the website has been
+deployed and the self-hosted broadcast host has been configured. It combines
+the static public-website audit with the existing full operational acceptance
+sequence in one ordered, fail-closed command.
+
+## Run on the RF983-controlled host
+
+Run as the dedicated `rf983` account with the protected runtime environment
+loaded. Set `STREAM_URL` to the actual public listener URL; do not put source
+credentials or operator tokens in browser configuration.
+
+```sh
+sudo -u rf983 -H bash -lc '
+  set -a
+  . /etc/rf983/rf983.env
+  set +a
+  test -n "${STREAM_URL:-}" || { echo "STREAM_URL is required" >&2; exit 2; }
+  python3 /opt/rf983/Broadcast-Engine/ops/launch_acceptance.py \
+    --site-root /var/www/rf983 \
+    --media-root /var/lib/rf983/media \
+    --output-dir /var/lib/rf983/acceptance \
+    --soak-seconds 360 --listeners 5 --audio-seconds 30
+'
+```
+
+Replace the website document root and stream URL with the real values for the
+RF983-controlled deployment. The protected environment must enable
+`RF983_REQUIRE_MEDIA_RIGHTS=1` and point to the private, owner-only rights
+registry for India (`IN`).
+
+## Execution order
+
+1. Audit the deployed website's required files, local resource graph, HTTPS
+   stream/API endpoint configuration and public-config secret hygiene.
+2. If the website audit is NO_GO or cannot run, stop the sequence. No live
+   acceptance checks are started.
+3. If the website audit passes, run the existing full operational acceptance:
+   host/runtime readiness, runtime rights enforcement, fresh state and media
+   backups, isolated recovery drills, operator audit-chain integrity, incident
+   source availability, and the full production release evidence gate.
+4. Return one combined GO/NO_GO JSON result. The output omits private evidence
+   directory paths and does not echo stream URLs or credentials.
+
+Exit status: `0` means both gates returned GO; `1` means a gate returned
+NO_GO or the operational sequence failed; `2` means the command could not
+start because its invocation or filesystem prerequisites were invalid.
+
+## Safety and limits
+
+This is an acceptance runner, not a deployment tool. It does not start, stop,
+restart or configure Icecast, FFmpeg, Nginx, systemd, the scheduler or any
+other service. It does not edit the website, media library, rights registry,
+playlists or firewall. Recovery drills use isolated temporary targets. The
+public listener tests make real read-only listener connections and may run for
+several minutes.
+
+A GO is a point-in-time result for the supplied host, website, rights,
+recovery and public-listener evidence. It does not prove 24/7 uptime, legal
+validity of agreements, domain ownership, long-term capacity or zero-cost
+hosting. Never fabricate evidence or reuse stale reports. Re-run against the
+actual deployed website, target host, cleared catalogue and public stream
+immediately before launch. A passing CI suite alone is not a production GO.

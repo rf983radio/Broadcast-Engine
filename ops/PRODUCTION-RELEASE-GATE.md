@@ -121,3 +121,23 @@ use. Run the release runner as the dedicated RF983 account in directories
 owned by that account and not writable by other users. Preserve the evidence
 directory on RF983-controlled storage; the integrity manifest detects later
 content changes but does not authenticate who created the reports.
+
+
+## Ordered launch acceptance command
+
+For the final launch rehearsal, use the single ordered command documented in
+[Launch acceptance](LAUNCH-ACCEPTANCE.md). It runs the deployed website audit
+first and only proceeds to the existing host, recovery, rights and public
+stream acceptance sequence after the website returns GO:
+
+~~~sh
+python3 ops/launch_acceptance.py --site-root /var/www/rf983 \\
+  --media-root /var/lib/rf983/media \\
+  --output-dir /var/lib/rf983/acceptance \\
+  --soak-seconds 360 --listeners 5 --audio-seconds 30
+~~~
+
+Run it as the dedicated `rf983` account with the protected runtime environment
+loaded and the actual public `STREAM_URL` set. Exit 0 is GO, 1 is NO_GO, and 2
+means the command could not start. This orchestration does not start or
+configure services and does not weaken any existing release requirement.
