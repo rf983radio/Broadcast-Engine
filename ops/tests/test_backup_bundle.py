@@ -1,10 +1,12 @@
 import json
+import os
 import sqlite3
 import sys
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backup_bundle import create_bundle
@@ -44,6 +46,72 @@ class BackupBundleTests(unittest.TestCase):
         with sqlite3.connect(target_db) as conn:
             self.assertEqual(conn.execute("SELECT title FROM tracks").fetchone()[0], "Fixture")
             self.assertIsNone(conn.execute("SELECT name FROM sqlite_master WHERE name='old_table'").fetchone())
+        self.assertEqual(target_state.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(target_db.stat().st_mode & 0o777, 0o600)
+
+    def test_failed_second_replace_rolls_back_first_target(self):
+        target_state = self.root / "restore" / "state.json"
+        target_db = self.root / "restore" / "automation.sqlite3"
+        target_state.parent.mkdir()
+        target_state.write_text('{"keep": "old-state"}', encoding="utf-8")
+        with sqlite3.connect(target_db) as conn:
+            conn.execute("CREATE TABLE old_table(value TEXT)")
+            conn.execute("INSERT INTO old_table VALUES('preserve-me')")
+        original_state = target_state.read_bytes()
+        original_db = target_db.read_bytes()
+        real_replace = os.replace
+        calls = 0
+
+        def fail_second_replace(source, destination):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise OSError("injected state replacement failure")
+            return real_replace(source, destination)
+
+        with patch("restore_bundle.os.replace", side_effect=fail_second_replace):
+            with self.assertRaisesRegex(OSError, "injected state replacement failure"):
+                restore_bundle(self.bundle, target_state, target_db)
+
+        self.assertEqual(target_state.read_bytes(), original_state)
+        self.assertEqual(target_db.read_bytes(), original_db)
+        self.assertEqual(list(target_state.parent.glob(".*.rf983-stage-*")), [])
+        self.assertEqual(list(target_state.parent.glob(".*.rf983-rollback-*")), [])
+
+    def test_failed_restore_removes_new_first_target_when_no_old_file_existed(self):
+        target_state = self.root / "restore" / "state.json"
+        target_db = self.root / "restore" / "automation.sqlite3"
+        target_state.parent.mkdir()
+        target_state.write_text('{"keep": true}', encoding="utf-8")
+        original_state = target_state.read_bytes()
+        real_replace = os.replace
+        calls = 0
+
+        def fail_second_replace(source, destination):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise OSError("injected state replacement failure")
+            return real_replace(source, destination)
+
+        with patch("restore_bundle.os.replace", side_effect=fail_second_replace):
+            with self.assertRaisesRegex(OSError, "injected state replacement failure"):
+                restore_bundle(self.bundle, target_state, target_db)
+
+        self.assertEqual(target_state.read_bytes(), original_state)
+        self.assertFalse(target_db.exists())
+
+    def test_symlink_restore_target_is_rejected_without_touching_link(self):
+        target_state = self.root / "restore" / "state.json"
+        target_db = self.root / "restore" / "automation.sqlite3"
+        target_state.parent.mkdir()
+        protected = self.root / "protected.json"
+        protected.write_text('{"do_not_change": true}', encoding="utf-8")
+        target_state.symlink_to(protected)
+        with self.assertRaisesRegex(ValueError, "symlink or special file"):
+            restore_bundle(self.bundle, target_state, target_db)
+        self.assertEqual(json.loads(protected.read_text()), {"do_not_change": True})
+        self.assertFalse(target_db.exists())
 
     def test_tampered_backup_is_rejected_without_changing_targets(self):
         bad = self.backups / "tampered.zip"
