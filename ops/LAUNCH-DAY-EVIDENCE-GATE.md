@@ -16,7 +16,7 @@ The default maximum evidence age is two hours. The report timestamp must include
 
 ## What is checked
 
-- Supported launch-acceptance schema version.
+- Supported launch-acceptance schema version 2 (static website, live website and operational acceptance).
 - Fresh, timezone-aware report timestamp.
 - Exactly three expected top-level checks: static deployed website, live public website reachability and full operational acceptance.
 - Recomputed summary counts and GO/NO_GO consistency.
