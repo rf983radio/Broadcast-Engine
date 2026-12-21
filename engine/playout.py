@@ -236,6 +236,21 @@ def should_record_failed_music_attempt(kind: str, output_bytes: int,
     return kind == "music" and not preempted and output_bytes <= 0
 
 
+def record_failed_music_attempt(store, kind: str, item_id: str,
+                                output_bytes: int = 0,
+                                preempted: bool = False) -> bool:
+    """Put an unplayable music item into the existing rotation cooldown.
+
+    Media resolution and integrity failures happen before the decoder starts;
+    recording those failures here prevents a broken first playlist item from
+    being selected repeatedly and starving every healthy track behind it.
+    """
+    if not should_record_failed_music_attempt(kind, output_bytes, preempted):
+        return False
+    store.record_play(item_id)
+    return True
+
+
 def run(store: AutomationStore, playlist_id: str, source_url: str,
         fallback_path: str | None = None, cooldown_tracks: int = 5,
         retry_seconds: float = 5.0, status_path: str | Path | None = None,
@@ -310,6 +325,7 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                                   error=f"media_{type(exc).__name__}",
                                   restart_count=restart_count)
                 print(f"Skipping unavailable media item {decision.item_id}: {type(exc).__name__}", file=sys.stderr)
+                record_failed_music_attempt(store, decision.kind, decision.item_id)
                 watchdog.ping()
                 time.sleep(0.2)
                 continue
@@ -324,6 +340,7 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                                   error=f"media_probe_{reason}",
                                   restart_count=restart_count)
                 print(f"Skipping media item {decision.item_id}: integrity check {reason}", file=sys.stderr)
+                record_failed_music_attempt(store, decision.kind, decision.item_id)
                 watchdog.ping()
                 time.sleep(0.2)
                 continue
