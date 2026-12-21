@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import re
 import sys
@@ -37,6 +38,12 @@ def _validate_url(value: str):
     except ValueError as exc:
         raise ValueError("public website URL has an invalid port") from exc
     host = parsed.hostname.rstrip(".").lower()
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        address = None
+    if address is not None and not address.is_global:
+        raise ValueError("public website URL must not use a private or non-global IP address")
     if host in _PLACEHOLDERS or host.endswith((".local", ".internal", ".invalid", ".example", ".test", ".localhost")):
         raise ValueError("public website URL uses a placeholder or non-public hostname")
     return value.strip()
