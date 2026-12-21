@@ -31,6 +31,7 @@ from media_backup_recovery_drill import run_media_recovery_drill
 from readiness_report import collect_readiness
 from release_evidence_runner import run_release_checks
 from backup_recovery_drill import run_recovery_drill
+from runtime_rights_acceptance import audit_runtime_rights_configuration
 
 STATE_NAME = re.compile(r"^rf983-backup-\d{8}T\d{12}Z\.zip$")
 MEDIA_NAME = re.compile(r"^rf983-media-\d{8}T\d{12}Z\.tar$")
@@ -124,6 +125,7 @@ def run_operational_acceptance(
     media_drill_fn=run_media_recovery_drill,
     api_get_fn=_api_get,
     release_fn=run_release_checks,
+    runtime_rights_fn=audit_runtime_rights_configuration,
 ) -> dict:
     """Produce one fail-closed report across host, recovery, audit and live audio."""
     environment = dict(os.environ if env is None else env)
@@ -149,6 +151,29 @@ def run_operational_acceptance(
     except Exception as exc:
         checks.append(_check("host_runtime_readiness", False,
                              "readiness evaluation failed (" + type(exc).__name__ + ")"))
+
+    try:
+        rights_runtime = runtime_rights_fn(
+            env_file=environment.get("RF983_ENV_FILE", "/etc/rf983/rf983.env"),
+            unit_file=environment.get("RF983_PLAYOUT_UNIT_FILE", "/etc/systemd/system/rf983-playout.service"),
+        )
+        if not isinstance(rights_runtime, dict):
+            raise ValueError("runtime rights acceptance returned an invalid report")
+    except Exception as exc:
+        rights_runtime = {
+            "schema_version": 1, "ok": False,
+            "summary": {"passed": 0, "failed": 1, "total": 1},
+            "checks": [{"name": "runtime_rights_acceptance", "ok": False,
+                        "detail": "runtime rights acceptance failed (" + type(exc).__name__ + ")"}],
+        }
+    _write_json(run_dir / "runtime-rights-acceptance.json", rights_runtime)
+    artifacts["runtime_rights_acceptance"] = run_dir / "runtime-rights-acceptance.json"
+    checks.append(_check(
+        "runtime_broadcast_rights", rights_runtime.get("ok") is True,
+        "playout service configuration and enabled catalogue rights passed"
+        if rights_runtime.get("ok") is True else
+        "runtime rights enforcement is not fully configured or catalogue clearance failed",
+    ))
 
     state_dir = Path(environment.get("RF983_BACKUP_DIR", "/var/backups/rf983"))
     media_backup_dir = Path(environment.get("RF983_MEDIA_BACKUP_DIR", "/var/backups/rf983/media"))

@@ -14,7 +14,10 @@ class OperationalAcceptanceEvidenceTests(unittest.TestCase):
         manifest = []
         for name, filename in ARTIFACT_FILES.items():
             path = self.root / filename
-            path.write_text(json.dumps({"name": name, "ok": True}), encoding="utf-8")
+            payload = {"name": name, "ok": True}
+            if name == "runtime_rights_acceptance":
+                payload = {"schema_version": 1, "ok": True, "checks": []}
+            path.write_text(json.dumps(payload), encoding="utf-8")
             if os.name == "posix":
                 path.chmod(0o600)
             raw = path.read_bytes()
@@ -22,8 +25,14 @@ class OperationalAcceptanceEvidenceTests(unittest.TestCase):
         self.report = {
             "schema_version": 1, "generated_at": "2026-12-21T12:00:00+00:00",
             "decision": "GO", "ok": True,
-            "summary": {"passed": 2, "failed": 0, "total": 2},
-            "checks": [{"name": "host", "ok": True}, {"name": "stream", "ok": True}],
+            "summary": {"passed": 8, "failed": 0, "total": 8},
+            "checks": [
+                {"name": name, "ok": True} for name in (
+                    "host_runtime_readiness", "runtime_broadcast_rights", "backup_freshness",
+                    "state_backup_recovery", "media_backup_recovery", "operator_audit_integrity",
+                    "incident_source_availability", "public_stream_release_gate",
+                )
+            ],
             "artifacts": manifest, "evidence_directory": str(self.root),
         }
         self.write_report()
@@ -38,13 +47,13 @@ class OperationalAcceptanceEvidenceTests(unittest.TestCase):
         result = verify_operational_acceptance(self.root)
         self.assertTrue(result["verified"])
         self.assertEqual(result["decision"], "GO")
-        self.assertEqual(len(result["artifacts"]), 6)
+        self.assertEqual(len(result["artifacts"]), 8)
 
     def test_no_go_bundle_can_be_integrity_verified(self):
-        self.report["checks"][1]["ok"] = False
+        self.report["checks"][2]["ok"] = False
         self.report["decision"] = "NO_GO"
         self.report["ok"] = False
-        self.report["summary"] = {"passed": 1, "failed": 1, "total": 2}
+        self.report["summary"] = {"passed": 7, "failed": 1, "total": 8}
         self.write_report()
         result = verify_operational_acceptance(self.root)
         self.assertTrue(result["verified"])

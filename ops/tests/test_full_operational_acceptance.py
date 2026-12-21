@@ -46,6 +46,7 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
                                      "public_audio_watchdog": True}}}
         )
         self.release = Mock(return_value={"ok": True, "gate_exit_code": 0})
+        self.runtime_rights = lambda **kwargs: {"schema_version": 1, "ok": True, "summary": {"passed": 8, "failed": 0, "total": 8}, "checks": []}
 
     def tearDown(self):
         self.temp.cleanup()
@@ -62,19 +63,34 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
             media_drill_fn=self.media_drill,
             api_get_fn=self.api,
             release_fn=self.release,
+            runtime_rights_fn=self.runtime_rights,
         )
         args.update(overrides)
         return run_operational_acceptance(**args)
 
-    def test_all_seven_operational_gates_must_pass_for_go(self):
+    def test_all_eight_operational_gates_must_pass_for_go(self):
         result = self.run_gate()
         self.assertEqual(result["decision"], "GO")
-        self.assertEqual(result["summary"], {"passed": 7, "failed": 0, "total": 7})
+        self.assertEqual(result["summary"], {"passed": 8, "failed": 0, "total": 8})
         self.assertEqual(self.release.call_count, 1)
         report = json.loads((Path(result["evidence_directory"]) / "acceptance-report.json").read_text())
         self.assertEqual(report["decision"], "GO")
-        self.assertEqual(len(report["artifacts"]), 7)
+        self.assertEqual(len(report["artifacts"]), 8)
         self.assertIn("state_recovery_drill", {item["name"] for item in report["artifacts"]})
+
+    def test_runtime_rights_failure_blocks_public_release_checks(self):
+        self.runtime_rights = lambda **kwargs: {
+            "schema_version": 1, "ok": False,
+            "summary": {"passed": 7, "failed": 1, "total": 8},
+            "checks": [{"name": "runtime_rights_enforcement_enabled", "ok": False,
+                        "detail": "runtime rights enforcement is disabled"}],
+        }
+        result = self.run_gate()
+        self.assertEqual(result["decision"], "NO_GO")
+        self.assertEqual(self.release.call_count, 0)
+        self.assertFalse(next(x for x in result["checks"] if x["name"] == "runtime_broadcast_rights")["ok"])
+        evidence = Path(result["evidence_directory"]) / "runtime-rights-acceptance.json"
+        self.assertFalse(json.loads(evidence.read_text())["ok"])
 
     def test_stale_backup_blocks_live_release_gate(self):
         def stale(**kwargs):
