@@ -46,6 +46,10 @@ class BackupPolicyAuditTests(unittest.TestCase):
 
     def test_valid_archive_passes_integrity_and_freshness(self):
         self._backup()
+        # Archive manifests use their own creation timestamp. Capture the audit
+        # clock afterwards so the test never labels a just-created archive as
+        # future-dated due solely to sub-second test setup ordering.
+        self.now = datetime.now(timezone.utc)
         report = audit_backup_policy(self.backups, now=self.now)
         self.assertTrue(report["ready"])
         self.assertEqual(report["summary"]["valid"], 1)
