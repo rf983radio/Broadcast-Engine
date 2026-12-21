@@ -194,7 +194,7 @@ def update_history(report: dict, previous: dict | None) -> dict:
             if not isinstance(item, dict):
                 continue
             event = item.get("event")
-            if event not in {"incident_opened", "recovered"}:
+            if not isinstance(event, str) or event not in {"incident_opened", "recovered"}:
                 continue
             clean = {
                 "event": event,
