@@ -20,7 +20,8 @@ SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 
 
 def _validate_target(host: str, destination: str, port: int, identity_file: str | None) -> tuple[str, str]:
-    if not isinstance(host, str) or not HOST_PATTERN.fullmatch(host) or host.startswith("-"):
+    if (not isinstance(host, str) or not HOST_PATTERN.fullmatch(host) or host.startswith("-")
+            or host.count("@") > 1 or any(not part for part in host.split("@"))):
         raise ValueError("host must be a hostname, SSH config alias, or user@hostname")
     if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
         raise ValueError("SSH port must be an integer between 1 and 65535")
