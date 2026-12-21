@@ -92,8 +92,12 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
     if not registry_value:
         raise ValueError("RF983_MEDIA_RIGHTS_REGISTRY must identify the runtime rights registry")
     registry_path=Path(registry_value)
-    if registry_path.is_symlink() or not registry_path.is_file():
-        raise ValueError("runtime rights registry must be an existing regular non-symlink file")
+    if not registry_path.is_absolute():
+        raise ValueError("RF983_MEDIA_RIGHTS_REGISTRY must be an absolute path shared by runtime and release checks")
+    if any(part.is_symlink() for part in (registry_path, *registry_path.parents)):
+        raise ValueError("runtime rights registry path must not contain symbolic-link components")
+    if not registry_path.is_file():
+        raise ValueError("runtime rights registry must be an existing regular file")
     if os.name=="posix" and stat.S_IMODE(registry_path.stat().st_mode)&0o022:
         raise PermissionError("runtime rights registry must not be group/world writable")
     rights_territory=child_env.get("RF983_MEDIA_RIGHTS_TERRITORY","IN").strip()
