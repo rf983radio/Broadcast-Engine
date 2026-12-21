@@ -113,7 +113,7 @@ def audit_backup_policy(
 
 
 def _report(current, archives, checks, minimum, max_age, retention):
-    failed = sum(1 for check in checks if not check["ok"])
+    failed = sum(1 for check in checks if not check["ok"] and not check.get("warning"))
     warnings = sum(1 for check in checks if check.get("warning"))
     return {
         "schema_version": 1,
