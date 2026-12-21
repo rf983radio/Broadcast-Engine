@@ -373,3 +373,16 @@ devices. Configure `RF983_RECOVERY_REPLICA_ROOT` and run
 perform replication. A separate mount/device is not proof of off-host
 placement or independent administration; see
 [Independent recovery replica audit](RECOVERY-REPLICA-AUDIT.md).
+
+
+## Unified disaster-recovery verification in readiness
+
+The readiness report can optionally verify both state ZIP backups and media TAR backups in one pass, including every recognized archive's manifest/checksum, owner-only permissions, freshness, retention and source/backup filesystem separation. This is a read-only audit and is intentionally opt-in:
+
+```sh
+python3 ops/readiness_report.py --audit-disaster-recovery --json
+```
+
+By default it checks state archives under `/var/backups/rf983/state` and media archives under `/var/backups/rf983/media`. Override the state path with `--state-backup-directory`; the existing `--backup-directory` selects the media archive directory. Policy flags control freshness and retention. Add `--require-separate-backup-filesystems` to turn same-device placement from a warning into a hard NO_GO. Source paths are read from `RF983_DATA_DIR` and `RF983_MEDIA_ROOT` in the protected runtime environment.
+
+This does not create backups, restore data, prove an off-host copy, or certify recovery after total host loss. It supplements rather than replaces the independent restore drills and production release gate.
