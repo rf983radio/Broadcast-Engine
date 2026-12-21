@@ -186,20 +186,47 @@ def run_once(env: dict[str, str] | None = None, *,
 
 
 def update_history(report: dict, previous: dict | None) -> dict:
-    """Keep a bounded transition log; repeated failures update one active incident."""
-    history = list((previous or {}).get("history", []))[-99:]
-    old_ok = (previous or {}).get("ok")
-    if old_ok is None or old_ok != report["ok"]:
+    """Keep a bounded transition log without trusting the prior report's shape."""
+    raw_history = previous.get("history") if isinstance(previous, dict) else None
+    history = []
+    if isinstance(raw_history, list):
+        for item in raw_history[-99:]:
+            if not isinstance(item, dict):
+                continue
+            event = item.get("event")
+            if not isinstance(event, str) or event not in {"incident_opened", "recovered"}:
+                continue
+            clean = {
+                "event": event,
+                "at": str(item.get("at", ""))[:64],
+                "status": str(item.get("status", ""))[:32],
+            }
+            if event == "incident_opened" and "last_seen" in item:
+                clean["last_seen"] = str(item["last_seen"])[:64]
+            occurrences = item.get("occurrences", 1)
+            if isinstance(occurrences, int) and not isinstance(occurrences, bool):
+                clean["occurrences"] = min(1_000_000, max(1, occurrences))
+            elif event == "incident_opened":
+                clean["occurrences"] = 1
+            history.append(clean)
+
+    old_ok = previous.get("ok") if isinstance(previous, dict) else None
+    if not isinstance(old_ok, bool):
+        old_ok = None
+    current_ok = report.get("ok") is True
+    if old_ok is None or old_ok != current_ok or (
+        not current_ok and (not history or history[-1]["event"] != "incident_opened")
+    ):
         history.append({
-            "at": report["checked_at"],
-            "event": "recovered" if report["ok"] else "incident_opened",
-            "status": report["status"],
+            "at": str(report.get("checked_at", ""))[:64],
+            "event": "recovered" if current_ok else "incident_opened",
+            "status": str(report.get("status", ""))[:32],
+            **({"occurrences": 1} if not current_ok else {}),
         })
-    elif not report["ok"] and history:
+    elif not current_ok:
         last = history[-1]
-        if last.get("event") == "incident_opened":
-            last["last_seen"] = report["checked_at"]
-            last["occurrences"] = int(last.get("occurrences", 1)) + 1
+        last["last_seen"] = str(report.get("checked_at", ""))[:64]
+        last["occurrences"] = min(1_000_000, last.get("occurrences", 1) + 1)
     report["history"] = history[-100:]
     return report
 
