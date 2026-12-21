@@ -3,7 +3,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from playout import decoder_command, encoder_command, validate_source_url
+from playout import (decoder_command, encoder_command, validate_source_url,
+                     should_record_failed_music_attempt)
 
 
 class PlayoutCommandTests(unittest.TestCase):
@@ -62,6 +63,18 @@ class PlayoutCommandTests(unittest.TestCase):
         current = SimpleNamespace(kind="music", item_id="track-1")
         due = [SimpleNamespace(kind="programme", id="programme-1")]
         self.assertFalse(should_preempt_for_news(current, due))
+
+    def test_failed_music_decode_is_recorded_for_rotation_cooldown(self):
+        self.assertTrue(should_record_failed_music_attempt("music", 1, 0))
+        self.assertTrue(should_record_failed_music_attempt("music", 0, 0))
+        self.assertFalse(should_record_failed_music_attempt("music", 0, 4096))
+
+    def test_intentional_preemption_is_not_recorded_as_failed_music(self):
+        self.assertFalse(should_record_failed_music_attempt("music", -15, 0, True))
+
+    def test_non_music_failures_do_not_enter_music_history(self):
+        self.assertFalse(should_record_failed_music_attempt("news", 1, 0))
+        self.assertFalse(should_record_failed_music_attempt("fallback", 1, 0))
 
     def test_new_bulletin_can_preempt_previous_news(self):
         from types import SimpleNamespace
