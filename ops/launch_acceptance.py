@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -23,46 +24,81 @@ if str(OPS) not in sys.path:
 from website_deployment_audit import audit_site
 from full_operational_acceptance import run_operational_acceptance
 
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
-def _summary(report: dict) -> dict:
-    """Copy only the public, non-path-bearing operational result fields."""
+
+def _validated_checks(report: dict, label: str) -> tuple[list[dict], dict, bool]:
+    """Validate gate arithmetic and status instead of trusting summary flags."""
     checks = report.get("checks")
-    artifacts = report.get("artifacts")
     summary = report.get("summary")
-    if not isinstance(checks, list) or not isinstance(summary, dict):
-        raise ValueError("operational acceptance report has an invalid schema")
+    if not isinstance(checks, list) or not checks or not isinstance(summary, dict):
+        raise ValueError(label + " report has an invalid schema")
     safe_checks = []
     for item in checks:
-        if not isinstance(item, dict) or not isinstance(item.get("name"), str):
-            raise ValueError("operational acceptance contains an invalid check")
+        if not isinstance(item, dict) or not isinstance(item.get("name"), str) or not item["name"]:
+            raise ValueError(label + " report contains an invalid check")
+        if not isinstance(item.get("ok"), bool):
+            raise ValueError(label + " report contains a non-boolean check result")
+        if not isinstance(item.get("detail"), str):
+            raise ValueError(label + " report contains an invalid check detail")
         safe_checks.append({
             "name": item["name"],
-            "ok": item.get("ok") is True,
-            "detail": item.get("detail") if isinstance(item.get("detail"), str) else "check failed",
+            "ok": item["ok"],
+            "detail": item["detail"],
         })
+    passed = sum(item["ok"] for item in safe_checks)
+    failed = len(safe_checks) - passed
+    expected = {"passed": passed, "failed": failed, "total": len(safe_checks)}
+    for key, value in expected.items():
+        actual = summary.get(key)
+        if isinstance(actual, bool) or not isinstance(actual, int) or actual != value:
+            raise ValueError(label + " report summary does not match its checks")
+    ok = failed == 0
+    if report.get("ok") is not ok or report.get("decision") != ("GO" if ok else "NO_GO"):
+        raise ValueError(label + " report decision contradicts its checks")
+    return safe_checks, expected, ok
+
+
+def _summary(report: dict) -> dict:
+    """Copy only validated, non-path-bearing operational result fields."""
+    if not isinstance(report, dict):
+        raise ValueError("operational acceptance report must be an object")
+    safe_checks, summary, ok = _validated_checks(report, "operational acceptance")
+    artifacts = report.get("artifacts")
     safe_artifacts = []
-    if artifacts is not None:
-        if not isinstance(artifacts, list):
-            raise ValueError("operational acceptance artifact manifest is invalid")
-        for item in artifacts:
-            if not isinstance(item, dict):
-                raise ValueError("operational acceptance artifact entry is invalid")
-            safe_artifacts.append({
-                "name": item.get("name"),
-                "bytes": item.get("bytes"),
-                "sha256": item.get("sha256"),
-            })
-    ok = report.get("ok") is True and report.get("decision") == "GO"
+    if not isinstance(artifacts, list):
+        raise ValueError("operational acceptance artifact manifest is invalid")
+    seen_names: set[str] = set()
+    for item in artifacts:
+        if not isinstance(item, dict):
+            raise ValueError("operational acceptance artifact entry is invalid")
+        name, size, digest = item.get("name"), item.get("bytes"), item.get("sha256")
+        if (not isinstance(name, str) or not name or name in seen_names
+                or isinstance(size, bool) or not isinstance(size, int) or size < 0
+                or not isinstance(digest, str) or not _SHA256.fullmatch(digest)):
+            raise ValueError("operational acceptance artifact entry is malformed")
+        seen_names.add(name)
+        safe_artifacts.append({"name": name, "bytes": size, "sha256": digest})
     return {
         "ok": ok,
         "decision": "GO" if ok else "NO_GO",
-        "summary": {
-            "passed": summary.get("passed"),
-            "failed": summary.get("failed"),
-            "total": summary.get("total"),
-        },
+        "summary": summary,
         "checks": safe_checks,
         "artifacts": safe_artifacts,
+    }
+
+
+def _website_summary(report: dict) -> dict:
+    if not isinstance(report, dict):
+        raise ValueError("website deployment audit report must be an object")
+    safe_checks, summary, ok = _validated_checks(report, "website deployment")
+    return {
+        "ok": ok,
+        "decision": "GO" if ok else "NO_GO",
+        "summary": summary,
+        "checks": safe_checks,
+        "scope": report.get("scope") if isinstance(report.get("scope"), str) else
+                 "static website deployment audit",
     }
 
 
@@ -84,10 +120,8 @@ def run_launch_acceptance(
     checks: list[dict] = []
 
     try:
-        website = site_audit_fn(site_root)
-        if not isinstance(website, dict) or not isinstance(website.get("checks"), list):
-            raise ValueError("website deployment audit returned an invalid report")
-        website_ok = website.get("ok") is True and website.get("decision") == "GO"
+        website = _website_summary(site_audit_fn(site_root))
+        website_ok = website["ok"]
     except Exception as exc:
         website = {
             "ok": False,
@@ -98,6 +132,7 @@ def run_launch_acceptance(
                 "ok": False,
                 "detail": "website audit could not complete (" + type(exc).__name__ + ")",
             }],
+            "scope": "static website deployment audit",
         }
         website_ok = False
 
@@ -111,7 +146,7 @@ def run_launch_acceptance(
     operational: dict
     if website_ok:
         try:
-            raw_operational = operational_fn(
+            operational = _summary(operational_fn(
                 stream_url=environment.get("STREAM_URL", ""),
                 media_root=media_root,
                 output_dir=output_dir,
@@ -119,8 +154,7 @@ def run_launch_acceptance(
                 soak_seconds=soak_seconds,
                 listeners=listeners,
                 audio_seconds=audio_seconds,
-            )
-            operational = _summary(raw_operational)
+            ))
         except Exception as exc:
             operational = {
                 "ok": False,
