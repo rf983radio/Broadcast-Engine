@@ -14,7 +14,7 @@ import re
 import sqlite3
 import sys
 from urllib.parse import quote
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path, PurePosixPath
 
 
@@ -132,6 +132,7 @@ def audit_rights(database: Path, registry_path: Path, *, territory: str = "IN",
     warnings = sum(item["severity"] == "warning" for item in findings)
     return {
         "schema_version": 1,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
         "as_of": today.isoformat(),
         "territory": territory,
         "ok": errors == 0,
