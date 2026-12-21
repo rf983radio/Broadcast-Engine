@@ -204,7 +204,7 @@ def main() -> int:
             for item in section["checks"]:
                 status = 'WARN' if item.get('warning') else ('PASS' if item['ok'] else 'FAIL')
                 print(f"  [{status}] {item['name']}: {item['detail']}")
-        print(f"\nSummary: {report['passed']} passed, {report['failed']} failed")
+        print(f"\nSummary: {report['passed']} passed, {report['failed']} failed, {report['warnings']} warning(s)")
         print(report["scope"])
     return 0 if report["ready"] else 1
 
