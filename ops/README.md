@@ -322,3 +322,13 @@ The check is opt-in, bounded by `--catalogue-timeout` (default 30 seconds per fi
 ## Unified RF983 Cloud egress readiness
 
 Run `python3 ops/readiness_report.py --audit-cloud-egress --cloud-egress-interface eth0 --cloud-egress-usable-uplink-kbps MEASURED_KBPS --json` to include fresh local TX-counter evidence and measured-uplink listener-capacity planning in the unified fail-closed readiness report. Use the actual outbound interface and the same state file configured for the egress monitor. The first sample is only a baseline; run the monitor again after a fresh interval. The default maximum sample age is 15 minutes. This check is read-only and does not prove concurrent listener capacity, billing/quota status, public audio or uptime.
+
+## Public DNS and TLS certificate audit
+
+Run `python3 ops/public_tls_audit.py --hostname radio.example.org --json`
+from a trusted administrative machine after configuring the real public
+hostname. This read-only check verifies DNS answers, system CA trust, TLS
+hostname validation and the certificate renewal safety window. It requires
+TLS 1.2 or newer and defaults to a 21-day remaining-validity threshold. It
+does not modify DNS or certificates and does not prove public audio, uptime
+or listener capacity. See [Public DNS and TLS audit](PUBLIC-DNS-TLS-AUDIT.md).
