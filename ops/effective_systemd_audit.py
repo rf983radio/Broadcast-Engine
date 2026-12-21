@@ -60,3 +60,4 @@ def main():
   print(f"Summary: {r['passed']} passed, {r['failed']} failed"); print(r["scope"])
  return 0 if r["ready"] else 1
 if __name__=="__main__": raise SystemExit(main())
+}
