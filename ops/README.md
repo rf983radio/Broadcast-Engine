@@ -1,6 +1,6 @@
 ## Playout decision provenance
 
-The local runtime status now records why the current item was selected,
+The local runtime status records why the current item was selected,
 including when the continuity playlist is in use. Operator Studio shows this
 reason without exposing it on the public listener API. See
 [Playout decision provenance](PLAYOUT-DECISION-PROVENANCE.md).
@@ -300,6 +300,23 @@ Run `python3 ops/stream_capacity_audit.py --stream-bitrate-kbps 128 --target-lis
 ## RF983 Cloud network egress accounting
 
 Set `RF983_NETWORK_INTERFACE` in `/etc/rf983/rf983.env` to the real outbound interface and enable the installed `rf983-egress.timer` to sample local TX counters every 15 minutes. The one-shot service runs as `rf983`, writes its private state under `/var/lib/rf983`, and is included in host bootstrap plus both static and effective systemd audits. It measures all traffic on the interface, not only RF983 audio; the 30-day projection is not measured billing usage or quota enforcement. See [Network egress monitor](NETWORK-EGRESS-MONITOR.md).
+
+
+## RF983 Cloud runtime telemetry readiness gate
+
+After refreshing `/var/lib/rf983/cloud-host-snapshot.json`, run
+`python3 ops/readiness_report.py --audit-cloud-runtime --require-running --json`.
+The opt-in gate requires fresh host and egress telemetry, memory below 90%,
+disk below 85%, active Nginx/Icecast/RF983 core services and a matching
+`RF983_NETWORK_INTERFACE`. It is read-only and fail-closed; the host snapshot
+is refreshed manually and the check does not prove public audio or uptime.
+See [Cloud runtime telemetry readiness](READINESS-REPORT.md#part-24--live-rf983-cloud-telemetry-readiness-gate).
+
+## Full media catalogue readiness gate
+
+Use `python3 ops/readiness_report.py --audit-catalogue --json` before launch or after a media-library update. It invokes the read-only `catalogue_intelligence.py` audit against `RF983_AUTOMATION_DB` and `RF983_MEDIA_ROOT` from the configured environment. The gate fully probes/decodes files, reconciles catalogue references, and reports unsafe/missing paths, duplicate content hashes, orphan files, duration mismatches and empty playlists. Catalogue errors or audit execution failures block readiness; warnings are retained in the report.
+
+The check is opt-in, bounded by `--catalogue-timeout` (default 30 seconds per file, maximum 180) and `--catalogue-max-files` (default 10,000, maximum 100,000). It does not change the catalogue or media. Language labels are not verified by speech recognition, and this check does not establish licensing or editorial approval.
 
 
 ## Unified RF983 Cloud egress readiness
