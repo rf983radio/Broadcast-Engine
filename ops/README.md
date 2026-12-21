@@ -300,3 +300,13 @@ Run `python3 ops/stream_capacity_audit.py --stream-bitrate-kbps 128 --target-lis
 ## RF983 Cloud network egress accounting
 
 Set `RF983_NETWORK_INTERFACE` in `/etc/rf983/rf983.env` to the real outbound interface and enable the installed `rf983-egress.timer` to sample local TX counters every 15 minutes. The one-shot service runs as `rf983`, writes its private state under `/var/lib/rf983`, and is included in host bootstrap plus both static and effective systemd audits. It measures all traffic on the interface, not only RF983 audio; the 30-day projection is not measured billing usage or quota enforcement. See [Network egress monitor](NETWORK-EGRESS-MONITOR.md).
+
+## Public DNS and TLS certificate audit
+
+Run `python3 ops/public_tls_audit.py --hostname radio.example.org --json`
+from a trusted administrative machine after configuring the real public
+hostname. This read-only check verifies DNS answers, system CA trust, TLS
+hostname validation and the certificate renewal safety window. It requires
+TLS 1.2 or newer and defaults to a 21-day remaining-validity threshold. It
+does not modify DNS or certificates and does not prove public audio, uptime
+or listener capacity. See [Public DNS and TLS audit](PUBLIC-DNS-TLS-AUDIT.md).
