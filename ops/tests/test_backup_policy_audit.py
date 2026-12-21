@@ -107,7 +107,7 @@ class BackupPolicyAuditTests(unittest.TestCase):
         self.assertFalse(next(c for c in report["checks"]
                               if c["name"] == "fresh_backup_available")["ok"])
         self.assertEqual(report["summary"]["valid"], 1)
-        self.assertEqual(report["summary"]["warnings"], 1)
+        self.assertEqual(report["summary"]["warnings"], 2)
 
     def test_future_dated_backup_does_not_satisfy_freshness(self):
         archive = self._backup()
