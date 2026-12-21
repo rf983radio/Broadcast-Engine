@@ -118,7 +118,10 @@ def audit_backup_policy(
 
 def _report(current, archives, checks, minimum, max_age, retention):
     failed = sum(1 for check in checks if not check["ok"] and not check.get("warning"))
-    warnings = sum(1 for check in checks if check.get("warning"))
+    warnings = (
+        sum(1 for check in checks if check.get("warning"))
+        + sum(1 for item in archives if item.get("warning"))
+    )
     return {
         "schema_version": 1,
         "created_at": current.isoformat(),
@@ -168,6 +171,9 @@ def main() -> int:
         for check in report["checks"]:
             status = "WARN" if check.get("warning") else ("PASS" if check["ok"] else "FAIL")
             print(f"[{status}] {check['name']}: {check['detail']}")
+        for archive in report["archives"]:
+            if archive.get("warning"):
+                print(f"[WARN] {archive['name']}: {archive['warning']}")
         print("Summary: " + json.dumps(report["summary"], sort_keys=True))
         print(report["scope"])
     return 0 if report["ready"] else 1
