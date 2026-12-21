@@ -3,6 +3,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -109,6 +110,26 @@ class RecoveryReplicaAuditTests(unittest.TestCase):
         self.assertFalse(report["ok"])
         self.assertFalse(self.check(report, "media_source_archive")["ok"])
         self.assertFalse(self.check(report, "media_replica_match")["ok"])
+
+    def test_source_mutation_during_integrity_verification_fails_closed(self):
+        from recovery_replica_audit import _verified_manifest_time
+        def mutate_after_verification(path, role):
+            created = _verified_manifest_time(path, role)
+            if role == "state":
+                path.write_bytes(path.read_bytes() + b"mutation")
+            return created
+        with patch("recovery_replica_audit._verified_manifest_time", side_effect=mutate_after_verification):
+            report = self.audit()
+        self.assertFalse(report["ok"])
+        self.assertFalse(self.check(report, "state_source_archive")["ok"])
+        self.assertFalse(self.check(report, "state_replica_match")["ok"])
+
+    def test_sqlite_verifier_error_fails_closed_instead_of_crashing(self):
+        import sqlite3
+        with patch("recovery_replica_audit._verified_manifest_time", side_effect=sqlite3.DatabaseError("invalid database")):
+            report = self.audit()
+        self.assertFalse(report["ok"])
+        self.assertFalse(self.check(report, "state_source_archive")["ok"])
 
     def test_stale_manifest_fails_freshness(self):
         report = self.audit(now=self.now + timedelta(hours=200))
