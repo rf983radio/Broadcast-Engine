@@ -118,10 +118,6 @@ def restore_bundle(bundle: Path, state_target: Path, database_target: Path) -> N
         raise ValueError("state and database targets must be different files")
     state_target.parent.mkdir(parents=True, exist_ok=True)
     database_target.parent.mkdir(parents=True, exist_ok=True)
-    if not _validate_target(state_target) or not _validate_target(database_target):
-        # Missing targets are valid; _validate_target raises only for unsafe types.
-        pass
-
     staged: dict[Path, Path] = {}
     rollback: dict[Path, Path | None] = {}
     replaced: list[Path] = []
