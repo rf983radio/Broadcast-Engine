@@ -202,7 +202,8 @@ def main() -> int:
         for section_name, section in report["sections"].items():
             print(f"\n[{section_name}] {'READY' if section['ready'] else 'BLOCKED'}")
             for item in section["checks"]:
-                print(f"  [{'PASS' if item['ok'] else 'FAIL'}] {item['name']}: {item['detail']}")
+                status = 'WARN' if item.get('warning') else ('PASS' if item['ok'] else 'FAIL')
+                print(f"  [{status}] {item['name']}: {item['detail']}")
         print(f"\nSummary: {report['passed']} passed, {report['failed']} failed")
         print(report["scope"])
     return 0 if report["ready"] else 1
