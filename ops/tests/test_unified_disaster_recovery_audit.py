@@ -80,6 +80,15 @@ class UnifiedDisasterRecoveryAuditTests(unittest.TestCase):
         self.assertEqual(result["decision"], "NO_GO")
         self.assertEqual(result["summary"]["media_archives"]["invalid"], 1)
 
+
+    def test_malformed_named_archive_is_counted_invalid(self):
+        malformed = self.state / "rf983-backup-not-a-timestamp.zip"
+        malformed.write_bytes(b"invalid")
+        malformed.chmod(0o600)
+        result = self.audit()
+        self.assertEqual(result["decision"], "NO_GO")
+        self.assertEqual(result["summary"]["state_archives"]["invalid"], 1)
+
     def test_missing_backup_directories_fail_closed(self):
         result = audit_disaster_recovery(self.root / "missing-state", self.root / "missing-media", now=self.now)
         self.assertEqual(result["decision"], "NO_GO")
@@ -118,6 +127,7 @@ class UnifiedDisasterRecoveryAuditTests(unittest.TestCase):
                     payload = json.dumps(manifest).encode()
                 target.writestr(name, payload)
         replacement.chmod(0o600)
+        self.state_archive.unlink()
         result = self.audit()
         self.assertEqual(result["decision"], "NO_GO")
         self.assertEqual(result["summary"]["state_archives"]["fresh"], 0)
