@@ -211,6 +211,14 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
         selected = _newest(self.state, STATE_NAME)
         self.assertEqual(selected.name, "rf983-backup-20261220T120000000000Z.zip")
 
+    def test_acceptance_rejects_symlinked_parent_output_directory(self):
+        real_parent = self.root / "real-parent"
+        real_parent.mkdir()
+        linked_parent = self.root / "linked-parent"
+        linked_parent.symlink_to(real_parent, target_is_directory=True)
+        with self.assertRaisesRegex(PermissionError, "symbolic links"):
+            self.run_gate(output_dir=linked_parent / "evidence")
+
 
 if __name__ == "__main__":
     unittest.main()
