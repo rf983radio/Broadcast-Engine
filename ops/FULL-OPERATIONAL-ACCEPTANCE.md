@@ -16,7 +16,7 @@ The command combines eight fail-closed gates:
 
 1. Local deployment and active systemd runtime readiness (`readiness_report.py --require-running`).
 2. Runtime broadcast-rights enforcement: the playout unit must reference the configured private environment file, the gate must be explicitly enabled, and every enabled catalogue asset must have current broadcast permission for the configured territory.
-3. Freshness of both engine-state and media-library backup classes.
+3. Freshness of exactly one engine-state and one media-library backup class; duplicate, unknown, missing or stale classes fail closed.
 4. Full isolated restore of the newest state/SQLite bundle into disposable temporary storage, followed by JSON structure, SQLite quick-check and owner-only permission verification.
 5. Full media archive verification plus isolated temporary restore and restored-content checksum checks.
 6. Authenticated local operator audit-chain verification.

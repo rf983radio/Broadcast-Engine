@@ -10,7 +10,7 @@ from unittest.mock import Mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backup_bundle import create_bundle
 from backup_recovery_drill import run_recovery_drill
-from full_operational_acceptance import STATE_NAME, _api_get, _newest, run_operational_acceptance
+from full_operational_acceptance import STATE_NAME, _api_get, _backup_classes_fresh, _newest, run_operational_acceptance
 
 
 class FullOperationalAcceptanceTests(unittest.TestCase):
@@ -99,6 +99,44 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
         self.assertEqual(result["decision"], "NO_GO")
         self.assertEqual(self.release.call_count, 0)
         self.assertFalse(next(x for x in result["checks"] if x["name"] == "backup_freshness")["ok"])
+
+    def test_backup_freshness_requires_exactly_one_of_each_backup_class(self):
+        invalid_reports = [
+            {"state": "healthy", "items": [
+                {"kind": "engine_state", "status": "fresh"},
+                {"kind": "engine_state", "status": "fresh"},
+            ]},
+            {"state": "healthy", "items": [
+                {"kind": "engine_state", "status": "fresh"},
+                {"kind": "unknown", "status": "fresh"},
+            ]},
+            {"state": "healthy", "items": [
+                {"kind": "engine_state", "status": "fresh"},
+            ]},
+            {"state": "healthy", "items": [
+                {"kind": "engine_state", "status": "fresh"},
+                {"kind": "media_library", "status": "stale"},
+            ]},
+            {"state": "degraded", "items": [
+                {"kind": "engine_state", "status": "fresh"},
+                {"kind": "media_library", "status": "fresh"},
+            ]},
+        ]
+        for report in invalid_reports:
+            with self.subTest(report=report):
+                self.assertFalse(_backup_classes_fresh(report))
+                result = self.run_gate(backup_status_fn=lambda **kwargs: report)
+                self.assertEqual(result["decision"], "NO_GO")
+                self.assertEqual(self.release.call_count, 0)
+
+    def test_backup_freshness_accepts_exact_state_and_media_classes(self):
+        self.assertTrue(_backup_classes_fresh({
+            "state": "healthy",
+            "items": [
+                {"kind": "engine_state", "status": "fresh"},
+                {"kind": "media_library", "status": "fresh"},
+            ],
+        }))
 
     def test_missing_state_archive_fails_even_if_freshness_api_claims_healthy(self):
         next(self.state.iterdir()).unlink()

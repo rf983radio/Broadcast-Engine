@@ -131,6 +131,24 @@ def _check(name: str, ok: bool, detail: str, **extra) -> dict:
     return {"name": name, "ok": bool(ok), "detail": detail, **extra}
 
 
+def _backup_classes_fresh(report: dict) -> bool:
+    """Require exactly one fresh state backup and one fresh media backup."""
+    if not isinstance(report, dict) or report.get("state") != "healthy":
+        return False
+    items = report.get("items")
+    if not isinstance(items, list) or len(items) != 2:
+        return False
+    kinds = []
+    for item in items:
+        if not isinstance(item, dict) or item.get("status") != "fresh":
+            return False
+        kind = item.get("kind")
+        if not isinstance(kind, str):
+            return False
+        kinds.append(kind)
+    return len(set(kinds)) == 2 and set(kinds) == {"engine_state", "media_library"}
+
+
 def run_operational_acceptance(
     *,
     stream_url: str,
@@ -202,10 +220,7 @@ def run_operational_acceptance(
         backups = backup_status_fn(state_dir=state_dir, media_dir=media_backup_dir)
         _write_json(run_dir / "backup-freshness.json", backups)
         artifacts["backup_freshness"] = run_dir / "backup-freshness.json"
-        fresh = backups.get("state") == "healthy" and all(
-            isinstance(item, dict) and item.get("status") == "fresh"
-            for item in backups.get("items", [])
-        ) and len(backups.get("items", [])) == 2
+        fresh = _backup_classes_fresh(backups)
         checks.append(_check("backup_freshness", fresh,
                              "both local backup classes are fresh" if fresh
                              else "one or more local backup classes are missing, stale or unavailable"))
