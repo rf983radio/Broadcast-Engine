@@ -92,7 +92,7 @@ def probe_website(url: str, *, timeout: int = _TIMEOUT_SECONDS, opener=_open_htt
         add("public_website_response_size", size_ok,
             "HTML response stayed within the 1 MiB probe limit" if size_ok
             else "HTML response exceeded the 1 MiB probe limit")
-        html_ok = size_ok and bool(re.search(rb"<\\s*(?:!doctype\\s+html|html)\\b", body, re.I))
+        html_ok = size_ok and bool(re.search(rb"<\s*(?:!doctype\s+html|html)\b", body, re.I))
         add("public_website_document", html_ok,
             "response contains an HTML document" if html_ok
             else "response body is empty, oversized or does not contain an HTML document")
