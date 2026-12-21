@@ -29,7 +29,7 @@ def _private_regular_file(path: Path, *, max_bytes: int | None = None) -> tuple[
         return False, type(exc).__name__
     if not stat.S_ISREG(metadata.st_mode):
         return False, "not a regular non-symlink file"
-    if stat.S_IMODE(metadata.st_mode) & 0o027:
+    if stat.S_IMODE(metadata.st_mode) & 0o077:
         return False, "group-write or world permissions are present"
     if max_bytes is not None and metadata.st_size > max_bytes:
         return False, "file exceeds the configured safety limit"
