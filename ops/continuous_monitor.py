@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
+import math
 import os
 import signal
 import sys
@@ -12,6 +14,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,6 +23,10 @@ from playout_status import RuntimeStatus
 from stream_probe import probe_stream
 
 RUNNING = True
+DEFAULT_STATUS_PATH = "/var/lib/rf983/playout-status.json"
+DEFAULT_CONTROL_URL = "http://127.0.0.1:8783/health"
+DEFAULT_TIMEOUT = 8.0
+DEFAULT_MAX_STATUS_AGE = 30
 
 
 def _stop(_signum, _frame):
@@ -29,6 +36,49 @@ def _stop(_signum, _frame):
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _bounded_float(raw: str, *, minimum: float, maximum: float) -> float:
+    value = float(raw)
+    if not math.isfinite(value) or not minimum <= value <= maximum:
+        raise ValueError("outside_allowed_range")
+    return value
+
+
+def _bounded_int(raw: str, *, minimum: int, maximum: int) -> int:
+    # Reject fractional, boolean-like and whitespace-only values explicitly.
+    value = int(raw)
+    if str(raw).strip() not in {str(value), f"+{value}"}:
+        raise ValueError("not_an_integer")
+    if not minimum <= value <= maximum:
+        raise ValueError("outside_allowed_range")
+    return value
+
+
+def _valid_http_url(value: str, *, loopback_only: bool = False) -> bool:
+    """Accept credential-free HTTP(S) URLs; the control API must remain local."""
+    try:
+        parsed = urlsplit(value)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            return False
+        if parsed.username is not None or parsed.password is not None:
+            return False
+        if parsed.query or parsed.fragment:
+            return False
+        # Accessing .port also validates malformed and out-of-range ports.
+        if parsed.port is not None and not 1 <= parsed.port <= 65535:
+            return False
+        if loopback_only:
+            host = parsed.hostname.lower().rstrip(".")
+            if host == "localhost":
+                return True
+            try:
+                return ipaddress.ip_address(host).is_loopback
+            except ValueError:
+                return False
+        return True
+    except (TypeError, ValueError):
+        return False
 
 
 def probe_control(url: str, timeout: float = 4.0) -> dict:
@@ -70,29 +120,67 @@ def evaluate_snapshot(runtime: dict, control: dict, stream: dict) -> dict:
 def run_once(env: dict[str, str] | None = None, *,
              control_probe_fn: Callable = probe_control,
              stream_probe_fn: Callable = probe_stream) -> dict:
+    """Run one bounded monitoring cycle; bad configuration is a reported failure."""
     config = dict(os.environ if env is None else env)
-    status_path = config.get("RF983_PLAYOUT_STATUS_FILE", "/var/lib/rf983/playout-status.json")
-    control_url = config.get("RF983_MONITOR_CONTROL_URL", "http://127.0.0.1:8783/health")
+    status_path = config.get("RF983_PLAYOUT_STATUS_FILE", DEFAULT_STATUS_PATH).strip()
+    control_url = config.get("RF983_MONITOR_CONTROL_URL", DEFAULT_CONTROL_URL).strip()
     stream_url = config.get("RF983_PUBLIC_STREAM_URL", "").strip()
-    timeout = float(config.get("RF983_MONITOR_TIMEOUT", "8"))
-    runtime = RuntimeStatus.read(status_path, stale_after_seconds=int(config.get("RF983_MONITOR_MAX_STATUS_AGE", "30")))
-    control = control_probe_fn(control_url, timeout=min(timeout, 5.0))
-    if stream_url:
+    config_errors: list[str] = []
+
+    try:
+        timeout = _bounded_float(config.get("RF983_MONITOR_TIMEOUT", str(DEFAULT_TIMEOUT)),
+                                 minimum=1.0, maximum=60.0)
+    except (TypeError, ValueError, OverflowError):
+        timeout = DEFAULT_TIMEOUT
+        config_errors.append("monitor_timeout_invalid")
+
+    try:
+        max_status_age = _bounded_int(config.get("RF983_MONITOR_MAX_STATUS_AGE", str(DEFAULT_MAX_STATUS_AGE)),
+                                      minimum=5, maximum=600)
+    except (TypeError, ValueError, OverflowError):
+        max_status_age = DEFAULT_MAX_STATUS_AGE
+        config_errors.append("heartbeat_age_invalid")
+
+    if not status_path or not Path(status_path).is_absolute():
+        config_errors.append("heartbeat_path_invalid")
+        runtime = {"state": "unknown", "stale": True}
+    else:
+        try:
+            runtime = RuntimeStatus.read(status_path, stale_after_seconds=max_status_age)
+        except (OSError, ValueError, TypeError):
+            runtime = {"state": "unknown", "stale": True}
+            config_errors.append("heartbeat_unreadable")
+
+    if not _valid_http_url(control_url, loopback_only=True):
+        config_errors.append("control_url_invalid")
+        control = {"ok": False, "detail": "control endpoint configuration is invalid"}
+    else:
+        control = control_probe_fn(control_url, timeout=min(timeout, 5.0))
+
+    if not stream_url:
+        stream = {"ok": False, "message": "not configured"}
+    elif not _valid_http_url(stream_url):
+        config_errors.append("public_stream_url_invalid")
+        stream = {"ok": False, "message": "public stream endpoint configuration is invalid"}
+    else:
         try:
             stream = stream_probe_fn(stream_url, timeout=timeout, max_bytes=32768)
         except Exception as exc:
             stream = {"ok": False, "message": type(exc).__name__}
-    else:
-        stream = {"ok": False, "message": "not configured"}
+
     report = evaluate_snapshot(runtime, control, stream)
-    report["checks"][0]["detail"] = (
-        "fresh playing heartbeat" if report["checks"][0]["ok"]
-        else "playout heartbeat is stale or not playing"
-    )
+    report["checks"].append({
+        "name": "monitor_configuration",
+        "ok": not config_errors,
+        "detail": "monitor configuration is valid" if not config_errors
+        else "invalid monitor configuration: " + ", ".join(sorted(set(config_errors))),
+    })
+    report["ok"] = all(item["ok"] for item in report["checks"])
+    report["status"] = "healthy" if report["ok"] else "degraded"
     report["configuration"] = {
-        "control_endpoint_configured": bool(control_url),
-        "public_stream_configured": bool(stream_url),
-        "runtime_status_configured": bool(status_path),
+        "control_endpoint_configured": _valid_http_url(control_url, loopback_only=True),
+        "public_stream_configured": bool(stream_url) and _valid_http_url(stream_url),
+        "runtime_status_configured": bool(status_path) and Path(status_path).is_absolute(),
     }
     return report
 
