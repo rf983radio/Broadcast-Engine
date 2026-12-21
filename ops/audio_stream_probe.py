@@ -72,12 +72,18 @@ def probe_stream(
 ) -> dict:
     """Decode one HTTP(S) stream sample; never include the URL in the report."""
     parsed = urlsplit(url)
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        raise ValueError("stream URL must be an absolute HTTP or HTTPS URL")
+    if parsed.scheme != "https" or not parsed.hostname:
+        raise ValueError("public stream URL must be an absolute HTTPS URL")
     if parsed.username or parsed.password:
         raise ValueError("stream URL must not contain embedded credentials")
-    if parsed.fragment:
-        raise ValueError("stream URL must not contain a fragment")
+    if parsed.query or parsed.fragment:
+        raise ValueError("stream URL must not contain a query string or fragment")
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError("stream URL contains an invalid port") from exc
+    if port not in (None, 443):
+        raise ValueError("public stream URL must use standard HTTPS port 443")
     if not 1 <= duration <= 86400:
         raise ValueError("duration must be between 1 and 86400 seconds")
     if timeout <= duration or timeout > 90000:
@@ -95,6 +101,9 @@ def probe_stream(
     command = [
         executable, "-hide_banner", "-loglevel", "info", "-nostdin",
         "-rw_timeout", str(int(timeout * 1_000_000)),
+        # Prevent redirects or malformed playlists from switching FFmpeg to
+        # local-file, device, or unrelated network protocols.
+        "-protocol_whitelist", "http,https,tcp,tls,crypto",
         "-i", url, "-t", str(duration), "-map", "0:a:0", "-vn",
         "-af", "silencedetect=noise=-50dB:d=0.5",
         "-progress", "pipe:1", "-nostats", "-f", "null", "-",
