@@ -300,3 +300,8 @@ Run `python3 ops/stream_capacity_audit.py --stream-bitrate-kbps 128 --target-lis
 ## RF983 Cloud network egress accounting
 
 Set `RF983_NETWORK_INTERFACE` in `/etc/rf983/rf983.env` to the real outbound interface and enable the installed `rf983-egress.timer` to sample local TX counters every 15 minutes. The one-shot service runs as `rf983`, writes its private state under `/var/lib/rf983`, and is included in host bootstrap plus both static and effective systemd audits. It measures all traffic on the interface, not only RF983 audio; the 30-day projection is not measured billing usage or quota enforcement. See [Network egress monitor](NETWORK-EGRESS-MONITOR.md).
+
+
+## Unified RF983 Cloud egress readiness
+
+Run `python3 ops/readiness_report.py --audit-cloud-egress --cloud-egress-interface eth0 --cloud-egress-usable-uplink-kbps MEASURED_KBPS --json` to include fresh local TX-counter evidence and measured-uplink listener-capacity planning in the unified fail-closed readiness report. Use the actual outbound interface and the same state file configured for the egress monitor. The first sample is only a baseline; run the monitor again after a fresh interval. The default maximum sample age is 15 minutes. This check is read-only and does not prove concurrent listener capacity, billing/quota status, public audio or uptime.
