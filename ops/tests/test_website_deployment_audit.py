@@ -1,0 +1,145 @@
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from website_deployment_audit import audit_site
+
+
+class WebsiteDeploymentAuditTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        (self.root / "media").mkdir()
+        (self.root / "media" / "texture.svg").write_text("<svg/>", encoding="utf-8")
+        (self.root / "index.html").write_text(
+            '<!doctype html><html><head><link rel="stylesheet" href="styles.css">'
+            '<link rel="manifest" href="manifest.webmanifest">'
+            '<script src="config.js"></script><script src="app.js"></script>'
+            '</head><body><img src="media/texture.svg"></body></html>',
+            encoding="utf-8",
+        )
+        (self.root / "styles.css").write_text(
+            'body { background-image: url("media/texture.svg"); }',
+            encoding="utf-8",
+        )
+        (self.root / "manifest.webmanifest").write_text("{}", encoding="utf-8")
+        (self.root / "app.js").write_text("void 0;", encoding="utf-8")
+        self.write_config()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def write_config(self, stream="https://radio.rf983.in/stream",
+                     api="https://radio.rf983.in"):
+        (self.root / "config.js").write_text(
+            "window.RF983_CONFIG = Object.freeze({\n"
+            f' streamUrl: "{stream}",\n apiBaseUrl: "{api}",\n'
+            " statusPollMs: 15000, contentPollMs: 300000\n});\n",
+            encoding="utf-8",
+        )
+
+    def test_complete_local_site_and_https_endpoints_pass(self):
+        report = audit_site(self.root)
+        self.assertTrue(report["ok"])
+        self.assertEqual(report["decision"], "GO")
+        self.assertEqual(report["summary"]["failed"], 0)
+
+    def test_unconfigured_endpoint_blocks_launch(self):
+        self.write_config(stream="", api="")
+        report = audit_site(self.root)
+        self.assertFalse(report["ok"])
+        endpoint = next(x for x in report["checks"] if x["name"] == "public_endpoint_configuration")
+        self.assertFalse(endpoint["ok"])
+
+    def test_http_endpoint_is_rejected(self):
+        self.write_config(stream="http://radio.rf983.in/stream")
+        self.assertFalse(audit_site(self.root)["ok"])
+
+    def test_embedded_credentials_are_rejected(self):
+        self.write_config(stream="https://source:secret@radio.rf983.in/stream")
+        self.assertFalse(audit_site(self.root)["ok"])
+
+    def test_placeholder_hostname_is_rejected(self):
+        self.write_config(api="https://radio.example/health")
+        self.assertFalse(audit_site(self.root)["ok"])
+
+    def test_private_ip_endpoint_is_rejected(self):
+        self.write_config(api="https://192.168.1.10")
+        self.assertFalse(audit_site(self.root)["ok"])
+
+    def test_external_script_dependency_is_rejected(self):
+        index = (self.root / "index.html").read_text(encoding="utf-8")
+        index = index.replace("</head>", '<script src="https://cdn.example.net/app.js"></script></head>')
+        (self.root / "index.html").write_text(index, encoding="utf-8")
+        self.assertFalse(audit_site(self.root)["ok"])
+
+    def test_missing_local_asset_is_rejected(self):
+        index = (self.root / "index.html").read_text(encoding="utf-8")
+        index = index.replace('src="app.js"', 'src="missing.js"')
+        (self.root / "index.html").write_text(index, encoding="utf-8")
+        self.assertFalse(audit_site(self.root)["ok"])
+
+    def test_css_external_resource_is_rejected(self):
+        (self.root / "styles.css").write_text(
+            'body { background: url("https://assets.example.net/bg.png"); }',
+            encoding="utf-8",
+        )
+        self.assertFalse(audit_site(self.root)["ok"])
+
+    def test_css_data_uri_is_allowed_without_external_dependency(self):
+        (self.root / "styles.css").write_text(
+            'body { background: url("data:image/svg+xml,%3Csvg/%3E"); }',
+            encoding="utf-8",
+        )
+        self.assertTrue(audit_site(self.root)["ok"])
+
+    def test_symlinked_asset_is_rejected(self):
+        target = self.root / "outside.js"
+        target.write_text("void 0;", encoding="utf-8")
+        link = self.root / "linked.js"
+        try:
+            link.symlink_to(target)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks are unavailable")
+        index = (self.root / "index.html").read_text(encoding="utf-8")
+        index = index.replace('src="app.js"', 'src="linked.js"')
+        (self.root / "index.html").write_text(index, encoding="utf-8")
+        self.assertFalse(audit_site(self.root)["ok"])
+
+    def test_path_traversal_resource_is_rejected(self):
+        index = (self.root / "index.html").read_text(encoding="utf-8")
+        index = index.replace('src="app.js"', 'src="../outside.js"')
+        (self.root / "index.html").write_text(index, encoding="utf-8")
+        self.assertFalse(audit_site(self.root)["ok"])
+
+    def test_public_config_rejects_credential_like_key(self):
+        self.write_config()
+        (self.root / "config.js").write_text(
+            'window.RF983_CONFIG = { streamUrl: "https://radio.rf983.in/stream", '
+            'apiBaseUrl: "https://radio.rf983.in", token: "do-not-publish" };',
+            encoding="utf-8",
+        )
+        report = audit_site(self.root)
+        check = next(x for x in report["checks"] if x["name"] == "public_config_secret_hygiene")
+        self.assertFalse(check["ok"])
+        self.assertNotIn("do-not-publish", json.dumps(report))
+
+    def test_missing_required_file_blocks_resource_graph(self):
+        (self.root / "styles.css").unlink()
+        report = audit_site(self.root)
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["decision"], "NO_GO")
+
+    def test_report_does_not_echo_configured_urls(self):
+        report = audit_site(self.root)
+        rendered = json.dumps(report)
+        self.assertNotIn("radio.rf983.in", rendered)
+        self.assertNotIn("/stream", rendered)
+
+
+if __name__ == "__main__":
+    unittest.main()
