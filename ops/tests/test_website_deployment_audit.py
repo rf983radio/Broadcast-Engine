@@ -48,6 +48,24 @@ class WebsiteDeploymentAuditTests(unittest.TestCase):
         self.assertEqual(report["decision"], "GO")
         self.assertEqual(report["summary"]["failed"], 0)
 
+    def test_expected_stream_url_must_match_public_player_config(self):
+        self.assertTrue(audit_site(
+            self.root, expected_stream_url="https://radio.rf983.in/stream"
+        )["ok"])
+        report = audit_site(
+            self.root, expected_stream_url="https://other.rf983.in/stream"
+        )
+        self.assertFalse(report["ok"])
+        check = next(x for x in report["checks"] if x["name"] == "public_stream_endpoint_alignment")
+        self.assertFalse(check["ok"])
+        self.assertNotIn("other.rf983.in", json.dumps(report))
+
+    def test_missing_server_stream_url_blocks_alignment(self):
+        report = audit_site(self.root, expected_stream_url="")
+        self.assertFalse(report["ok"])
+        check = next(x for x in report["checks"] if x["name"] == "public_stream_endpoint_alignment")
+        self.assertFalse(check["ok"])
+
     def test_unconfigured_endpoint_blocks_launch(self):
         self.write_config(stream="", api="")
         report = audit_site(self.root)
