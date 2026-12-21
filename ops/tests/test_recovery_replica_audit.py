@@ -1,37 +1,47 @@
 import os
+import sqlite3
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from backup_bundle import create_bundle
+from media_backup import create_media_backup
 from recovery_replica_audit import audit_recovery_replica
 
 
 class RecoveryReplicaAuditTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
         self.state = self.root / "state"
         self.media = self.root / "media"
         self.replica = self.root / "replica"
-        for path in (self.state, self.media, self.replica):
-            path.mkdir()
-        self.now = datetime(2026, 12, 21, 12, tzinfo=timezone.utc)
-        self.state_name = "rf983-backup-20261221T110000000000Z.zip"
-        self.media_name = "rf983-media-20261221T110000000000Z.tar"
-        (self.state / self.state_name).write_bytes(b"state archive bytes")
-        (self.media / self.media_name).write_bytes(b"media archive bytes")
-        for source in (self.state / self.state_name, self.media / self.media_name):
-            os.utime(source, (self.now.timestamp() - 3600, self.now.timestamp() - 3600))
+        self.state.mkdir()
+        self.media.mkdir()
+        self.replica.mkdir()
+        self.data = self.root / "data"
+        self.data.mkdir()
+        self.library = self.root / "library"
+        self.library.mkdir()
+        state_file = self.data / "state.json"
+        state_file.write_text('{"now_playing": {}}', encoding="utf-8")
+        database = self.data / "automation.sqlite3"
+        with sqlite3.connect(database) as db:
+            db.execute("CREATE TABLE tracks (id TEXT PRIMARY KEY, title TEXT)")
+            db.execute("INSERT INTO tracks VALUES ('one', 'Fixture')")
+        (self.library / "track.mp3").write_bytes(b"RF983 media fixture")
+        self.state_archive = create_bundle(state_file, database, self.state)
+        self.media_archive = create_media_backup(self.library, self.media)
+        self.now = datetime.now(timezone.utc)
+        for source in (self.state_archive, self.media_archive):
             target = self.replica / source.name
             target.write_bytes(source.read_bytes())
             if os.name == "posix":
                 target.chmod(0o600)
-
-    def tearDown(self):
-        self.tmp.cleanup()
 
     def audit(self, **kwargs):
         options = dict(
@@ -42,71 +52,88 @@ class RecoveryReplicaAuditTests(unittest.TestCase):
         options.update(kwargs)
         return audit_recovery_replica(self.state, self.media, self.replica, **options)
 
-    def test_matching_fresh_archives_on_separate_mount_pass(self):
+    def check(self, report, name):
+        return next(item for item in report["checks"] if item["name"] == name)
+
+    def test_matching_fresh_valid_archives_on_separate_mount_pass(self):
         report = self.audit()
-        self.assertTrue(report["ok"])
+        self.assertTrue(report["ok"], report)
         self.assertEqual(report["decision"], "GO")
         self.assertEqual(report["summary"], {"passed": 8, "failed": 0, "total": 8})
 
     def test_unmounted_replica_fails_closed(self):
         report = self.audit(is_mount_fn=lambda path: False)
         self.assertFalse(report["ok"])
-        self.assertFalse(next(x for x in report["checks"] if x["name"] == "replica_is_mountpoint")["ok"])
+        self.assertFalse(self.check(report, "replica_is_mountpoint")["ok"])
 
     def test_same_device_fails_closed(self):
         report = self.audit(device_id_fn=lambda path: 1)
         self.assertFalse(report["ok"])
-        self.assertFalse(next(x for x in report["checks"] if x["name"] == "replica_device_separation")["ok"])
+        self.assertFalse(self.check(report, "replica_device_separation")["ok"])
 
     def test_missing_state_replica_fails_closed(self):
-        (self.replica / self.state_name).unlink()
+        (self.replica / self.state_archive.name).unlink()
         report = self.audit()
         self.assertFalse(report["ok"])
-        self.assertFalse(next(x for x in report["checks"] if x["name"] == "state_replica_match")["ok"])
+        self.assertFalse(self.check(report, "state_replica_match")["ok"])
 
     def test_tampered_media_replica_fails_checksum(self):
-        (self.replica / self.media_name).write_bytes(b"tampered")
+        (self.replica / self.media_archive.name).write_bytes(b"tampered")
         report = self.audit()
         self.assertFalse(report["ok"])
-        self.assertFalse(next(x for x in report["checks"] if x["name"] == "media_replica_match")["ok"])
+        self.assertFalse(self.check(report, "media_replica_match")["ok"])
 
-    def test_stale_source_fails_freshness(self):
-        source = self.state / self.state_name
-        old = self.now.timestamp() - 200 * 3600
-        os.utime(source, (old, old))
+    def test_corrupt_source_state_archive_fails_even_when_replica_matches(self):
+        corrupt = b"not a valid RF983 state ZIP"
+        self.state_archive.write_bytes(corrupt)
+        (self.replica / self.state_archive.name).write_bytes(corrupt)
         report = self.audit()
         self.assertFalse(report["ok"])
-        self.assertFalse(next(x for x in report["checks"] if x["name"] == "state_freshness")["ok"])
+        self.assertFalse(self.check(report, "state_source_archive")["ok"])
+        self.assertFalse(self.check(report, "state_replica_match")["ok"])
 
-    def test_future_dated_source_fails_freshness(self):
-        source = self.media / self.media_name
-        future = self.now.timestamp() + 120
-        os.utime(source, (future, future))
+    def test_corrupt_source_media_archive_fails_even_when_replica_matches(self):
+        corrupt = b"not a valid RF983 media TAR"
+        self.media_archive.write_bytes(corrupt)
+        (self.replica / self.media_archive.name).write_bytes(corrupt)
         report = self.audit()
         self.assertFalse(report["ok"])
-        self.assertFalse(next(x for x in report["checks"] if x["name"] == "media_freshness")["ok"])
+        self.assertFalse(self.check(report, "media_source_archive")["ok"])
+        self.assertFalse(self.check(report, "media_replica_match")["ok"])
+
+    def test_stale_manifest_fails_freshness(self):
+        report = self.audit(now=self.now + timedelta(hours=200))
+        self.assertFalse(report["ok"])
+        self.assertFalse(self.check(report, "state_freshness")["ok"])
+        self.assertFalse(self.check(report, "media_freshness")["ok"])
+
+    def test_future_dated_manifest_fails_freshness(self):
+        report = self.audit(now=self.now - timedelta(minutes=2))
+        self.assertFalse(report["ok"])
+        self.assertFalse(self.check(report, "state_freshness")["ok"])
+        self.assertFalse(self.check(report, "media_freshness")["ok"])
 
     @unittest.skipUnless(os.name == "posix", "POSIX permission semantics required")
     def test_world_readable_replica_fails_closed(self):
-        target = self.replica / self.state_name
+        target = self.replica / self.state_archive.name
         target.chmod(0o644)
         report = self.audit()
         self.assertFalse(report["ok"])
-        self.assertFalse(next(x for x in report["checks"] if x["name"] == "state_replica_match")["ok"])
+        self.assertFalse(self.check(report, "state_replica_match")["ok"])
 
     def test_symlinked_replica_file_fails_closed(self):
-        target = self.replica / self.state_name
+        target = self.replica / self.state_archive.name
         target.unlink()
-        target.symlink_to(self.state / self.state_name)
+        target.symlink_to(self.state_archive)
         report = self.audit()
         self.assertFalse(report["ok"])
-        self.assertFalse(next(x for x in report["checks"] if x["name"] == "state_replica_match")["ok"])
+        self.assertFalse(self.check(report, "state_replica_match")["ok"])
 
     def test_missing_source_fails_closed(self):
-        (self.media / self.media_name).unlink()
+        self.media_archive.unlink()
         report = self.audit()
         self.assertFalse(report["ok"])
-        self.assertFalse(next(x for x in report["checks"] if x["name"] == "media_source_archive")["ok"])
+        self.assertFalse(self.check(report, "media_source_archive")["ok"])
 
     def test_invalid_freshness_window_is_rejected(self):
         with self.assertRaises(ValueError):
