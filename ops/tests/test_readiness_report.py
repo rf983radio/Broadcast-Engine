@@ -105,7 +105,7 @@ class ReadinessReportTests(unittest.TestCase):
             )
             self.assertIn("runtime_services", report["sections"])
             self.assertFalse(report["ready"])
-            self.assertEqual(report["schema_version"], 4)
+            self.assertEqual(report["schema_version"], 5)
 
     def test_runtime_section_is_omitted_before_activation(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -192,6 +192,54 @@ class ReadinessReportTests(unittest.TestCase):
             )
             self.assertNotIn("persistent_storage", report["sections"])
             self.assertNotIn("media_backup_policy", report["sections"])
+
+
+    def test_optional_stream_capacity_audit_is_integrated_and_blocks_when_insufficient(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rf983.env"
+            path.write_text("RF983_HOST=127.0.0.1\\n", encoding="utf-8")
+            path.chmod(0o640)
+            seen = {}
+            def capacity(**values):
+                seen.update(values)
+                return {"ready": False, "checks": [
+                    {"name": "target_listener_capacity", "ok": False, "detail": "capacity shortfall"}]}
+            report = collect_readiness(
+                env_file=path, unit_dir=directory, process_env={},
+                host_check=lambda env: {"ready": True, "checks": []},
+                deployment_check=lambda env, check_filesystem: [],
+                units_check=lambda directory: {"ready": True, "checks": []},
+                icecast_check=lambda path, source_url: {"ready": True, "checks": []},
+                audit_stream_capacity_enabled=True, stream_capacity_check=capacity,
+                stream_bitrate_kbps=192, stream_target_listeners=40,
+                stream_usable_uplink_kbps=4000,
+                stream_protocol_overhead_percent=6, stream_reserve_percent=25,
+            )
+            self.assertIn("stream_capacity", report["sections"])
+            self.assertFalse(report["ready"])
+            self.assertEqual(report["schema_version"], 5)
+            self.assertEqual(seen["stream_bitrate_kbps"], 192)
+            self.assertEqual(seen["target_listeners"], 40)
+            self.assertEqual(seen["usable_uplink_kbps"], 4000)
+            self.assertEqual(seen["protocol_overhead_percent"], 6)
+            self.assertEqual(seen["reserve_percent"], 25)
+
+    def test_stream_capacity_audit_is_opt_in(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rf983.env"
+            path.write_text("RF983_HOST=127.0.0.1\\n", encoding="utf-8")
+            path.chmod(0o640)
+            def unexpected(**kwargs):
+                raise AssertionError("capacity audit should not run")
+            report = collect_readiness(
+                env_file=path, unit_dir=directory, process_env={},
+                host_check=lambda env: {"ready": True, "checks": []},
+                deployment_check=lambda env, check_filesystem: [],
+                units_check=lambda directory: {"ready": True, "checks": []},
+                icecast_check=lambda path, source_url: {"ready": True, "checks": []},
+                stream_capacity_check=unexpected,
+            )
+            self.assertNotIn("stream_capacity", report["sections"])
 
 
 if __name__ == "__main__":
