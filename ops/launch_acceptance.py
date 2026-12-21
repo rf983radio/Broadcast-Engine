@@ -22,6 +22,7 @@ if str(OPS) not in sys.path:
     sys.path.insert(0, str(OPS))
 
 from website_deployment_audit import audit_site
+from public_website_probe import probe_website
 from full_operational_acceptance import run_operational_acceptance
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -112,6 +113,7 @@ def run_launch_acceptance(
     listeners: int = 5,
     audio_seconds: int = 30,
     site_audit_fn: Callable[[Path], dict] = audit_site,
+    website_probe_fn: Callable[..., dict] = probe_website,
     operational_fn: Callable[..., dict] = run_operational_acceptance,
 ) -> dict:
     """Gate the expensive live acceptance sequence on a clean deployed site."""
@@ -143,8 +145,56 @@ def run_launch_acceptance(
         if website_ok else "deployed website static audit failed; live acceptance was not started",
     })
 
-    operational: dict
+    live_website: dict
     if website_ok:
+        public_url = environment.get("RF983_PUBLIC_WEBSITE_URL", "").strip()
+        try:
+            if not public_url:
+                raise ValueError("RF983_PUBLIC_WEBSITE_URL is required")
+            live_website = website_probe_fn(public_url)
+            live_checks, live_counts, live_ok = _validated_checks(live_website, "live public website")
+            live_website = {
+                "ok": live_ok,
+                "decision": "GO" if live_ok else "NO_GO",
+                "summary": live_counts,
+                "checks": live_checks,
+                "scope": "point-in-time public HTTPS reachability and HTML response",
+            }
+        except Exception as exc:
+            live_website = {
+                "ok": False,
+                "decision": "NO_GO",
+                "summary": {"passed": 0, "failed": 1, "total": 1},
+                "checks": [{
+                    "name": "public_website_live_probe",
+                    "ok": False,
+                    "detail": "public website probe could not complete (" + type(exc).__name__ + ")",
+                }],
+                "scope": "point-in-time public HTTPS reachability and HTML response",
+            }
+    else:
+        live_website = {
+            "ok": False,
+            "decision": "NO_GO",
+            "skipped": True,
+            "summary": {"passed": 0, "failed": 1, "total": 1},
+            "checks": [{
+                "name": "public_website_live_probe",
+                "ok": False,
+                "detail": "not run because the static website audit failed",
+            }],
+            "scope": "point-in-time public HTTPS reachability and HTML response",
+        }
+
+    checks.append({
+        "name": "public_website_live_reachability",
+        "ok": live_website["ok"],
+        "detail": "public website HTTPS probe passed"
+        if live_website["ok"] else "public website HTTPS probe failed; operational acceptance was not started",
+    })
+
+    operational: dict
+    if website_ok and live_website["ok"]:
         try:
             operational = _summary(operational_fn(
                 stream_url=environment.get("STREAM_URL", ""),
@@ -172,12 +222,12 @@ def run_launch_acceptance(
             "ok": False,
             "decision": "NO_GO",
             "skipped": True,
-            "reason": "website deployment audit did not pass",
+            "reason": "static or live public website acceptance did not pass",
             "summary": {"passed": 0, "failed": 1, "total": 1},
             "checks": [{
                 "name": "operational_acceptance",
                 "ok": False,
-                "detail": "not run because the deployed website is not launch-ready",
+                "detail": "not run because static or live public website acceptance did not pass",
             }],
             "artifacts": [],
         }
@@ -197,6 +247,7 @@ def run_launch_acceptance(
         "summary": {"passed": len(checks) - failed, "failed": failed, "total": len(checks)},
         "checks": checks,
         "website_deployment": website,
+        "public_website_live": live_website,
         "operational_acceptance": operational,
         "scope": (
             "point-in-time launch acceptance; read-only with respect to service lifecycle and deployment; "
