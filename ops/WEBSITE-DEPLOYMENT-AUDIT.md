@@ -1,0 +1,57 @@
+# RF983 RADIO — public website deployment audit
+
+Run this check against the **deployed website document root** after copying the
+website build and configuring its public endpoints. It is a launch prerequisite
+in addition to (not a replacement for) the local host readiness and public
+stream release gates.
+
+## Run
+
+~~~sh
+sudo -u rf983 python3 /opt/rf983/Broadcast-Engine/ops/website_deployment_audit.py \
+  --site-root /var/www/rf983 --json
+~~~
+
+Replace /var/www/rf983 with the actual document root used by the RF983 Nginx
+site. The command is read-only and returns exit status 0 for GO, 1 for NO_GO,
+and 2 when the audit cannot run.
+
+## What it checks
+
+- Required deployed files: index.html, config.js and styles.css.
+- Local HTML script, stylesheet, icon, manifest, image, audio and video
+  references resolve to regular files beneath the document root.
+- CSS url(...) and @import references do not introduce missing files,
+  path traversal or third-party hosted assets. Inline data: resources are
+  permitted.
+- streamUrl and apiBaseUrl are configured as HTTPS endpoints, without
+  embedded credentials, query strings, fragments, private/non-global IP
+  addresses or obvious placeholder hostnames.
+- apiBaseUrl is origin-only because the public website appends its own
+  /api/live, /api/public/schedule and /api/public/news routes.
+- Browser-delivered configuration contains no credential-like property names
+  such as password, token, secret, API key or authorization.
+
+The JSON report is redacted: it does not echo configured URLs, hostnames,
+credentials or local filesystem paths.
+
+## Required configuration
+
+Configure config.js only after the actual RF983-controlled public listener
+and public API routes are deployed. Use the HTTPS public listener URL for
+streamUrl and the HTTPS API origin for apiBaseUrl. Never put the Icecast
+source password, operator token, private API credentials or other secrets in
+config.js; browser-delivered files are public.
+
+## Limits
+
+This static audit does not resolve DNS, contact either endpoint, prove domain
+ownership, validate a live TLS handshake/certificate, decode audio, verify
+CORS/API responses, test listener capacity, or certify uptime. A GO is only a
+static deployment result. Follow it with the actual host acceptance, public
+stream soak, concurrent listener smoke test, media/rights audit and independent
+FFmpeg public audio decode required by
+[Production release gate](PRODUCTION-RELEASE-GATE.md).
+
+The audit does not install or require a hosted service. It uses Python's
+standard library and runs locally on RF983-controlled infrastructure.
