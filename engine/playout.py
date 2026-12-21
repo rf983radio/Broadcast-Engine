@@ -281,6 +281,7 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
             started_recorded = False
             decoder_output_bytes = 0
             preempted = False
+            decoder_stalled = False
             last_schedule_check = time.monotonic()
             artist = ""
             language = "ml" if decision.kind == "news" else None
@@ -340,15 +341,8 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                             on_wait=watchdog.ping,
                         )
                     except DecoderStallError:
-                        print(
-                            f"Media decoder stalled for item {decision.item_id}; skipping",
-                            file=sys.stderr,
-                        )
+                        decoder_stalled = True
                         _terminate(decoder)
-                        if status:
-                            status.update("recovering", **current,
-                                          error="media_decoder_stalled",
-                                          restart_count=restart_count)
                         break
                     if not chunk:
                         break
@@ -393,13 +387,20 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                     # Put it into the existing rotation cooldown, but do not
                     # record operator/news preemptions as completed plays.
                     store.record_play(decision.item_id)
-                    reason = "media_decode_failed" if code != 0 else "media_no_audio_output"
+                    reason = ("media_decoder_stalled" if decoder_stalled else
+                              "media_decode_failed" if code != 0 else "media_no_audio_output")
                     if status:
                         status.update("recovering", **current, error=reason,
                                       restart_count=restart_count)
                     print(f"Skipping failed music item {decision.item_id}: {reason}", file=sys.stderr)
                 if preempted:
                     restart_policy.reset()
+                elif decoder_stalled:
+                    if status:
+                        status.update("recovering", **current,
+                                      error="media_decoder_stalled",
+                                      restart_count=restart_count)
+                    print(f"Media decoder stalled for item {decision.item_id}; skipping", file=sys.stderr)
                 elif code != 0:
                     if status:
                         status.update("recovering", **current,

@@ -81,8 +81,8 @@ class PlayoutCommandTests(unittest.TestCase):
             def poll(self):
                 return None
 
-        with patch("playout.select.select", return_value=([], [], [])), \\
-             patch("playout.time.monotonic", side_effect=[0.0, 0.5, 1.0]):
+        with (patch("playout.select.select", return_value=([], [], [])),
+              patch("playout.time.monotonic", side_effect=[0.0, 0.5, 1.0])):
             with self.assertRaises(DecoderStallError):
                 read_decoder_chunk(Decoder(), stall_timeout=0.75, poll_interval=0.5)
 
