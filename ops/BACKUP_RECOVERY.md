@@ -44,6 +44,25 @@ This is rollback-safe for handled process-level failures, **not a crash-atomic t
 - Passing backup tests does not prove cloud deployment, audio continuity, or 24/7 broadcast readiness.
 
 
+
+## Combined state, database and media recovery rehearsal
+
+The state/database ZIP and media TAR are separate backup artifacts. To rehearse both together without touching production paths, supply both to the isolated recovery drill:
+
+```sh
+python3 ops/backup_recovery_drill.py \
+  /var/backups/rf983/rf983-backup-YYYYMMDDTHHMMSSffffffZ.zip \
+  --media-bundle /var/backups/rf983/media/rf983-media-YYYYMMDDTHHMMSSffffffZ.tar
+python3 ops/backup_recovery_drill.py \
+  /var/backups/rf983/rf983-backup-YYYYMMDDTHHMMSSffffffZ.zip \
+  --media-bundle /var/backups/rf983/media/rf983-media-YYYYMMDDTHHMMSSffffffZ.tar \
+  --json
+```
+
+With `--media-bundle`, the drill verifies the media TAR manifest and every archived SHA-256 digest, restores the media tree into a fresh temporary directory, then hashes every restored file and checks the file-count and byte totals again. The state JSON and SQLite database are restored and checked in that same isolated rehearsal. The JSON report uses schema version 2 and scope `isolated_state_database_media_restore`; without the option, the original state/database-only schema and behavior remain unchanged.
+
+The drill does not alter the source archives, source media, production state/database, service configuration or running services. Temporary restored content is removed when the drill exits. A successful result demonstrates that these backup artifacts can be verified and restored together on the machine running the drill; it does **not** prove the host can be rebuilt, secrets/configuration can be recovered, backups survive loss of that machine, or a live stream will resume. Keep at least one separately verified copy on RF983-controlled storage outside the production host.
+
 ## Isolated recovery rehearsal
 
 Run the rehearsal against a recent state/database bundle before a planned release or recovery exercise:

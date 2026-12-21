@@ -121,6 +121,22 @@ programme content or music licensing. The watchdog does not automatically
 restart the publisher because a public listener failure may be caused by a
 network or streaming-server issue.
 
+## Combined state, database and media recovery rehearsal
+
+After creating both a state/database ZIP and a separate media TAR, rehearse them
+together without touching live data:
+
+```sh
+python3 ops/backup_recovery_drill.py /var/backups/rf983/rf983-backup-FILE.zip \
+  --media-bundle /var/backups/rf983/media/rf983-media-FILE.tar --json
+```
+
+The drill verifies both manifests, restores state, SQLite and media into a
+temporary workspace, then re-hashes the restored media files and checks file
+and byte totals. It removes the temporary restore on exit. It does not restore
+host configuration/secrets, test off-host copies or certify live broadcast
+recovery. See [Backup and recovery](BACKUP_RECOVERY.md).
+
 ## Host and recovery checks
 
 See [Part 3 Operations Runbook](PART3-OPERATIONS.md) for deployment preflight,
