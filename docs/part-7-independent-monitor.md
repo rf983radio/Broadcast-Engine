@@ -75,3 +75,23 @@ This monitor does not send email, SMS, push notifications, or third-party
 telemetry, and it does not automatically restart playout based on listener
 checks. It is an independent observer, not a failover controller. Host install,
 permissions, network reachability, and real listener tests remain necessary.
+
+## Fail-closed configuration validation
+
+Each monitoring cycle validates its configuration before probing. The heartbeat
+path must be absolute. The control API URL must use HTTP(S) and resolve to a
+loopback host (localhost, 127.0.0.1 or ::1); remote control URLs are rejected.
+The public listener URL must be HTTP(S). Neither URL may contain embedded
+credentials, a query string or a fragment. Invalid endpoints are not contacted
+and their values are never copied into the report.
+
+The monitor timeout must be finite and between 1 and 60 seconds. The maximum
+heartbeat age must be an integer between 5 and 600 seconds. Invalid values
+fall back to safe internal defaults for that cycle but add a failed
+monitor_configuration check, so the report remains degraded and the one-shot
+command exits nonzero. A failed configuration check can never be masked by
+successful probes using fallback values.
+
+This validation is intentionally local and read-only. It does not change the
+service environment, repair a bad URL, restart services or establish public
+endpoint availability.
