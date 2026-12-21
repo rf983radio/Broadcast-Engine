@@ -118,6 +118,8 @@ def recovery_decision(state: dict, active_state: str, now: float) -> dict:
         return {"eligible": False, "reason": "circuit_breaker_open",
                 "retry_after": max(0, int(WINDOW_SECONDS - (now - oldest)))}
     last = state.get("last_attempt")
+    if last is not None and float(last) > now + 30:
+        return {"eligible": False, "reason": "recovery_state_clock_invalid", "retry_after": 0}
     if last is not None:
         age = now - float(last)
         if age < MIN_ATTEMPT_SPACING_SECONDS:
