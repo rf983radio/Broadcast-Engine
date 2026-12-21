@@ -12,6 +12,7 @@ import os
 import re
 import stat
 import sys
+import time
 from pathlib import Path
 from typing import Callable, Mapping
 
@@ -24,6 +25,7 @@ from icecast_config_audit import audit_icecast_config
 from storage_layout_audit import audit_storage_layout
 from backup_policy_audit import audit_backup_policy
 from stream_capacity_audit import audit_stream_capacity
+from cloud_egress_readiness import build_cloud_egress_readiness_report, read_sample_state
 
 _ENV_KEY = re.compile(r"^[A-Z][A-Z0-9_]*$")
 
@@ -75,6 +77,28 @@ def load_environment_file(path: str | Path) -> tuple[dict[str, str], list[dict]]
     return values, checks
 
 
+def audit_cloud_egress(*, interface: str, state_file: str | Path, usable_uplink_kbps: float,
+                      sys_class_net: str | Path = '/sys/class/net', stream_bitrate_kbps: int = 128,
+                      target_listeners: int = 25, protocol_overhead_percent: float = 5.0,
+                      reserve_percent: float = 20.0, max_sample_interval_seconds: int = 900) -> dict:
+    """Read local TX counters and fail closed unless measured egress and capacity pass."""
+    try:
+        previous = read_sample_state(state_file, interface)
+        counter_path = Path(sys_class_net) / interface / 'statistics' / 'tx_bytes'
+        counter = int(counter_path.read_text(encoding='ascii').strip())
+        report = build_cloud_egress_readiness_report(
+            interface=interface, tx_bytes=counter, sampled_at=time.time(), previous_state=previous,
+            usable_uplink_kbps=usable_uplink_kbps, stream_bitrate_kbps=stream_bitrate_kbps,
+            target_listeners=target_listeners, protocol_overhead_percent=protocol_overhead_percent,
+            reserve_percent=reserve_percent, max_sample_interval_seconds=max_sample_interval_seconds)
+        return {'ready': report['ready'], 'checks': report['checks'],
+                'interface_egress': report['interface_egress'],
+                'listener_capacity': report['listener_capacity'], 'scope': report['scope']}
+    except (OSError, ValueError) as exc:
+        return {'ready': False, 'checks': [{'name': 'cloud_egress_evidence', 'ok': False,
+                'detail': 'local egress evidence unavailable or invalid (' + type(exc).__name__ + ')'}],
+                'scope': 'read-only local interface evidence; no external network requests'}
+
 def collect_readiness(
     *,
     env_file: str | Path = "/etc/rf983/rf983.env",
@@ -105,6 +129,13 @@ def collect_readiness(
     stream_protocol_overhead_percent: float = 5.0,
     stream_reserve_percent: float = 20.0,
     stream_capacity_check: Callable = audit_stream_capacity,
+    audit_cloud_egress_enabled: bool = False,
+    cloud_egress_interface: str | None = None,
+    cloud_egress_state_file: str | Path = '/var/lib/rf983/network-egress-state.json',
+    cloud_egress_usable_uplink_kbps: float | None = None,
+    cloud_egress_sys_class_net: str | Path = '/sys/class/net',
+    cloud_egress_max_sample_interval_seconds: int = 900,
+    cloud_egress_check: Callable = audit_cloud_egress,
 ) -> dict:
     file_env, file_checks = load_environment_file(env_file)
     merged_env = dict(file_env)
@@ -148,6 +179,19 @@ def collect_readiness(
             target_retention=backup_target_retention,
         )
         sections["media_backup_policy"] = backup_report
+    if audit_cloud_egress_enabled:
+        if not cloud_egress_interface or cloud_egress_usable_uplink_kbps is None:
+            cloud_report = {'ready': False, 'checks': [{'name': 'cloud_egress_configuration',
+                'ok': False, 'detail': 'interface and measured usable uplink are required'}]}
+        else:
+            cloud_report = cloud_egress_check(interface=cloud_egress_interface,
+                state_file=cloud_egress_state_file, usable_uplink_kbps=cloud_egress_usable_uplink_kbps,
+                sys_class_net=cloud_egress_sys_class_net, stream_bitrate_kbps=stream_bitrate_kbps,
+                target_listeners=stream_target_listeners,
+                protocol_overhead_percent=stream_protocol_overhead_percent,
+                reserve_percent=stream_reserve_percent,
+                max_sample_interval_seconds=cloud_egress_max_sample_interval_seconds)
+        sections['cloud_egress'] = cloud_report
     if audit_stream_capacity_enabled:
         capacity_report = stream_capacity_check(
             stream_bitrate_kbps=stream_bitrate_kbps,
@@ -203,12 +247,20 @@ def main() -> int:
     parser.add_argument("--stream-usable-uplink-kbps", type=float, help="measured sustained usable outbound capacity")
     parser.add_argument("--stream-protocol-overhead-percent", type=float, default=5.0)
     parser.add_argument("--stream-reserve-percent", type=float, default=20.0)
+    parser.add_argument("--audit-cloud-egress", action="store_true", help="require fresh local egress evidence and measured-uplink listener capacity")
+    parser.add_argument("--cloud-egress-interface", help="actual outbound Linux interface name")
+    parser.add_argument("--cloud-egress-state-file", default="/var/lib/rf983/network-egress-state.json")
+    parser.add_argument("--cloud-egress-usable-uplink-kbps", type=float, help="operator-measured sustained usable outbound capacity")
+    parser.add_argument("--cloud-egress-sys-class-net", default="/sys/class/net", help=argparse.SUPPRESS)
+    parser.add_argument("--cloud-egress-max-sample-interval-seconds", type=int, default=900)
     parser.add_argument("--json", action="store_true")
     parser.add_argument(
         "--require-running", action="store_true",
         help="also audit active/enabled runtime services and effective systemd security properties",
     )
     args = parser.parse_args()
+    if args.audit_cloud_egress and (not args.cloud_egress_interface or args.cloud_egress_usable_uplink_kbps is None):
+        parser.error('--audit-cloud-egress requires --cloud-egress-interface and --cloud-egress-usable-uplink-kbps')
     report = collect_readiness(
         env_file=args.env_file, unit_dir=args.unit_dir,
         require_running=args.require_running, icecast_config=args.icecast_config,
@@ -224,6 +276,12 @@ def main() -> int:
         stream_usable_uplink_kbps=args.stream_usable_uplink_kbps,
         stream_protocol_overhead_percent=args.stream_protocol_overhead_percent,
         stream_reserve_percent=args.stream_reserve_percent,
+        audit_cloud_egress_enabled=args.audit_cloud_egress,
+        cloud_egress_interface=args.cloud_egress_interface,
+        cloud_egress_state_file=args.cloud_egress_state_file,
+        cloud_egress_usable_uplink_kbps=args.cloud_egress_usable_uplink_kbps,
+        cloud_egress_sys_class_net=args.cloud_egress_sys_class_net,
+        cloud_egress_max_sample_interval_seconds=args.cloud_egress_max_sample_interval_seconds,
     )
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
