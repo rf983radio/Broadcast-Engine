@@ -172,8 +172,12 @@ def audit_recovery_replica(
             add(role + "_replica_match", matches,
                 "replica has identical bytes and owner-only permissions"
                 if matches else "matching replica is missing, changed, or has unsafe permissions")
-        except OSError:
-            add(role + "_replica_match", False, "source or replica could not be read safely")
+        except (OSError, ValueError, KeyError, TypeError, UnicodeError,
+                zipfile.BadZipFile, zipfile.LargeZipFile, tarfile.TarError) as exc:
+            add(role + "_source_archive", False,
+                "source archive failed internal integrity or safety verification (" + type(exc).__name__ + ")")
+            add(role + "_freshness", False, "source archive could not be trusted for freshness")
+            add(role + "_replica_match", False, "replica is not accepted because its source archive is invalid")
 
     failed = sum(not item["ok"] for item in checks)
     return {
@@ -184,7 +188,7 @@ def audit_recovery_replica(
         "summary": {"passed": len(checks) - failed, "failed": failed, "total": len(checks)},
         "checks": checks,
         "scope": (
-            "read-only freshness and byte-integrity audit for state and media replicas on a "
+            "read-only internal archive-integrity, manifest-freshness and byte-equality audit for state/media replicas on a "
             "separate mounted device; a separate device or mount does not prove off-host "
             "placement, independent administration, encryption, or recoverability after loss "
             "of the replica host"
