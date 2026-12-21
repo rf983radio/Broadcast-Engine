@@ -13,6 +13,7 @@ import json
 import re
 import sqlite3
 import sys
+from urllib.parse import quote
 from datetime import date
 from pathlib import Path, PurePosixPath
 
@@ -20,7 +21,7 @@ from pathlib import Path, PurePosixPath
 def _catalogue_paths(database: Path) -> list[dict]:
     if not database.is_file():
         raise FileNotFoundError("automation database does not exist")
-    uri = "file:" + database.resolve().as_posix() + "?mode=ro"
+    uri = "file:" + quote(database.resolve().as_posix(), safe="/") + "?mode=ro"
     try:
         with sqlite3.connect(uri, uri=True, timeout=5) as db:
             db.execute("PRAGMA query_only=ON")
