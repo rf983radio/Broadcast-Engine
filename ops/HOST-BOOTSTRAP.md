@@ -42,12 +42,13 @@ sudo python3 ops/host_bootstrap.py --prepare-host
 The helper creates the dedicated `rf983` system account if missing, prepares
 persistent state/media/backup/log directories (including a dedicated media-backup directory), copies the example environment
 to `/etc/rf983/rf983.env` only if it does not already exist, installs the
-existing eight systemd unit/timer files and runs `systemctl daemon-reload`.
+existing ten systemd unit/timer files and runs `systemctl daemon-reload`.
 
 ## Mandatory manual configuration
 
 Edit `/etc/rf983/rf983.env` and replace the operator-token placeholder,
-configure the local Icecast source URL and set the real default playlist ID.
+configure the local Icecast source URL, set the real default playlist ID,
+and set RF983_NETWORK_INTERFACE to the actual outbound Linux interface.
 Generate secrets locally on the server. Never commit the populated file.
 
 The bootstrap installs the file as `root:rf983` with mode `0640`: root owns

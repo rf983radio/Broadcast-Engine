@@ -9,7 +9,8 @@ UNIT_POLICY={
 "rf983-monitor.service":{"restart":"always","rw":{"/var/lib/rf983"},"ro":{"/opt/rf983/Broadcast-Engine"}},
 "rf983-watchdog.service":{"restart":"always","rw":{"/var/lib/rf983","/var/log/rf983"},"ro":set()},
 "rf983-backup.service":{"restart":None,"rw":{"/var/backups/rf983"},"ro":{"/var/lib/rf983"}},
-"rf983-media-backup.service":{"restart":None,"rw":{"/var/backups/rf983/media"},"ro":{"/var/lib/rf983/media"}}}
+"rf983-media-backup.service":{"restart":None,"rw":{"/var/backups/rf983/media"},"ro":{"/var/lib/rf983/media"},},
+"rf983-egress.service":{"restart":None,"rw":{"/var/lib/rf983"},"ro":{"/opt/rf983/Broadcast-Engine"}}}
 PROPERTIES=("LoadState","FragmentPath","NeedDaemonReload","User","Group","NoNewPrivileges","PrivateTmp","ProtectSystem","ProtectHome","UMask","Restart","ReadWritePaths","ReadOnlyPaths","Type","NotifyAccess","WatchdogUSec")
 def parse_properties(output):
  result={}
@@ -49,7 +50,7 @@ def audit_effective_units(runner:Callable=subprocess.run,*,timeout:float=8.0,uni
   add(unit+"_ReadWritePaths",rw,"writable paths match allowlist" if rw else "writable paths exceed or differ from allowlist")
   add(unit+"_ReadOnlyPaths",ro,"read-only paths match policy" if ro else "read-only paths differ from policy")
  failed=sum(not x["ok"] for x in checks)
- return {"schema_version":1,"ready":failed==0,"passed":len(checks)-failed,"failed":failed,"checks":checks,"scope":"read-only effective systemd property audit for six RF983 services; drop-in effects included; no service changes or audio/uptime certification"}
+ return {"schema_version":1,"ready":failed==0,"passed":len(checks)-failed,"failed":failed,"checks":checks,"scope":"read-only effective systemd property audit for seven RF983 services; drop-in effects included; no service changes or audio/uptime certification"}
 def main():
  p=argparse.ArgumentParser(description=__doc__); p.add_argument("--unit-dir",default="/etc/systemd/system"); p.add_argument("--json",action="store_true"); a=p.parse_args()
  r=audit_effective_units(unit_dir=a.unit_dir)

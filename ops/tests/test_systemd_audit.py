@@ -11,17 +11,19 @@ class SystemdAuditTests(unittest.TestCase):
     def fixture_units(self, root):
         service_names = (
             "rf983-control.service", "rf983-playout.service",
-            "rf983-monitor.service", "rf983-watchdog.service",
+            "rf983-monitor.service", "rf983-watchdog.service", "rf983-egress.service",
         )
         for name in service_names:
             restart = "always" if name in {"rf983-monitor.service", "rf983-watchdog.service"} else "on-failure"
             writable = "/var/lib/rf983 /var/log/rf983" if name == "rf983-watchdog.service" else "/var/lib/rf983"
             notify = "Type=notify\nNotifyAccess=main\nWatchdogSec=30s\n" if name == "rf983-playout.service" else ""
+            restart_line = "" if name == "rf983-egress.service" else f"Restart={restart}\n"
+            read_only = "ReadOnlyPaths=/opt/rf983/Broadcast-Engine\n" if name == "rf983-egress.service" else ""
             (root / name).write_text(
                 "[Service]\n" + notify + "User=rf983\nGroup=rf983\nNoNewPrivileges=true\n"
                 "PrivateTmp=true\nProtectSystem=strict\nProtectHome=true\nUMask=0077\n"
-                f"Restart={restart}\nExecStart=/usr/bin/python3 /opt/rf983/task.py\n"
-                f"ReadWritePaths={writable}\n", encoding="utf-8")
+                + restart_line + "ExecStart=/usr/bin/python3 /opt/rf983/task.py\n"
+                + read_only + f"ReadWritePaths={writable}\n", encoding="utf-8")
 
         for name, source, destination in (
             ("rf983-backup.service", "/var/lib/rf983", "/var/backups/rf983"),
@@ -36,6 +38,7 @@ class SystemdAuditTests(unittest.TestCase):
         for name, target, calendar in (
             ("rf983-backup.timer", "rf983-backup.service", "*-*-* 02:20:00"),
             ("rf983-media-backup.timer", "rf983-media-backup.service", "Sun *-*-* 03:40:00"),
+            ("rf983-egress.timer", "rf983-egress.service", "*:0/15"),
         ):
             (root / name).write_text(
                 f"[Timer]\nOnCalendar={calendar}\nPersistent=true\nUnit={target}\n",
@@ -46,7 +49,7 @@ class SystemdAuditTests(unittest.TestCase):
         self.assertEqual(parsed["Service"]["User"], ["rf983"])
         self.assertEqual(parsed["Service"]["Restart"], ["on-failure"])
 
-    def test_complete_eight_unit_set_passes(self):
+    def test_complete_ten_unit_set_passes(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self.fixture_units(root)
@@ -54,7 +57,7 @@ class SystemdAuditTests(unittest.TestCase):
             self.assertTrue(report["ready"], report["checks"])
             self.assertEqual(report["failed"], 0)
             self.assertEqual(report["schema_version"], 2)
-            self.assertEqual(len([x for x in report["checks"] if x["name"].startswith("present_")]), 8)
+            self.assertEqual(len([x for x in report["checks"] if x["name"].startswith("present_")]), 10)
 
     def test_missing_media_backup_timer_fails_closed(self):
         with tempfile.TemporaryDirectory() as directory:

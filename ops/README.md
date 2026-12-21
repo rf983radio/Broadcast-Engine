@@ -221,7 +221,7 @@ Before relying on a state/database backup, run `python3 ops/backup_recovery_dril
 
 ## Systemd deployment audit
 
-Run `python3 ops/systemd_audit.py` before enabling RF983 services. The read-only, fail-closed audit checks all eight installed service/timer files for the dedicated service identity, systemd isolation, restart policy, bounded writable paths and both persistent backup timers. Use `--json` for machine-readable output. See [Systemd deployment audit](SYSTEMD-AUDIT.md). It does not inspect a running host or certify public audio/uptime.
+Run `python3 ops/systemd_audit.py` before enabling RF983 services. The read-only, fail-closed audit checks all ten installed service/timer files for the dedicated service identity, systemd isolation, restart policy, bounded writable paths, the two persistent backup timers and the periodic egress timer. Use `--json` for machine-readable output. See [Systemd deployment audit](SYSTEMD-AUDIT.md). It does not inspect a running host or certify public audio/uptime.
 
 
 ## Unified deployment readiness report
@@ -295,3 +295,8 @@ A successful systemd command is not proof of restored audio. Repeat host accepta
 ## RF983 Cloud stream egress capacity audit
 
 Run `python3 ops/stream_capacity_audit.py --stream-bitrate-kbps 128 --target-listeners 25 --usable-uplink-kbps MEASURED_KBPS --json` to estimate listener capacity after protocol overhead and a reserved bandwidth margin. The usable uplink must be measured; nominal interface speed is not evidence. Integrate this optional gate into `ops/readiness_report.py` with `--audit-stream-capacity`, `--stream-bitrate-kbps`, `--stream-target-listeners` and `--stream-usable-uplink-kbps`. See [Stream egress capacity audit](STREAM-CAPACITY-AUDIT.md). This is a planning estimate, not a concurrent-listener load test, monthly traffic/billing estimate or proof of public audio/uptime.
+
+
+## RF983 Cloud network egress accounting
+
+Set `RF983_NETWORK_INTERFACE` in `/etc/rf983/rf983.env` to the real outbound interface and enable the installed `rf983-egress.timer` to sample local TX counters every 15 minutes. The one-shot service runs as `rf983`, writes its private state under `/var/lib/rf983`, and is included in host bootstrap plus both static and effective systemd audits. It measures all traffic on the interface, not only RF983 audio; the 30-day projection is not measured billing usage or quota enforcement. See [Network egress monitor](NETWORK-EGRESS-MONITOR.md).
