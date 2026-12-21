@@ -104,7 +104,7 @@ class OperationalAcceptanceEvidenceTests(unittest.TestCase):
             verify_operational_acceptance(self.root)
 
     def test_duplicate_check_names_are_rejected(self):
-        self.report["checks"][1]["name"] = "host"
+        self.report["checks"][1]["name"] = "host_runtime_readiness"
         self.write_report()
         with self.assertRaisesRegex(ValueError, "unique"):
             verify_operational_acceptance(self.root)
