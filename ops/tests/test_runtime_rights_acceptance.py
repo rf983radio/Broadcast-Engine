@@ -101,6 +101,23 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
         self.registry.chmod(0o644)
         self.assertFalse(self.audit()["ok"])
 
+    def test_group_readable_rights_registry_is_rejected(self):
+        if os.name != "posix":
+            self.skipTest("POSIX permissions")
+        self.registry.chmod(0o640)
+        result = self.audit()
+        self.assertFalse(result["ok"])
+        check = next(x for x in result["checks"] if x["name"] == "rights_registry_private")
+        self.assertFalse(check["ok"])
+
+    def test_group_readable_environment_file_is_rejected(self):
+        if os.name != "posix":
+            self.skipTest("POSIX permissions")
+        self.env_file.chmod(0o640)
+        result = self.audit()
+        self.assertFalse(result["ok"])
+        check = next(x for x in result["checks"] if x["name"] == "environment_file_private")
+        self.assertFalse(check["ok"])
     def test_no_enabled_assets_is_not_a_vacuous_pass(self):
         with sqlite3.connect(self.database) as db:
             db.execute("UPDATE tracks SET enabled=0")
