@@ -1,8 +1,8 @@
-import sys, unittest
+import json, os, sys, tempfile, unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from host_acceptance import evaluate_runtime_status
+from host_acceptance import _read_runtime_status, evaluate_runtime_status
 class HostAcceptanceTests(unittest.TestCase):
     def test_fresh_playing_and_on_air_pass(self):
         now=datetime.now(timezone.utc)
@@ -16,4 +16,61 @@ class HostAcceptanceTests(unittest.TestCase):
         now=datetime.now(timezone.utc)
         old={"state":"playing","updated_at":(now-timedelta(minutes=2)).isoformat(),"stale":False}
         self.assertFalse(evaluate_runtime_status(old,now=now)[0])
+
+    def test_runtime_status_reader_accepts_fresh_regular_document(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "status.json"
+            path.write_text(json.dumps({"state":"playing","updated_at":datetime.now(timezone.utc).isoformat()}))
+            result = _read_runtime_status({"RF983_PLAYOUT_STATUS_FILE":str(path)}, 30)
+            self.assertEqual(result["state"], "playing")
+            self.assertFalse(result["stale"])
+
+    def test_runtime_status_reader_rejects_relative_path(self):
+        result = _read_runtime_status({"RF983_PLAYOUT_STATUS_FILE":"relative/status.json"}, 30)
+        self.assertTrue(result["stale"])
+        self.assertEqual(result["state"], "offline")
+
+    def test_runtime_status_reader_rejects_final_symlink(self):
+        with tempfile.TemporaryDirectory() as root:
+            target = Path(root) / "real.json"
+            target.write_text(json.dumps({"state":"playing","updated_at":datetime.now(timezone.utc).isoformat()}))
+            link = Path(root) / "status.json"
+            try:
+                link.symlink_to(target)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks are unavailable")
+            result = _read_runtime_status({"RF983_PLAYOUT_STATUS_FILE":str(link)}, 30)
+            self.assertTrue(result["stale"])
+            self.assertEqual(result["state"], "offline")
+
+    def test_runtime_status_reader_rejects_symlinked_parent(self):
+        with tempfile.TemporaryDirectory() as root:
+            target_dir = Path(root) / "real"; target_dir.mkdir()
+            (target_dir / "status.json").write_text(json.dumps({
+                "state":"playing","updated_at":datetime.now(timezone.utc).isoformat()}))
+            link_dir = Path(root) / "linked"
+            try:
+                link_dir.symlink_to(target_dir, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("directory symlinks are unavailable")
+            result = _read_runtime_status({"RF983_PLAYOUT_STATUS_FILE":str(link_dir / "status.json")}, 30)
+            self.assertTrue(result["stale"])
+            self.assertEqual(result["state"], "offline")
+
+    def test_runtime_status_reader_rejects_oversized_document(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "status.json"
+            path.write_text(" " * 64001)
+            result = _read_runtime_status({"RF983_PLAYOUT_STATUS_FILE":str(path)}, 30)
+            self.assertTrue(result["stale"])
+            self.assertEqual(result["state"], "offline")
+
+    def test_live_runtime_status_requires_schema_version(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "live.json"
+            path.write_text(json.dumps({"state":"playing","updated_at":datetime.now(timezone.utc).isoformat()}))
+            result = _read_runtime_status({"RF983_LIVE_STATUS_FILE":str(path)}, 30)
+            self.assertTrue(result["stale"])
+            self.assertEqual(result["state"], "offline")
+
 if __name__=="__main__": unittest.main()
