@@ -300,3 +300,14 @@ Run `python3 ops/stream_capacity_audit.py --stream-bitrate-kbps 128 --target-lis
 ## RF983 Cloud network egress accounting
 
 Set `RF983_NETWORK_INTERFACE` in `/etc/rf983/rf983.env` to the real outbound interface and enable the installed `rf983-egress.timer` to sample local TX counters every 15 minutes. The one-shot service runs as `rf983`, writes its private state under `/var/lib/rf983`, and is included in host bootstrap plus both static and effective systemd audits. It measures all traffic on the interface, not only RF983 audio; the 30-day projection is not measured billing usage or quota enforcement. See [Network egress monitor](NETWORK-EGRESS-MONITOR.md).
+
+
+## RF983 Cloud runtime telemetry readiness gate
+
+After refreshing `/var/lib/rf983/cloud-host-snapshot.json`, run
+`python3 ops/readiness_report.py --audit-cloud-runtime --require-running --json`.
+The opt-in gate requires fresh host and egress telemetry, memory below 90%,
+disk below 85%, active Nginx/Icecast/RF983 core services and a matching
+`RF983_NETWORK_INTERFACE`. It is read-only and fail-closed; the host snapshot
+is refreshed manually and the check does not prove public audio or uptime.
+See [Cloud runtime telemetry readiness](READINESS-REPORT.md#part-24--live-rf983-cloud-telemetry-readiness-gate).

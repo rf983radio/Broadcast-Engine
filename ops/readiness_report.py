@@ -24,6 +24,7 @@ from icecast_config_audit import audit_icecast_config
 from storage_layout_audit import audit_storage_layout
 from backup_policy_audit import audit_backup_policy
 from stream_capacity_audit import audit_stream_capacity
+from cloud_runtime_audit import audit_cloud_runtime
 
 _ENV_KEY = re.compile(r"^[A-Z][A-Z0-9_]*$")
 
@@ -105,6 +106,15 @@ def collect_readiness(
     stream_protocol_overhead_percent: float = 5.0,
     stream_reserve_percent: float = 20.0,
     stream_capacity_check: Callable = audit_stream_capacity,
+    audit_cloud_runtime_enabled: bool = False,
+    cloud_snapshot_file: str | Path = "/var/lib/rf983/cloud-host-snapshot.json",
+    cloud_egress_state_file: str | Path = "/var/lib/rf983/network-egress-state.json",
+    cloud_network_interface: str | None = None,
+    cloud_snapshot_max_age_seconds: int = 1800,
+    cloud_egress_max_age_seconds: int = 1800,
+    cloud_max_memory_percent: float = 90.0,
+    cloud_max_disk_percent: float = 85.0,
+    cloud_runtime_check: Callable = audit_cloud_runtime,
 ) -> dict:
     file_env, file_checks = load_environment_file(env_file)
     merged_env = dict(file_env)
@@ -157,6 +167,31 @@ def collect_readiness(
             reserve_percent=stream_reserve_percent,
         )
         sections["stream_capacity"] = capacity_report
+    if audit_cloud_runtime_enabled:
+        selected_interface = cloud_network_interface or merged_env.get("RF983_NETWORK_INTERFACE")
+        if not selected_interface:
+            sections["cloud_runtime"] = {
+                "ready": False,
+                "checks": [{"name": "cloud_network_interface", "ok": False,
+                            "detail": "set RF983_NETWORK_INTERFACE or pass --cloud-network-interface"}],
+            }
+        else:
+            try:
+                sections["cloud_runtime"] = cloud_runtime_check(
+                    snapshot_file=cloud_snapshot_file,
+                    egress_state_file=cloud_egress_state_file,
+                    interface=selected_interface,
+                    max_snapshot_age_seconds=cloud_snapshot_max_age_seconds,
+                    max_egress_age_seconds=cloud_egress_max_age_seconds,
+                    max_memory_percent=cloud_max_memory_percent,
+                    max_disk_percent=cloud_max_disk_percent,
+                )
+            except ValueError as exc:
+                sections["cloud_runtime"] = {
+                    "ready": False,
+                    "checks": [{"name": "cloud_runtime_configuration", "ok": False,
+                                "detail": f"configuration is invalid ({exc})"}],
+                }
     failed = sum(
         1 for section in sections.values()
         for item in section.get("checks", [])
@@ -168,7 +203,7 @@ def collect_readiness(
         if item.get("warning", False)
     )
     return {
-        "schema_version": 5,
+        "schema_version": 6,
         "ready": failed == 0 and all(section.get("ready", False) for section in sections.values()),
         "passed": sum(1 for section in sections.values()
                       for item in section.get("checks", []) if item.get("ok", False)),
@@ -203,6 +238,15 @@ def main() -> int:
     parser.add_argument("--stream-usable-uplink-kbps", type=float, help="measured sustained usable outbound capacity")
     parser.add_argument("--stream-protocol-overhead-percent", type=float, default=5.0)
     parser.add_argument("--stream-reserve-percent", type=float, default=20.0)
+    parser.add_argument("--audit-cloud-runtime", action="store_true",
+                        help="require fresh host snapshot, egress state, resource headroom and active core services")
+    parser.add_argument("--cloud-snapshot-file", default="/var/lib/rf983/cloud-host-snapshot.json")
+    parser.add_argument("--cloud-egress-state-file", default="/var/lib/rf983/network-egress-state.json")
+    parser.add_argument("--cloud-network-interface", help="verified outbound interface; defaults to RF983_NETWORK_INTERFACE")
+    parser.add_argument("--cloud-snapshot-max-age-seconds", type=int, default=1800)
+    parser.add_argument("--cloud-egress-max-age-seconds", type=int, default=1800)
+    parser.add_argument("--cloud-max-memory-percent", type=float, default=90.0)
+    parser.add_argument("--cloud-max-disk-percent", type=float, default=85.0)
     parser.add_argument("--json", action="store_true")
     parser.add_argument(
         "--require-running", action="store_true",
@@ -224,6 +268,14 @@ def main() -> int:
         stream_usable_uplink_kbps=args.stream_usable_uplink_kbps,
         stream_protocol_overhead_percent=args.stream_protocol_overhead_percent,
         stream_reserve_percent=args.stream_reserve_percent,
+        audit_cloud_runtime_enabled=args.audit_cloud_runtime,
+        cloud_snapshot_file=args.cloud_snapshot_file,
+        cloud_egress_state_file=args.cloud_egress_state_file,
+        cloud_network_interface=args.cloud_network_interface,
+        cloud_snapshot_max_age_seconds=args.cloud_snapshot_max_age_seconds,
+        cloud_egress_max_age_seconds=args.cloud_egress_max_age_seconds,
+        cloud_max_memory_percent=args.cloud_max_memory_percent,
+        cloud_max_disk_percent=args.cloud_max_disk_percent,
     )
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))

@@ -44,3 +44,33 @@ The report remains read-only. It does not change services, configure DNS/TLS
 or firewall, test public listener audio, or prove off-host disaster recovery
 or 24/7 uptime. A READY result only covers the checks actually selected and
 executed at that time.
+
+## Part 24 — live RF983 Cloud telemetry readiness gate
+
+The optional `--audit-cloud-runtime` gate connects the existing host snapshot
+and network-egress sampler to the unified readiness report. Before running it,
+refresh the host snapshot and ensure the installed `rf983-egress.timer` has
+produced a recent sample:
+
+```sh
+sudo -u rf983 python3 /opt/rf983/Broadcast-Engine/ops/cloud_host_snapshot.py \
+  --output /var/lib/rf983/cloud-host-snapshot.json
+sudo python3 /opt/rf983/Broadcast-Engine/ops/readiness_report.py \
+  --audit-cloud-runtime --require-running --json
+```
+
+The gate reads `RF983_NETWORK_INTERFACE` from the protected environment file
+unless `--cloud-network-interface` is supplied. It requires both telemetry
+files to be regular non-symlink JSON files; checks their schema and freshness
+(default maximum age: 30 minutes); requires memory usage below 90% and disk
+usage below 85%; requires Nginx, Icecast, RF983 control, playout, monitor and
+watchdog services to report active; and confirms the egress sampler is
+configured for the same interface. Tune age and usage thresholds with
+`--cloud-snapshot-max-age-seconds`, `--cloud-egress-max-age-seconds`,
+`--cloud-max-memory-percent` and `--cloud-max-disk-percent`.
+
+This is a fail-closed local telemetry gate, not an external monitoring service.
+The host snapshot must be refreshed by the operator before the command; this
+change does not install a new timer or alter host services. A passing result
+does not prove public reachability, decoded audio, listener capacity, billing
+usage, disaster recovery or 24/7 uptime. The report schema is now version 6.
