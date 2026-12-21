@@ -1,3 +1,4 @@
+import io
 import sys
 import unittest
 from pathlib import Path
@@ -5,7 +6,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from playout import (decoder_command, encoder_command, validate_source_url,
-                     validate_media_for_playout, should_record_failed_music_attempt)
+                     validate_media_for_playout, should_record_failed_music_attempt,
+                     read_decoder_chunk, DecoderStallError)
 
 
 class PlayoutCommandTests(unittest.TestCase):
@@ -63,6 +65,59 @@ class PlayoutCommandTests(unittest.TestCase):
         result = validate_media_for_playout(Path("/media/song.mp3"), require_probe=True)
         self.assertFalse(result["ok"])
         self.assertEqual(result["reason"], "ffprobe_not_installed")
+
+    def test_decoder_read_returns_pcm_when_pipe_is_ready(self):
+        class Decoder:
+            stdout = io.BytesIO(b"pcm-data")
+            def poll(self):
+                return None
+
+        with patch("playout.select.select", return_value=([Decoder.stdout], [], [])):
+            self.assertEqual(read_decoder_chunk(Decoder()), b"pcm-data")
+
+    def test_decoder_stall_raises_after_bounded_wait(self):
+        class Decoder:
+            stdout = io.BytesIO(b"")
+            def poll(self):
+                return None
+
+        with (patch("playout.select.select", return_value=([], [], [])),
+              patch("playout.time.monotonic", side_effect=[0.0, 0.5, 1.0])):
+            with self.assertRaises(DecoderStallError):
+                read_decoder_chunk(Decoder(), stall_timeout=0.75, poll_interval=0.5)
+
+    def test_decoder_eof_returns_empty_bytes(self):
+        class Decoder:
+            stdout = io.BytesIO(b"")
+            def poll(self):
+                return 0
+
+        with patch("playout.select.select", return_value=([], [], [])):
+            self.assertEqual(read_decoder_chunk(Decoder()), b"")
+
+    def test_decoder_wait_keeps_supervisor_heartbeat_alive(self):
+        class Decoder:
+            stdout = io.BytesIO(b"ready")
+            def poll(self):
+                return None
+
+        heartbeat = unittest.mock.Mock()
+        with patch("playout.select.select", return_value=([], [], [])) as wait:
+            # The process exits after the first bounded wait.
+            Decoder.poll = lambda self: 0
+            self.assertEqual(read_decoder_chunk(Decoder(), on_wait=heartbeat), b"")
+        heartbeat.assert_called_once()
+        wait.assert_called_once()
+
+    def test_decoder_stall_configuration_bounds_are_validated(self):
+        class Decoder:
+            stdout = io.BytesIO(b"")
+            def poll(self):
+                return 0
+
+        for timeout in (0, -1, 3601, float("inf")):
+            with self.subTest(timeout=timeout), self.assertRaises(ValueError):
+                read_decoder_chunk(Decoder(), stall_timeout=timeout)
 
     def test_due_news_preempts_music(self):
         from types import SimpleNamespace

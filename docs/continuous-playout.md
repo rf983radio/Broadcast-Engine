@@ -228,3 +228,12 @@ The static and effective systemd audits now fail closed if the notify type,
 notification access or 30-second watchdog is missing or overridden. These
 checks are configuration evidence only; complete the public audio release gate
 separately.
+
+
+## Decoder stall detection and heartbeat-safe reads
+
+The playout loop reads decoder PCM through a bounded readiness wait rather than a blocking pipe read. By default, a decoder that produces no PCM for 30 seconds is terminated and the selected item is skipped; the persistent Icecast encoder is kept alive. The timeout is configurable with `RF983_DECODER_STALL_TIMEOUT_SECONDS` (valid range: greater than 0 and at most 3600 seconds).
+
+The wait is polled in one-second intervals and continues sending the systemd watchdog heartbeat while the decoder is legitimately working. This prevents a silent media decoder from freezing the application loop until the outer systemd watchdog restarts the entire station. A decoder that exits normally still produces the ordinary end-of-item path. The stall detector is local process supervision and does not establish that the public stream is audible; it also cannot recover a blocked write to the persistent encoder pipe, which remains covered by the outer service watchdog.
+
+Validation: `python -m unittest discover -s engine/tests -v`. Unit tests cover ready PCM, EOF, bounded stall timeout, heartbeat callbacks and invalid timeout configuration. A real-host soak test with intentionally stalled FFmpeg processes is still required before production rollout.
