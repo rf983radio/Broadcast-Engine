@@ -332,3 +332,15 @@ hostname validation and the certificate renewal safety window. It requires
 TLS 1.2 or newer and defaults to a 21-day remaining-validity threshold. It
 does not modify DNS or certificates and does not prove public audio, uptime
 or listener capacity. See [Public DNS and TLS audit](PUBLIC-DNS-TLS-AUDIT.md).
+
+
+## Operational acceptance evidence verification
+
+After a full acceptance run, independently verify its private evidence bundle:
+
+```sh
+python3 ops/verify_operational_acceptance.py \
+  /var/lib/rf983/acceptance/acceptance-YYYYMMDDTHHMMSSffffffZ
+```
+
+The verifier checks the GO/NO_GO summary and the six fixed evidence artifacts against their SHA-256 manifest. It is read-only, rejects unsafe files and manifest path injection, and does not establish evidence provenance or continuing service health. See [Operational acceptance evidence verification](OPERATIONAL-ACCEPTANCE-EVIDENCE.md).
