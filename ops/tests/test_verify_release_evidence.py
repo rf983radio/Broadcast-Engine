@@ -10,6 +10,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from verify_release_evidence import EvidenceError, verify_bundle
 
 
+GO_CHECKS = (
+    "host_acceptance", "independent_monitor", "continuous_stream_soak",
+    "concurrent_listener_smoke", "media_decode_audit", "public_audio_decode",
+)
+PRODUCER_STEPS = (
+    "host_acceptance", "monitor", "soak", "listeners", "media", "audio",
+)
+
+
 class VerifyReleaseEvidenceTests(unittest.TestCase):
     def _bundle(self, root: Path) -> Path:
         directory = root / "run"
@@ -23,7 +32,7 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
             "audio": {"ok": True},
             "decision": {
                 "schema_version": 2, "decision": "GO", "ok": True,
-                "checks": [{"name": "all_acceptance_checks", "ok": True}],
+                "checks": [{"name": name, "ok": True} for name in GO_CHECKS],
             },
         }
         artifacts = []
@@ -36,14 +45,30 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
             })
         manifest = {
             "schema_version": 1, "decision": "GO", "gate_exit_code": 0,
-            "steps": [
-                {"name": name, "exit_code": 0}
-                for name in ("host_acceptance", "monitor", "soak", "listeners", "media", "audio")
-            ],
+            "steps": [{"name": name, "exit_code": 0} for name in PRODUCER_STEPS],
             "artifacts": artifacts,
         }
         (directory / "integrity-manifest.json").write_text(json.dumps(manifest))
         return directory
+
+    def _rewrite_decision(self, directory: Path, decision: dict, *, gate_code=0,
+                          step_overrides=None):
+        decision_path = directory / "decision.json"
+        raw = (json.dumps(decision, sort_keys=True) + "\n").encode()
+        decision_path.write_bytes(raw)
+        manifest_path = directory / "integrity-manifest.json"
+        manifest = json.loads(manifest_path.read_text())
+        manifest["decision"] = decision.get("decision", "INVALID")
+        manifest["gate_exit_code"] = gate_code
+        if step_overrides:
+            for step in manifest["steps"]:
+                if step["name"] in step_overrides:
+                    step["exit_code"] = step_overrides[step["name"]]
+        for item in manifest["artifacts"]:
+            if item["name"] == "decision":
+                item["bytes"] = len(raw)
+                item["sha256"] = hashlib.sha256(raw).hexdigest()
+        manifest_path.write_text(json.dumps(manifest))
 
     def test_verifies_complete_bundle(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -90,20 +115,44 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
     def test_rejects_go_decision_with_nonzero_gate_code(self):
         with tempfile.TemporaryDirectory() as tmp:
             directory = self._bundle(Path(tmp))
-            path = directory / "integrity-manifest.json"
-            manifest = json.loads(path.read_text())
-            manifest["gate_exit_code"] = 2
-            path.write_text(json.dumps(manifest))
-            # Rebuild the decision artifact's digest so only semantic validation fails.
-            raw = (directory / "decision.json").read_bytes()
-            manifest["artifacts"] = [
-                item for item in manifest["artifacts"] if item["name"] != "decision"
-            ] + [{
-                "name": "decision", "bytes": len(raw),
-                "sha256": hashlib.sha256(raw).hexdigest(),
-            }]
-            path.write_text(json.dumps(manifest))
+            decision = json.loads((directory / "decision.json").read_text())
+            self._rewrite_decision(directory, decision, gate_code=2)
             with self.assertRaisesRegex(EvidenceError, "GO decision"):
+                verify_bundle(directory)
+
+    def test_rejects_go_decision_with_missing_required_check(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = self._bundle(Path(tmp))
+            decision = json.loads((directory / "decision.json").read_text())
+            decision["checks"] = decision["checks"][:-1]
+            self._rewrite_decision(directory, decision)
+            with self.assertRaisesRegex(EvidenceError, "exactly six passing"):
+                verify_bundle(directory)
+
+    def test_rejects_go_decision_with_unknown_or_duplicate_checks(self):
+        for replacement in ("unexpected_check", GO_CHECKS[0]):
+            with self.subTest(replacement=replacement), tempfile.TemporaryDirectory() as tmp:
+                directory = self._bundle(Path(tmp))
+                decision = json.loads((directory / "decision.json").read_text())
+                decision["checks"][-1]["name"] = replacement
+                self._rewrite_decision(directory, decision)
+                with self.assertRaisesRegex(EvidenceError, "exactly six passing"):
+                    verify_bundle(directory)
+
+    def test_rejects_go_when_any_producer_exit_status_failed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = self._bundle(Path(tmp))
+            decision = json.loads((directory / "decision.json").read_text())
+            self._rewrite_decision(directory, decision, step_overrides={"audio": 1})
+            with self.assertRaisesRegex(EvidenceError, "producer exit statuses"):
+                verify_bundle(directory)
+
+    def test_rejects_non_go_decision_with_zero_gate_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = self._bundle(Path(tmp))
+            decision = {"schema_version": 2, "decision": "NO_GO", "ok": False, "checks": []}
+            self._rewrite_decision(directory, decision, gate_code=0)
+            with self.assertRaisesRegex(EvidenceError, "non-GO decision"):
                 verify_bundle(directory)
 
 
