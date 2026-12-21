@@ -10,8 +10,11 @@ encoder's stdin. The publisher process is kept alive across item boundaries,
 so a new Icecast source session is not intentionally created for every track.
 
 The runtime asks `AutomationStore.next_decision()` for each item. Existing
-priority remains in force: scheduled Malayalam news, programme playlist, then
-the default playlist and optional fallback. Media is resolved beneath the
+priority remains in force: scheduled Malayalam news, the active programme playlist,
+the default playlist, an optional continuity/failover playlist, then optional
+single-file fallback audio. The failover playlist is consulted only when the
+active/default playlist has no eligible tracks; it never displaces scheduled
+news or a populated programme/default playlist. Media is resolved beneath the
 configured media root. Decode failures are skipped; output failures trigger a
 bounded-delay publisher restart. A Linux advisory lock prevents a second local
 publisher from starting against the same lock file. The runtime also publishes
@@ -37,7 +40,8 @@ Optional:
 - `RF983_DATA_DIR`: default `engine/data`.
 - `RF983_AUTOMATION_DB`: default `RF983_DATA_DIR/automation.sqlite3`.
 - `RF983_MEDIA_ROOT`: default `engine/media`.
-- `RF983_FALLBACK_PATH`: relative path under the media root.
+- `RF983_FAILOVER_PLAYLIST_ID`: optional ID of a separately created continuity playlist. It is used only when the active/default playlist has no eligible tracks. Leave empty to disable playlist failover.
+- `RF983_FALLBACK_PATH`: optional relative path under the media root, used only when both primary and failover playlists have no eligible tracks.
 - `RF983_PLAYOUT_LOCK`: default `RF983_DATA_DIR/playout.lock`.
 - `RF983_PLAYOUT_STATUS_FILE`: default `RF983_DATA_DIR/playout-status.json`.
 - `RF983_SILENCE_THRESHOLD_DBFS`: RMS silence threshold, default `-55` dBFS.
@@ -71,6 +75,7 @@ manager. The program does not print the source URL.
   operator skip/pause controls. The runtime measures decoded PCM peak level and
   sustained clipping, but does not alter gain or prove listener-side quality. Dynamic ICY metadata is an optional admin API
   update at item transitions and depends on configured Icecast admin credentials.
+- The optional failover playlist is a second catalogue rotation, not a second publisher. It uses the same single FFmpeg encoder, media root, cooldown history and programme/news priority. Configure it with an existing playlist ID; the engine does not create or populate it automatically. An empty or invalid failover playlist falls through to the optional single-file fallback or idle state.
 - A corrupt/unreadable item is skipped. Publisher failures use bounded exponential
   backoff with a 60-second ceiling. This is process-local recovery, not a
   process supervisor or distributed failover.
