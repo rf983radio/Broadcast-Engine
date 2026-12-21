@@ -139,6 +139,60 @@ class WatchdogTests(unittest.TestCase):
             lines = (Path(tmp) / "events.jsonl").read_text().splitlines()
             self.assertEqual(len(lines), 2)
 
+    def test_rejects_query_tokens_and_invalid_ports_before_invoking_ffmpeg(self):
+        for url in ("https://radio.example/live?token=secret",
+                    "https://radio.example:99999/live",
+                    "https://radio.example:bad/live"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                decode_sample(url, 8, 20, runner=lambda *_a, **_k: self.fail("FFmpeg must not run"))
+
+    def test_rejects_non_finite_numeric_settings(self):
+        cases = ((float("nan"), 20, 3), (8, float("inf"), 3), (8, 20, float("nan")))
+        for duration, timeout, silence in cases:
+            with self.subTest(duration=duration, timeout=timeout, silence=silence), self.assertRaises(ValueError):
+                decode_sample("https://radio.example/live", duration, timeout,
+                              max_silence_seconds=silence,
+                              runner=lambda *_a, **_k: self.fail("FFmpeg must not run"))
+
+    def test_run_watchdog_rejects_non_finite_interval_and_query_url(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            common = dict(status_path=str(Path(tmp) / "status.json"),
+                          event_path=str(Path(tmp) / "events.jsonl"),
+                          probe=lambda *_a, **_k: {"ok": True})
+            for url, interval in (("https://radio.example/live", float("nan")),
+                                  ("https://radio.example/live?token=secret", 1)):
+                with self.subTest(url=url, interval=interval), self.assertRaises(ValueError):
+                    run_watchdog(url, interval=interval, **common)
+
+    def test_output_paths_must_be_absolute_and_must_not_follow_symlinks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with self.assertRaisesRegex(ValueError, "absolute"):
+                run_watchdog("https://radio.example/live", status_path="relative/status.json",
+                             event_path=str(root / "events.jsonl"), max_cycles=1)
+            target = root / "target.json"
+            target.write_text("{}", encoding="utf-8")
+            link = root / "linked.json"
+            link.symlink_to(target)
+            with self.assertRaisesRegex(ValueError, "symbolic links"):
+                run_watchdog("https://radio.example/live", status_path=str(link),
+                             event_path=str(root / "events.jsonl"), max_cycles=1)
+
+    def test_event_log_append_rejects_symlink_target(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "target.jsonl"
+            target.write_text("do not overwrite", encoding="utf-8")
+            link = root / "events.jsonl"
+            link.symlink_to(target)
+            with self.assertRaisesRegex(ValueError, "symbolic links"):
+                run_watchdog("https://radio.example/live",
+                             status_path=str(root / "status.json"),
+                             event_path=str(link),
+                             probe=lambda *_a, **_k: (_ for _ in ()).throw(OSError("offline")),
+                             max_cycles=1)
+            self.assertEqual(target.read_text(encoding="utf-8"), "do not overwrite")
+
 
 if __name__ == "__main__":
     unittest.main()
