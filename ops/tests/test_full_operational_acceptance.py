@@ -1,5 +1,6 @@
 import json
 import os
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -7,6 +8,8 @@ from pathlib import Path
 from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from backup_bundle import create_bundle
+from backup_recovery_drill import run_recovery_drill
 from full_operational_acceptance import STATE_NAME, _api_get, _newest, run_operational_acceptance
 
 
@@ -87,6 +90,24 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
         self.assertEqual(result["decision"], "NO_GO")
         self.assertEqual(self.release.call_count, 0)
         self.assertFalse(next(x for x in result["checks"] if x["name"] == "state_backup_recovery")["ok"])
+
+    def test_real_state_bundle_is_restored_in_isolated_acceptance_run(self):
+        next(self.state.iterdir()).unlink()
+        state_source = self.root / "source-state.json"
+        database_source = self.root / "source-automation.sqlite3"
+        state_source.write_text(json.dumps({"now_playing": {"title": "Fixture"}}), encoding="utf-8")
+        with sqlite3.connect(database_source) as connection:
+            connection.execute("CREATE TABLE tracks (id TEXT PRIMARY KEY, title TEXT)")
+            connection.execute("INSERT INTO tracks VALUES ('track-1', 'Fixture track')")
+        create_bundle(state_source, database_source, self.state)
+        result = self.run_gate(state_drill_fn=run_recovery_drill)
+        self.assertEqual(result["decision"], "GO")
+        self.assertEqual(self.release.call_count, 1)
+        report = json.loads(
+            (Path(result["evidence_directory"]) / "state-recovery-drill.json").read_text()
+        )
+        self.assertTrue(report["ok"])
+        self.assertEqual(report["scope"], "isolated_temporary_restore")
 
     def test_corrupt_state_bundle_blocks_release(self):
         self.state_drill = lambda archive: {"ok": False, "checks": [{"name": "isolated_restore", "ok": False}]}
