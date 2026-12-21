@@ -22,7 +22,7 @@ def section(ok=True, name="check"):
 def launch_report(generated=None, website=True, live=True, operational=True):
     passed = int(website) + int(live) + int(operational)
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "generated_at": (generated or NOW - timedelta(minutes=5)).isoformat(),
         "decision": "GO" if passed == 3 else "NO_GO",
         "ok": passed == 3,
@@ -74,7 +74,13 @@ class LaunchDayGateTests(unittest.TestCase):
         result = validate_launch_report(report, now=NOW)
         self.assertEqual(result["decision"], "NO_GO")
 
-    def test_legacy_two_check_report_is_rejected(self):
+    def test_previous_schema_version_is_rejected(self):
+        report = launch_report()
+        report["schema_version"] = 1
+        with self.assertRaisesRegex(ValueError, "schema is unsupported"):
+            validate_launch_report(report, now=NOW)
+
+    def test_two_check_report_with_current_version_is_rejected(self):
         report = launch_report()
         report["checks"] = [report["checks"][0], report["checks"][2]]
         report["summary"] = {"passed": 2, "failed": 0, "total": 2}
