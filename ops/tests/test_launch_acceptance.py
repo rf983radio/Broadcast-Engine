@@ -165,6 +165,7 @@ class LaunchAcceptanceTests(unittest.TestCase):
         report = run_launch_acceptance(
             site_root=self.site, media_root=self.media, output_dir=self.output,
             site_audit_fn=lambda _root: site_report(True),
+            website_probe_fn=lambda _url: site_report(True),
             operational_fn=lambda **_kwargs: malformed,
         )
         self.assertEqual(report["decision"], "NO_GO")
