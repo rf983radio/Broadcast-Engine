@@ -31,6 +31,29 @@ _PLACEHOLDER_LABELS = {"example", "invalid", "localhost", "test", "your-domain",
 _HOST_LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 
 
+def _srcset_urls(value: str) -> list[str]:
+    """Extract srcset URLs while keeping commas inside data: URLs intact."""
+    urls: list[str] = []
+    index = 0
+    while index < len(value):
+        while index < len(value) and (value[index].isspace() or value[index] == ","):
+            index += 1
+        if index >= len(value):
+            break
+        start = index
+        is_data = value[index:index + 5].lower() == "data:"
+        while index < len(value) and not value[index].isspace() and (is_data or value[index] != ","):
+            index += 1
+        candidate = value[start:index].strip()
+        if candidate:
+            urls.append(candidate)
+        while index < len(value) and value[index] != ",":
+            index += 1
+        if index < len(value):
+            index += 1
+    return urls
+
+
 class _ResourceParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
@@ -45,7 +68,9 @@ class _ResourceParser(HTMLParser):
             if rel & {"stylesheet", "icon", "manifest", "apple-touch-icon",
                       "preload", "modulepreload", "mask-icon"}:
                 self.resources.append(values["href"] or "")
-        elif tag.lower() in {"img", "audio", "source", "video", "iframe"}:
+        if tag.lower() in {"img", "source"} and values.get("srcset"):
+            self.resources.extend(_srcset_urls(values["srcset"] or ""))
+        if tag.lower() in {"img", "audio", "source", "video", "iframe"}:
             for attribute in ("src", "poster"):
                 if values.get(attribute):
                     self.resources.append(values[attribute] or "")
@@ -176,10 +201,9 @@ def audit_site(site_root: Path) -> dict:
             for reference in references:
                 if not reference or reference.startswith(("data:", "#")):
                     continue
-                try:
-                    _resolve_local_resource(root, reference)
-                except (OSError, ValueError) as exc:
-                    resource_errors.append(str(exc))
+                # Queue CSS imports as well as checking their existence so a
+                # nested stylesheet cannot hide a remote or unsafe dependency.
+                pending.append(reference)
         elif target.name == "manifest.webmanifest":
             try:
                 manifest = json.loads(target.read_text(encoding="utf-8"))
