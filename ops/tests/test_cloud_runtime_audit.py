@@ -34,6 +34,8 @@ class CloudRuntimeAuditTests(unittest.TestCase):
             "schema_version": 1, "interface": "eth0",
             "tx_bytes": 123456, "sampled_at": self.NOW.timestamp() - 300,
         }), encoding="utf-8")
+        snapshot.chmod(0o600)
+        egress.chmod(0o600)
         return snapshot, egress
 
     def audit(self, snapshot, egress, **kwargs):
@@ -152,10 +154,12 @@ class CloudRuntimeAuditTests(unittest.TestCase):
                 {"max_disk_percent": 0},
             ):
                 with self.subTest(values=values), self.assertRaises(ValueError):
-                    audit_cloud_runtime(
-                        snapshot_file=snapshot, egress_state_file=egress,
-                        interface="eth0", now=self.NOW, **values,
-                    )
+                    arguments = {
+                        "snapshot_file": snapshot, "egress_state_file": egress,
+                        "interface": "eth0", "now": self.NOW,
+                    }
+                    arguments.update(values)
+                    audit_cloud_runtime(**arguments)
 
     def test_naive_now_is_rejected(self):
         with tempfile.TemporaryDirectory() as folder:
