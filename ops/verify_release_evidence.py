@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Verify the integrity of a private RF983 production-evidence bundle."""
+"""Verify integrity and release-schema consistency of a private RF983 evidence bundle."""
 from __future__ import annotations
+
 import argparse
 import hashlib
 import json
@@ -9,6 +10,17 @@ import sys
 from pathlib import Path
 
 EXPECTED = {"host", "monitor", "soak", "listeners", "media", "audio", "decision"}
+EXPECTED_STEPS = {
+    "host_acceptance", "monitor", "soak", "listeners", "media", "audio"
+}
+REQUIRED_GO_CHECKS = {
+    "host_acceptance",
+    "independent_monitor",
+    "continuous_stream_soak",
+    "concurrent_listener_smoke",
+    "media_decode_audit",
+    "public_audio_decode",
+}
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -28,14 +40,15 @@ def _read_object(path: Path) -> dict:
 
 
 def verify_bundle(directory: Path) -> dict:
-    """Verify every expected report against the manifest in a quiescent run directory."""
+    """Verify every report and independently enforce the production GO schema."""
     if directory.is_symlink() or not directory.is_dir():
         raise EvidenceError("evidence path must be a real directory, not a symlink")
     manifest_path = directory / "integrity-manifest.json"
     if manifest_path.is_symlink() or not manifest_path.is_file():
         raise EvidenceError("integrity manifest is missing or unsafe")
     manifest = _read_object(manifest_path)
-    if manifest.get("schema_version") != 1:
+    schema = manifest.get("schema_version")
+    if isinstance(schema, bool) or schema != 1:
         raise EvidenceError("unsupported integrity manifest schema")
     artifacts = manifest.get("artifacts")
     if not isinstance(artifacts, list) or len(artifacts) != len(EXPECTED):
@@ -84,11 +97,12 @@ def verify_bundle(directory: Path) -> dict:
     gate_code = manifest.get("gate_exit_code")
     if isinstance(gate_code, bool) or not isinstance(gate_code, int):
         raise EvidenceError("manifest gate exit code is invalid")
+
     steps = manifest.get("steps")
-    expected_steps = {"host_acceptance", "monitor", "soak", "listeners", "media", "audio"}
-    if not isinstance(steps, list) or len(steps) != len(expected_steps):
+    if not isinstance(steps, list) or len(steps) != len(EXPECTED_STEPS):
         raise EvidenceError("manifest must contain six producer exit statuses")
     step_names = []
+    step_codes = {}
     for step in steps:
         if not isinstance(step, dict) or not isinstance(step.get("name"), str):
             raise EvidenceError("invalid producer status entry")
@@ -96,21 +110,29 @@ def verify_bundle(directory: Path) -> dict:
         if isinstance(code, bool) or not isinstance(code, int):
             raise EvidenceError("invalid producer exit code")
         step_names.append(step["name"])
-    if set(step_names) != expected_steps or len(step_names) != len(set(step_names)):
+        step_codes[step["name"]] = code
+    if set(step_names) != EXPECTED_STEPS or len(step_names) != len(set(step_names)):
         raise EvidenceError("manifest producer statuses are incomplete or duplicated")
+
     if decision_name == "GO":
         checks = decision.get("checks")
         if (gate_code != 0 or decision.get("ok") is not True
                 or decision.get("schema_version") != 2
-                or not isinstance(checks, list) or not checks
+                or not isinstance(checks, list) or len(checks) != len(REQUIRED_GO_CHECKS)
                 or any(not isinstance(check, dict)
                        or not isinstance(check.get("name"), str)
-                       or not check["name"] or check.get("ok") is not True
+                       or check.get("ok") is not True
                        for check in checks)
-                or len({check["name"] for check in checks}) != len(checks)):
-            raise EvidenceError("GO decision does not satisfy the release schema")
+                or {check["name"] for check in checks} != REQUIRED_GO_CHECKS
+                or len({check["name"] for check in checks}) != len(checks)
+                or any(code != 0 for code in step_codes.values())):
+            raise EvidenceError(
+                "GO decision must contain exactly six passing release checks, "
+                "a zero gate exit code, and six successful producer exit statuses"
+            )
     elif gate_code == 0:
         raise EvidenceError("non-GO decision cannot have a successful gate exit code")
+
     return {
         "ok": True,
         "decision": decision_name,
