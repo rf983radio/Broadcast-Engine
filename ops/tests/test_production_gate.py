@@ -143,41 +143,41 @@ class ProductionGateTests(unittest.TestCase):
 
     def test_audio_decode_must_be_successful_and_long_enough(self):
         self.evidence["audio"]["audio_decoded"] = False
-        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+        self.assertFalse(self.evaluate()["checks"][6]["ok"])
         self.evidence["audio"]["audio_decoded"] = True
         self.evidence["audio"]["duration_decoded_seconds"] = 10
-        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+        self.assertFalse(self.evaluate()["checks"][6]["ok"])
         self.evidence["audio"]["duration_decoded_seconds"] = 30
         self.evidence["audio"]["duration_requested_seconds"] = 10
-        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+        self.assertFalse(self.evaluate()["checks"][6]["ok"])
 
     def test_stale_or_invalid_audio_evidence_fails(self):
         self.evidence["audio"]["checked_at"] = "2026-12-18T12:00:00+00:00"
-        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+        self.assertFalse(self.evaluate()["checks"][6]["ok"])
         self.evidence["audio"]["checked_at"] = self.now.isoformat()
         self.evidence["audio"]["duration_decoded_seconds"] = float("nan")
-        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+        self.assertFalse(self.evaluate()["checks"][6]["ok"])
 
     def test_decodable_but_silent_stream_fails_release_gate(self):
         self.evidence["audio"]["max_silence_seconds"] = 8
         self.evidence["audio"]["silence_seconds"] = 8
         self.evidence["audio"]["silence_intervals"] = 1
-        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+        self.assertFalse(self.evaluate()["checks"][6]["ok"])
 
     def test_missing_or_false_silence_detection_fails_closed(self):
         self.evidence["audio"].pop("silence_checked")
-        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+        self.assertFalse(self.evaluate()["checks"][6]["ok"])
         self.evidence["audio"]["silence_checked"] = False
-        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+        self.assertFalse(self.evaluate()["checks"][6]["ok"])
 
     def test_probe_cannot_claim_a_more_permissive_silence_limit(self):
         self.evidence["audio"]["silence_limit_seconds"] = 5
-        self.assertFalse(self.evaluate(max_silence_seconds=3)["checks"][5]["ok"])
+        self.assertFalse(self.evaluate(max_silence_seconds=3)["checks"][6]["ok"])
 
     def test_inconsistent_silence_metrics_fail_closed(self):
         self.evidence["audio"]["silence_seconds"] = 1
         self.evidence["audio"]["max_silence_seconds"] = 2
-        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+        self.assertFalse(self.evaluate()["checks"][6]["ok"])
 
     def test_audio_threshold_is_validated(self):
         for value in (0, -1, float("nan"), float("inf"), True, 86401):

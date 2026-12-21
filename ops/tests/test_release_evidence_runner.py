@@ -109,7 +109,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                 if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 0
                 if name == "production_gate.py":
-                    decision = {"schema_version": 2, "decision": "GO", "ok": True,
+                    decision = {"schema_version": 3, "decision": "GO", "ok": True,
                                 "checks": [{"name": name, "ok": True} for name in (
                                     "host_acceptance", "independent_monitor", "continuous_stream_soak",
                                     "concurrent_listener_smoke", "media_decode_audit", "broadcast_rights_clearance", "public_audio_decode")]}
@@ -153,7 +153,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                 if name == "production_gate.py":
                     host = Path(command[command.index("--host-report") + 1])
                     self.assertFalse(json.loads(host.read_text())["ok"])
-                    decision = {"schema_version": 2, "decision": "NO_GO", "ok": False,
+                    decision = {"schema_version": 3, "decision": "NO_GO", "ok": False,
                                 "checks": [{"name": "host", "ok": False}]}
                     _write_json(Path(command[command.index("--report") + 1]), decision); return 1
                 flag = "--json-out" if "--json-out" in command else "--report"
