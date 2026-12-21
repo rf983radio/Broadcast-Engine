@@ -167,5 +167,29 @@ class ContinuousMonitorTests(unittest.TestCase):
             self.assertTrue(result["configuration"]["control_endpoint_configured"])
 
 
+    def test_corrupt_history_entries_are_ignored_without_crashing(self):
+        report = {"ok": False, "status": "degraded", "checked_at": "2026-12-21T12:00:00+00:00"}
+        previous = {"ok": False, "history": ["bad-entry", None, 42, {"event": "unknown"}]}
+        result = update_history(report, previous)
+        self.assertEqual(result["history"], [])
+
+    def test_invalid_occurrence_counter_is_repaired_and_bounded(self):
+        report = {"ok": False, "status": "degraded", "checked_at": "2026-12-21T12:00:00+00:00"}
+        previous = {"ok": False, "history": [
+            {"event": "incident_opened", "at": "earlier", "occurrences": "not-a-number"}
+        ]}
+        result = update_history(report, previous)
+        self.assertEqual(result["history"][0]["occurrences"], 2)
+        previous["history"][0]["occurrences"] = True
+        result = update_history(report, previous)
+        self.assertEqual(result["history"][0]["occurrences"], 2)
+
+    def test_non_list_history_and_non_boolean_previous_status_are_safe(self):
+        report = {"ok": False, "status": "degraded", "checked_at": "now"}
+        result = update_history(report, {"ok": "false", "history": {"event": "incident_opened"}})
+        self.assertEqual(len(result["history"]), 1)
+        self.assertEqual(result["history"][0]["event"], "incident_opened")
+
+
 if __name__ == "__main__":
     unittest.main()
