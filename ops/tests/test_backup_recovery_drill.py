@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
+import tarfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -92,9 +93,6 @@ class BackupRecoveryDrillTests(unittest.TestCase):
 
     def test_tampered_media_fails_closed_without_touching_source_media(self):
         tampered = self.backups / "tampered-media.tar"
-        with zipfile.ZipFile(self.bundle) as _:
-            pass
-        import tarfile
         with tarfile.open(self.media_bundle, "r:") as source, tarfile.open(tampered, "w") as target:
             for member in source.getmembers():
                 data = source.extractfile(member).read() if member.isfile() else b""
