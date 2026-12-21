@@ -12,17 +12,18 @@ For a longer public-stream acceptance window:
 sudo -u rf983 sh -c '. /etc/rf983/rf983.env; export STREAM_URL; python3 /opt/rf983/Broadcast-Engine/ops/full_operational_acceptance.py --soak-seconds 3600 --listeners 10 --audio-seconds 60'
 ```
 
-The command combines seven fail-closed gates:
+The command combines eight fail-closed gates:
 
 1. Local deployment and active systemd runtime readiness (`readiness_report.py --require-running`).
-2. Freshness of both engine-state and media-library backup classes.
-3. Full isolated restore of the newest state/SQLite bundle into disposable temporary storage, followed by JSON structure, SQLite quick-check and owner-only permission verification.
-4. Full media archive verification plus isolated temporary restore and restored-content checksum checks.
-5. Authenticated local operator audit-chain verification.
-6. Availability of all three local incident timeline sources: engine health, independent monitor and public-audio watchdog.
-7. The existing independent public-stream release gate: host acceptance, monitor, stream soak, concurrent listener smoke test, media audit and FFmpeg decode/silence probe.
+2. Runtime broadcast-rights enforcement: the playout unit must reference the configured private environment file, the gate must be explicitly enabled, and every enabled catalogue asset must have current broadcast permission for the configured territory.
+3. Freshness of both engine-state and media-library backup classes.
+4. Full isolated restore of the newest state/SQLite bundle into disposable temporary storage, followed by JSON structure, SQLite quick-check and owner-only permission verification.
+5. Full media archive verification plus isolated temporary restore and restored-content checksum checks.
+6. Authenticated local operator audit-chain verification.
+7. Availability of all three local incident timeline sources: engine health, independent monitor and public-audio watchdog.
+8. The existing independent public-stream release gate: host acceptance, monitor, stream soak, concurrent listener smoke test, media audit and FFmpeg decode/silence probe.
 
-The live public-stream checks run only after all six local prerequisite gates pass. The final report is GO only when every gate passes. Missing backups, unavailable incident sources, a corrupt archive, failed state or media restore, invalid audit chain or public audio NO-GO always produce NO_GO.
+The live public-stream checks run only after all seven local prerequisite gates pass. The final report is GO only when every gate passes. Disabled runtime rights enforcement, missing or unsafe rights inputs, incomplete catalogue rights, missing backups, unavailable incident sources, a corrupt archive, failed state or media restore, invalid audit chain or public audio NO-GO always produce NO_GO.
 
 ## Security and side effects
 
@@ -30,6 +31,7 @@ The live public-stream checks run only after all six local prerequisite gates pa
 - The command never creates, deletes or restores production backups; both the state/SQLite recovery drill and media recovery drill restore only into disposable temporary directories.
 - Reports and SHA-256 evidence manifests are written beneath `RF983_ACCEPTANCE_DIR` (default `/var/lib/rf983/acceptance`) with owner-only directory/file permissions.
 - No report includes the listener URL, operator token, absolute backup paths or backup contents.
+- The runtime rights check reads the configured environment file and static playout unit; it does not inspect systemd drop-in overrides or authenticate licence documents.
 - No service is started, stopped, enabled or restarted; no schedule or media catalogue is modified; no evidence is sent to a hosted service.
 
 ## What GO means

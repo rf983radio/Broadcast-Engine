@@ -1,0 +1,113 @@
+import json
+import os
+import sqlite3
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from runtime_rights_acceptance import audit_runtime_rights_configuration
+
+
+class RuntimeRightsAcceptanceTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.env_file = self.root / "rf983.env"
+        self.unit_file = self.root / "rf983-playout.service"
+        self.database = self.root / "automation.sqlite3"
+        self.registry = self.root / "rights.json"
+        with sqlite3.connect(self.database) as db:
+            db.executescript("""
+                CREATE TABLE tracks(id TEXT, path TEXT, enabled INTEGER);
+                CREATE TABLE news(id TEXT, media_path TEXT, enabled INTEGER);
+                INSERT INTO tracks VALUES('track-1', 'music/song.mp3', 1);
+                INSERT INTO news VALUES('news-1', 'news/bulletin.mp3', 1);
+            """)
+        self.registry.write_text(json.dumps({
+            "schema_version": 1,
+            "assets": [self.entry("music/song.mp3"), self.entry("news/bulletin.mp3")],
+        }), encoding="utf-8")
+        self.env_file.write_text(
+            "RF983_REQUIRE_MEDIA_RIGHTS=1\n"
+            f"RF983_AUTOMATION_DB={self.database}\n"
+            f"RF983_MEDIA_RIGHTS_REGISTRY={self.registry}\n"
+            "RF983_MEDIA_RIGHTS_TERRITORY=IN\n",
+            encoding="utf-8",
+        )
+        self.unit_file.write_text(
+            "[Service]\nUser=rf983\nGroup=rf983\n"
+            f"EnvironmentFile={self.env_file}\n"
+            "ExecStart=/usr/bin/python3 /opt/rf983/Broadcast-Engine/engine/playout.py\n",
+            encoding="utf-8",
+        )
+        if os.name == "posix":
+            for path in (self.env_file, self.database, self.registry):
+                path.chmod(0o600)
+            self.unit_file.chmod(0o644)
+
+    def entry(self, path):
+        return {
+            "path": path, "rights_holder": "Verified rights holder",
+            "licence_id": "LIC-001", "evidence_ref": "private/LIC-001.pdf",
+            "status": "active", "valid_from": "2026-01-01",
+            "valid_until": "2027-12-31", "permitted_uses": ["broadcast"],
+            "territories": ["IN"],
+        }
+
+    def audit(self):
+        return audit_runtime_rights_configuration(self.env_file, self.unit_file)
+
+    def test_enabled_runtime_and_all_current_rights_pass(self):
+        result = self.audit()
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["summary"], {"passed": 8, "failed": 0, "total": 8})
+        self.assertEqual(result["rights_summary"]["enabled_assets"], 2)
+
+    def test_disabled_runtime_gate_fails(self):
+        self.env_file.write_text(self.env_file.read_text().replace("=1\n", "=0\n", 1))
+        self.assertFalse(self.audit()["ok"])
+
+    def test_unit_must_reference_the_same_environment_file(self):
+        self.unit_file.write_text("[Service]\nEnvironmentFile=/etc/other.env\n")
+        result = self.audit()
+        self.assertFalse(result["ok"])
+        self.assertFalse(next(x for x in result["checks"] if x["name"] == "playout_unit_environment_file")["ok"])
+
+    def test_missing_catalogue_rights_blocks_acceptance(self):
+        self.registry.write_text(json.dumps({"schema_version": 1, "assets": []}), encoding="utf-8")
+        result = self.audit()
+        self.assertFalse(result["ok"])
+        self.assertFalse(next(x for x in result["checks"] if x["name"] == "broadcast_rights_clearance")["ok"])
+
+    def test_wrong_territory_blocks_acceptance(self):
+        self.env_file.write_text(self.env_file.read_text().replace("TERRITORY=IN", "TERRITORY=US"))
+        self.assertFalse(self.audit()["ok"])
+
+    def test_registry_symlink_is_rejected(self):
+        target = self.root / "actual-rights.json"
+        target.write_text(self.registry.read_text(), encoding="utf-8")
+        if os.name == "posix":
+            target.chmod(0o600)
+        self.registry.unlink()
+        self.registry.symlink_to(target)
+        self.assertFalse(self.audit()["ok"])
+
+    def test_world_accessible_registry_is_rejected(self):
+        if os.name != "posix":
+            self.skipTest("POSIX permissions")
+        self.registry.chmod(0o644)
+        self.assertFalse(self.audit()["ok"])
+
+    def test_no_enabled_assets_is_not_a_vacuous_pass(self):
+        with sqlite3.connect(self.database) as db:
+            db.execute("UPDATE tracks SET enabled=0")
+            db.execute("UPDATE news SET enabled=0")
+        self.registry.write_text(json.dumps({"schema_version": 1, "assets": []}), encoding="utf-8")
+        self.assertFalse(self.audit()["ok"])
+
+
+if __name__ == "__main__":
+    unittest.main()

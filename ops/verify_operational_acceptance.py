@@ -8,9 +8,11 @@ from pathlib import Path
 ARTIFACT_FILES = {
     "readiness": "readiness.json",
     "backup_freshness": "backup-freshness.json",
+    "state_recovery_drill": "state-recovery-drill.json",
     "media_recovery_drill": "media-recovery-drill.json",
     "audit_integrity": "audit-integrity.json",
     "incident_sources": "incident-sources.json",
+    "runtime_rights_acceptance": "runtime-rights-acceptance.json",
     "public_stream_acceptance": "public-stream-acceptance.json",
 }
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -112,6 +114,13 @@ def verify_operational_acceptance(evidence_dir: Path) -> dict:
         names.append(item["name"])
     if len(set(names)) != len(names):
         raise ValueError("acceptance check names must be unique")
+    required_checks = {
+        "host_runtime_readiness", "runtime_broadcast_rights", "backup_freshness",
+        "state_backup_recovery", "media_backup_recovery", "operator_audit_integrity",
+        "incident_source_availability", "public_stream_release_gate",
+    }
+    if set(names) != required_checks:
+        raise ValueError("acceptance check set is incomplete or unsupported")
     failed = sum(item["ok"] is False for item in checks)
     summary = report.get("summary")
     expected = {"passed": len(checks) - failed, "failed": failed, "total": len(checks)}
@@ -136,6 +145,14 @@ def verify_operational_acceptance(evidence_dir: Path) -> dict:
         entries[name] = (size, digest)
     if set(entries) != set(ARTIFACT_FILES):
         raise ValueError("artifact manifest does not contain the required evidence set")
+    runtime_rights = _read_json(root / ARTIFACT_FILES["runtime_rights_acceptance"], maximum_bytes=_MAX_REPORT_BYTES)
+    if runtime_rights.get("schema_version") != 1 or not isinstance(runtime_rights.get("ok"), bool):
+        raise ValueError("runtime rights acceptance evidence schema is invalid")
+    if decision == "GO" and runtime_rights.get("ok") is not True:
+        raise ValueError("GO decision conflicts with runtime rights acceptance evidence")
+    runtime_check = next(item for item in checks if item["name"] == "runtime_broadcast_rights")
+    if runtime_check["ok"] is not runtime_rights["ok"]:
+        raise ValueError("runtime rights check conflicts with its evidence artifact")
     verified = []
     for name, filename in ARTIFACT_FILES.items():
         size, digest = _hash_file(root / filename)
