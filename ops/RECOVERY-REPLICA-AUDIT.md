@@ -24,15 +24,18 @@ python3 ops/recovery_replica_audit.py --replica-root /mnt/rf983-recovery --max-a
 ```
 
 The gate requires:
+- Each source ZIP/TAR to pass its internal manifest, member inventory, size and SHA-256 integrity verifier before a matching replica can be accepted.
+- Freshness to be measured from the verified archive manifest timestamp (timezone-aware), not merely a filesystem modification time.
+- Private owner-only source archives and a private owner-only replica directory.
 - A real mountpoint with no symlink components.
 - A device ID different from both local state and media backup source devices.
 - The latest expected state and media archives to exist on both sides.
 - Source archives to be no older than the configured window (default 168 hours)
   and not more than 60 seconds in the future.
 - Exact size and SHA-256 equality for each source/replica pair.
-- Owner-only permissions on replica files.
+- Owner-only permissions on source archives, replica files and the replica root directory.
 
-A missing, stale, tampered, symlinked, broadly permissioned, or same-device
+A missing, stale, internally corrupt, tampered, symlinked, broadly permissioned, or same-device
 replica produces NO_GO. Exit code 0 means all checks passed, 1 means an audit
 check failed, and 2 means the audit could not safely run or no replica root was
 configured.

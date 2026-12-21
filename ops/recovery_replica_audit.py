@@ -14,9 +14,15 @@ import os
 import re
 import stat
 import sys
+import tarfile
+import tempfile
+import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
+
+from media_backup import verify_media_backup
+from restore_bundle import verify_bundle
 
 STATE_NAME = re.compile(r"^rf983-backup-\d{8}T\d{12}Z\.zip$")
 MEDIA_NAME = re.compile(r"^rf983-media-\d{8}T\d{12}Z\.tar$")
@@ -58,6 +64,30 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _verified_manifest_time(path: Path, role: str) -> datetime:
+    """Verify internal archive checksums and return the manifest creation time."""
+    if role == "state":
+        with tempfile.TemporaryDirectory(prefix="rf983-replica-state-") as work:
+            verify_bundle(path, Path(work))
+        with zipfile.ZipFile(path) as archive:
+            manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
+    else:
+        manifest = verify_media_backup(path)
+    if not isinstance(manifest, dict):
+        raise ValueError("backup manifest is not an object")
+    value = manifest.get("created_at")
+    if not isinstance(value, str) or not value:
+        raise ValueError("backup manifest creation timestamp is missing")
+    normalized = value[:-1] + "+00:00" if value.endswith("Z") else value
+    try:
+        created = datetime.fromisoformat(normalized)
+    except ValueError as exc:
+        raise ValueError("backup manifest creation timestamp is invalid") from exc
+    if created.tzinfo is None or created.utcoffset() is None:
+        raise ValueError("backup manifest creation timestamp has no timezone")
+    return created.astimezone(timezone.utc)
+
+
 def audit_recovery_replica(
     state_backup_dir: str | Path,
     media_backup_dir: str | Path,
@@ -92,6 +122,19 @@ def audit_recovery_replica(
         "replica root is a mounted directory" if mount_ok
         else "replica root is missing, unsafe, or is not a mountpoint")
 
+    replica_private = False
+    try:
+        metadata = replica.lstat()
+        replica_private = (
+            mount_ok and stat.S_ISDIR(metadata.st_mode)
+            and (os.name != "posix" or stat.S_IMODE(metadata.st_mode) & 0o077 == 0)
+        )
+    except OSError:
+        replica_private = False
+    add("replica_root_private", replica_private,
+        "replica root is a private owner-only directory"
+        if replica_private else "replica root is not a private owner-only directory")
+
     device_ok = False
     try:
         if mount_ok and _safe_path(state_dir) and _safe_path(media_dir) and state_dir.is_dir() and media_dir.is_dir():
@@ -115,13 +158,19 @@ def audit_recovery_replica(
             add(role + "_freshness", False, "source archive is unavailable")
             continue
         try:
-            source_info = source.stat()
-            age = current - datetime.fromtimestamp(source_info.st_mtime, timezone.utc)
+            source_info = source.lstat()
+            if not stat.S_ISREG(source_info.st_mode) or source.is_symlink():
+                raise ValueError("source archive is not a regular non-symlink file")
+            if os.name == "posix" and stat.S_IMODE(source_info.st_mode) & 0o077:
+                raise PermissionError("source archive permissions are not owner-only")
+            created = _verified_manifest_time(source, role)
+            age = current - created
             fresh = timedelta(seconds=-60) <= age <= max_age
-            add(role + "_source_archive", True, "latest source archive is a regular non-symlink file")
+            add(role + "_source_archive", True,
+                "source archive is a private regular file with valid internal checksums")
             add(role + "_freshness", fresh,
-                "source archive is within the configured freshness window"
-                if fresh else "source archive is future-dated or stale")
+                "archive manifest timestamp is within the configured freshness window"
+                if fresh else "archive manifest timestamp is future-dated or stale")
             target = replica / source.name
             safe_target = _safe_path(target) and target.is_file() and not target.is_symlink()
             matches = False
@@ -136,8 +185,12 @@ def audit_recovery_replica(
             add(role + "_replica_match", matches,
                 "replica has identical bytes and owner-only permissions"
                 if matches else "matching replica is missing, changed, or has unsafe permissions")
-        except OSError:
-            add(role + "_replica_match", False, "source or replica could not be read safely")
+        except (OSError, ValueError, KeyError, TypeError, UnicodeError,
+                zipfile.BadZipFile, zipfile.LargeZipFile, tarfile.TarError) as exc:
+            add(role + "_source_archive", False,
+                "source archive failed internal integrity or safety verification (" + type(exc).__name__ + ")")
+            add(role + "_freshness", False, "source archive could not be trusted for freshness")
+            add(role + "_replica_match", False, "replica is not accepted because its source archive is invalid")
 
     failed = sum(not item["ok"] for item in checks)
     return {
@@ -148,7 +201,7 @@ def audit_recovery_replica(
         "summary": {"passed": len(checks) - failed, "failed": failed, "total": len(checks)},
         "checks": checks,
         "scope": (
-            "read-only freshness and byte-integrity audit for state and media replicas on a "
+            "read-only internal archive-integrity, manifest-freshness and byte-equality audit for state/media replicas on a "
             "separate mounted device; a separate device or mount does not prove off-host "
             "placement, independent administration, encryption, or recoverability after loss "
             "of the replica host"
