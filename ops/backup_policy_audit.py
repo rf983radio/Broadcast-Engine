@@ -7,6 +7,7 @@ import json
 import os
 import stat
 import sys
+import tarfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -78,12 +79,13 @@ def audit_backup_policy(
             elif age > timedelta(days=maximum_age_days):
                 item["warning"] = "archive_is_stale"
             valid_count += 1
-        except (OSError, ValueError, KeyError, TypeError, UnicodeError, tarfile_error_types()):
+        except (OSError, ValueError, KeyError, TypeError, UnicodeError, tarfile.TarError):
             item["error"] = "archive_missing_invalid_or_unreadable"
         archives.append(item)
 
     fresh = sum(1 for item in archives if item.get("valid")
-                and item.get("age_seconds", 0) <= maximum_age_days * 86400)
+                and item.get("age_seconds", 0) <= maximum_age_days * 86400
+                and item.get("warning") != "archive_creation_time_is_in_the_future")
     checks.append({
         "name": "minimum_valid_archives",
         "ok": valid_count >= minimum_archives,
@@ -110,13 +112,8 @@ def audit_backup_policy(
                    maximum_age_days, target_retention)
 
 
-def tarfile_error_types():
-    import tarfile
-    return tarfile.TarError
-
-
 def _report(current, archives, checks, minimum, max_age, retention):
-    failed = sum(1 for check in checks if not check["ok"])
+    failed = sum(1 for check in checks if not check["ok"] and not check.get("warning"))
     warnings = sum(1 for check in checks if check.get("warning"))
     return {
         "schema_version": 1,

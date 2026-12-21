@@ -1,4 +1,7 @@
+import io
+import json
 import sys
+import tarfile
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -25,6 +28,21 @@ class BackupPolicyAuditTests(unittest.TestCase):
 
     def _backup(self):
         return create_media_backup(self.media, self.backups)
+
+    def _rewrite_manifest_time(self, archive_path, created_at):
+        replacement = archive_path.with_name("replacement.tar")
+        with tarfile.open(archive_path, "r:") as source:
+            members = [(member, source.extractfile(member).read())
+                       for member in source.getmembers()]
+        with tarfile.open(replacement, "w:") as target:
+            for member, payload in members:
+                if member.name == "manifest.json":
+                    manifest = json.loads(payload.decode("utf-8"))
+                    manifest["created_at"] = created_at.isoformat()
+                    payload = json.dumps(manifest).encode("utf-8")
+                    member.size = len(payload)
+                target.addfile(member, io.BytesIO(payload))
+        replacement.replace(archive_path)
 
     def test_valid_archive_passes_integrity_and_freshness(self):
         self._backup()
@@ -79,14 +97,19 @@ class BackupPolicyAuditTests(unittest.TestCase):
         self.assertTrue(item["warning"])
 
     def test_stale_backup_does_not_satisfy_freshness(self):
-        self._backup()
-        archive = next(self.backups.glob("rf983-media-*.tar"))
-        # Change only the archive filesystem mtime; freshness uses the signed-off
-        # manifest timestamp, so stale fixtures are built by editing the manifest
-        # in a dedicated test below.
-        self.assertTrue(archive.is_file())
-        self.assertTrue(audit_backup_policy(self.backups, maximum_age_days=3650,
-                                            now=self.now)["ready"])
+        archive = self._backup()
+        self._rewrite_manifest_time(archive, self.now - timedelta(days=20))
+        report = audit_backup_policy(self.backups, maximum_age_days=7, now=self.now)
+        self.assertFalse(next(c for c in report["checks"]
+                              if c["name"] == "fresh_backup_available")["ok"])
+        self.assertEqual(report["summary"]["valid"], 1)
+
+    def test_future_dated_backup_does_not_satisfy_freshness(self):
+        archive = self._backup()
+        self._rewrite_manifest_time(archive, self.now + timedelta(days=2))
+        report = audit_backup_policy(self.backups, maximum_age_days=7, now=self.now)
+        self.assertFalse(next(c for c in report["checks"]
+                              if c["name"] == "fresh_backup_available")["ok"])
 
     def test_policy_values_are_validated(self):
         for kwargs in ({"minimum_archives": -1}, {"maximum_age_days": -1},
