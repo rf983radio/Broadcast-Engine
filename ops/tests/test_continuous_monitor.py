@@ -171,7 +171,8 @@ class ContinuousMonitorTests(unittest.TestCase):
         report = {"ok": False, "status": "degraded", "checked_at": "2026-12-21T12:00:00+00:00"}
         previous = {"ok": False, "history": ["bad-entry", None, 42, {"event": "unknown"}]}
         result = update_history(report, previous)
-        self.assertEqual(result["history"], [])
+        self.assertEqual(len(result["history"]), 1)
+        self.assertEqual(result["history"][0]["event"], "incident_opened")
 
     def test_invalid_occurrence_counter_is_repaired_and_bounded(self):
         report = {"ok": False, "status": "degraded", "checked_at": "2026-12-21T12:00:00+00:00"}
