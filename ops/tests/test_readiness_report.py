@@ -242,5 +242,58 @@ class ReadinessReportTests(unittest.TestCase):
             self.assertNotIn("stream_capacity", report["sections"])
 
 
+    def test_cloud_egress_audit_is_optional_and_blocks_when_stale(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'rf983.env'
+            path.write_text('RF983_HOST=127.0.0.1\\n', encoding='utf-8')
+            path.chmod(0o640)
+            seen = {}
+            def cloud(**values):
+                seen.update(values)
+                return {'ready': False, 'checks': [{'name': 'recent_egress_measurement', 'ok': False, 'detail': 'fresh sample required'}]}
+            report = collect_readiness(env_file=path, unit_dir=directory, process_env={},
+                host_check=lambda env: {'ready': True, 'checks': []},
+                deployment_check=lambda env, check_filesystem: [],
+                units_check=lambda directory: {'ready': True, 'checks': []},
+                icecast_check=lambda path, source_url: {'ready': True, 'checks': []},
+                audit_cloud_egress_enabled=True, cloud_egress_interface='eth0',
+                cloud_egress_state_file=Path(directory) / 'state.json',
+                cloud_egress_usable_uplink_kbps=5000, cloud_egress_sys_class_net=Path(directory) / 'sys',
+                cloud_egress_max_sample_interval_seconds=600, cloud_egress_check=cloud)
+            self.assertIn('cloud_egress', report['sections'])
+            self.assertFalse(report['ready'])
+            self.assertEqual(seen['interface'], 'eth0')
+            self.assertEqual(seen['usable_uplink_kbps'], 5000)
+            self.assertEqual(seen['max_sample_interval_seconds'], 600)
+
+    def test_cloud_egress_requires_interface_and_measured_uplink(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'rf983.env'
+            path.write_text('RF983_HOST=127.0.0.1\\n', encoding='utf-8')
+            path.chmod(0o640)
+            report = collect_readiness(env_file=path, unit_dir=directory, process_env={},
+                host_check=lambda env: {'ready': True, 'checks': []},
+                deployment_check=lambda env, check_filesystem: [],
+                units_check=lambda directory: {'ready': True, 'checks': []},
+                icecast_check=lambda path, source_url: {'ready': True, 'checks': []},
+                audit_cloud_egress_enabled=True)
+            self.assertFalse(report['ready'])
+            self.assertFalse(report['sections']['cloud_egress']['checks'][0]['ok'])
+
+    def test_cloud_egress_is_opt_in(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'rf983.env'
+            path.write_text('RF983_HOST=127.0.0.1\\n', encoding='utf-8')
+            path.chmod(0o640)
+            def unexpected(**kwargs):
+                raise AssertionError('cloud egress audit should not run')
+            report = collect_readiness(env_file=path, unit_dir=directory, process_env={},
+                host_check=lambda env: {'ready': True, 'checks': []},
+                deployment_check=lambda env, check_filesystem: [],
+                units_check=lambda directory: {'ready': True, 'checks': []},
+                icecast_check=lambda path, source_url: {'ready': True, 'checks': []},
+                cloud_egress_check=unexpected)
+            self.assertNotIn('cloud_egress', report['sections'])
+
 if __name__ == "__main__":
     unittest.main()
