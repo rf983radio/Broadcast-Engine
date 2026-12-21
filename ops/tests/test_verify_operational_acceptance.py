@@ -1,0 +1,123 @@
+import hashlib, json, os, sys, tempfile, unittest
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from verify_operational_acceptance import ARTIFACT_FILES, verify_operational_acceptance
+
+class OperationalAcceptanceEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name) / "acceptance-20261221T120000000000Z"
+        self.root.mkdir(mode=0o700)
+        if os.name == "posix":
+            self.root.chmod(0o700)
+        manifest = []
+        for name, filename in ARTIFACT_FILES.items():
+            path = self.root / filename
+            path.write_text(json.dumps({"name": name, "ok": True}), encoding="utf-8")
+            if os.name == "posix":
+                path.chmod(0o600)
+            raw = path.read_bytes()
+            manifest.append({"name": name, "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()})
+        self.report = {
+            "schema_version": 1, "generated_at": "2026-12-21T12:00:00+00:00",
+            "decision": "GO", "ok": True,
+            "summary": {"passed": 2, "failed": 0, "total": 2},
+            "checks": [{"name": "host", "ok": True}, {"name": "stream", "ok": True}],
+            "artifacts": manifest, "evidence_directory": str(self.root),
+        }
+        self.write_report()
+
+    def write_report(self):
+        path = self.root / "acceptance-report.json"
+        path.write_text(json.dumps(self.report), encoding="utf-8")
+        if os.name == "posix":
+            path.chmod(0o600)
+
+    def test_valid_go_bundle_verifies_all_fixed_artifacts(self):
+        result = verify_operational_acceptance(self.root)
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["decision"], "GO")
+        self.assertEqual(len(result["artifacts"]), 6)
+
+    def test_no_go_bundle_can_be_integrity_verified(self):
+        self.report["checks"][1]["ok"] = False
+        self.report["decision"] = "NO_GO"
+        self.report["ok"] = False
+        self.report["summary"] = {"passed": 1, "failed": 1, "total": 2}
+        self.write_report()
+        result = verify_operational_acceptance(self.root)
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["decision"], "NO_GO")
+
+    def test_tampered_artifact_is_rejected(self):
+        (self.root / "readiness.json").write_text('{"tampered":true}', encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "integrity"):
+            verify_operational_acceptance(self.root)
+
+    def test_missing_artifact_is_rejected(self):
+        (self.root / "readiness.json").unlink()
+        with self.assertRaises(OSError):
+            verify_operational_acceptance(self.root)
+
+    def test_symlink_artifact_is_rejected(self):
+        target = self.root / "outside.json"
+        target.write_text("{}", encoding="utf-8")
+        if os.name == "posix":
+            target.chmod(0o600)
+        (self.root / "readiness.json").unlink()
+        (self.root / "readiness.json").symlink_to(target)
+        with self.assertRaises(OSError):
+            verify_operational_acceptance(self.root)
+
+    def test_duplicate_manifest_item_is_rejected(self):
+        self.report["artifacts"].append(dict(self.report["artifacts"][0]))
+        self.write_report()
+        with self.assertRaisesRegex(ValueError, "manifest"):
+            verify_operational_acceptance(self.root)
+
+    def test_manifest_path_injection_is_rejected(self):
+        self.report["artifacts"][0]["name"] = "../outside"
+        self.write_report()
+        with self.assertRaisesRegex(ValueError, "unknown or duplicate"):
+            verify_operational_acceptance(self.root)
+
+    def test_summary_mismatch_is_rejected(self):
+        self.report["summary"]["passed"] = 1
+        self.write_report()
+        with self.assertRaisesRegex(ValueError, "summary"):
+            verify_operational_acceptance(self.root)
+
+    def test_decision_mismatch_is_rejected(self):
+        self.report["decision"] = "NO_GO"
+        self.write_report()
+        with self.assertRaisesRegex(ValueError, "decision"):
+            verify_operational_acceptance(self.root)
+
+    def test_duplicate_check_names_are_rejected(self):
+        self.report["checks"][1]["name"] = "host"
+        self.write_report()
+        with self.assertRaisesRegex(ValueError, "unique"):
+            verify_operational_acceptance(self.root)
+
+    def test_naive_timestamp_is_rejected(self):
+        self.report["generated_at"] = "2026-12-21T12:00:00"
+        self.write_report()
+        with self.assertRaisesRegex(ValueError, "timezone"):
+            verify_operational_acceptance(self.root)
+
+    def test_group_or_world_readable_evidence_is_rejected(self):
+        if os.name != "posix":
+            self.skipTest("POSIX permissions")
+        (self.root / "readiness.json").chmod(0o644)
+        with self.assertRaises(PermissionError):
+            verify_operational_acceptance(self.root)
+
+    def test_symlink_evidence_directory_is_rejected(self):
+        link = self.root.parent / "linked"
+        link.symlink_to(self.root, target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, "directory"):
+            verify_operational_acceptance(link)
+
+if __name__ == "__main__":
+    unittest.main()
