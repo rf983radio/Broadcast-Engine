@@ -300,3 +300,9 @@ Run `python3 ops/stream_capacity_audit.py --stream-bitrate-kbps 128 --target-lis
 ## RF983 Cloud network egress accounting
 
 Set `RF983_NETWORK_INTERFACE` in `/etc/rf983/rf983.env` to the real outbound interface and enable the installed `rf983-egress.timer` to sample local TX counters every 15 minutes. The one-shot service runs as `rf983`, writes its private state under `/var/lib/rf983`, and is included in host bootstrap plus both static and effective systemd audits. It measures all traffic on the interface, not only RF983 audio; the 30-day projection is not measured billing usage or quota enforcement. See [Network egress monitor](NETWORK-EGRESS-MONITOR.md).
+
+## Full media catalogue readiness gate
+
+Use `python3 ops/readiness_report.py --audit-catalogue --json` before launch or after a media-library update. It invokes the read-only `catalogue_intelligence.py` audit against `RF983_AUTOMATION_DB` and `RF983_MEDIA_ROOT` from the configured environment. The gate fully probes/decodes files, reconciles catalogue references, and reports unsafe/missing paths, duplicate content hashes, orphan files, duration mismatches and empty playlists. Catalogue errors or audit execution failures block readiness; warnings are retained in the report.
+
+The check is opt-in, bounded by `--catalogue-timeout` (default 30 seconds per file, maximum 180) and `--catalogue-max-files` (default 10,000, maximum 100,000). It does not change the catalogue or media. Language labels are not verified by speech recognition, and this check does not establish licensing or editorial approval.
