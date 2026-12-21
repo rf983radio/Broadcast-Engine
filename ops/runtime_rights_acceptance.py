@@ -31,7 +31,7 @@ def _private_regular_file(path: Path, *, max_bytes: int | None = None) -> tuple[
     if not stat.S_ISREG(metadata.st_mode):
         return False, "not a regular non-symlink file"
     if stat.S_IMODE(metadata.st_mode) & 0o077:
-        return False, "group-write or world permissions are present"
+        return False, "group or world permissions are present"
     if max_bytes is not None and metadata.st_size > max_bytes:
         return False, "file exceeds the configured safety limit"
     if not os.access(path, os.R_OK):
