@@ -34,6 +34,11 @@ class AudioStreamProbeTests(unittest.TestCase):
         self.assertTrue(report["silence_checked"])
         self.assertEqual(report["max_silence_seconds"], 0)
         self.assertIn("silencedetect=noise=-50dB:d=0.5", self.command)
+        self.assertIn("-protocol_whitelist", self.command)
+        self.assertEqual(
+            self.command[self.command.index("-protocol_whitelist") + 1],
+            "http,https,tcp,tls,crypto",
+        )
 
     def test_continuous_silence_fails_even_when_audio_decodes(self):
         runner = self.runner_for(stderr=(
@@ -71,19 +76,19 @@ class AudioStreamProbeTests(unittest.TestCase):
 
     def test_report_and_command_do_not_echo_url_credentials(self):
         secret_url = "https://radio.example/live?access_token=secret"
-        runner = self.runner_for()
-        report = probe_stream(
-            secret_url, 20, 45, ffmpeg="ffmpeg", runner=runner
-        )
-        self.assertNotIn(secret_url, str(report))
-        # The URL is necessarily passed to FFmpeg, but never copied into reports.
-        self.assertIn(secret_url, self.command)
+        with self.assertRaisesRegex(ValueError, "query string"):
+            probe_stream(
+                secret_url, 20, 45, ffmpeg="ffmpeg", runner=self.runner_for()
+            )
 
     def test_rejects_non_http_and_embedded_credentials(self):
         for url in (
             "file:///tmp/radio.mp3",
+            "http://radio.example/live",
             "https://source:secret@radio.example/live",
             "https://radio.example/live#fragment",
+            "https://radio.example:8443/live",
+            "https://radio.example:99999/live",
         ):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 probe_stream(url, 20, 45, ffmpeg="ffmpeg", runner=self.runner_for())
