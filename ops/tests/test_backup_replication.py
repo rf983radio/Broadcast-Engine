@@ -117,6 +117,8 @@ class BackupReplicationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.run_replication(host="-oProxyCommand=evil")
         with self.assertRaises(ValueError):
+            self.run_replication(host="user@@rf983-dr")
+        with self.assertRaises(ValueError):
             self.run_replication(remote_directory="/srv/backup/../../etc")
 
     def test_remote_root_is_rejected(self):
