@@ -1,6 +1,6 @@
 ## RF983 Cloud media backup policy audit
 
-Run \`python3 ops/backup_policy_audit.py --json\` to inventory local media
+Run `python3 ops/backup_policy_audit.py --json` to inventory local media
 archives, fully verify each manifest and SHA-256 digest, and check freshness
 and retention targets. The audit is read-only and never rotates or deletes
 archives. See [Media backup policy audit](BACKUP-POLICY-AUDIT.md).
