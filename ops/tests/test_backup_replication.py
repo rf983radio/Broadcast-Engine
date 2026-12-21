@@ -115,6 +115,22 @@ class BackupReplicationTests(unittest.TestCase):
         publish = next(c[-1] for c in commands if c[0] == "ssh" and c[-1].startswith("chmod 0600 -- "))
         final_path = shlex.split(publish.split(" && ln -- ", 1)[1])[1]
         self.assertFalse(any("rm -- " + shlex.quote(final_path) in c[-1] for c in commands if c[0] == "ssh"))
+    def test_source_mutation_during_transfer_is_rejected(self):
+        changed = False
+        commands = []
+        def fake_runner(command, **kwargs):
+            nonlocal changed
+            commands.append(command)
+            if command[0] == "rsync" and not changed:
+                changed = True
+                source = Path(command[-2])
+                source.write_bytes(source.read_bytes() + b"changed during transfer")
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        with self.assertRaisesRegex(RuntimeError, "changed during transfer"):
+            self.run_replication(apply=True, runner=fake_runner)
+        self.assertTrue(any(command[0] == "ssh" and command[-1].startswith("rm -f -- ") for command in commands))
+        self.assertFalse(any(command[0] == "ssh" and command[-1].startswith("sha256sum -- ") for command in commands))
+
     def test_ssh_failure_stops_before_transfer(self):
         calls = []
         def fake_runner(command, **kwargs):
