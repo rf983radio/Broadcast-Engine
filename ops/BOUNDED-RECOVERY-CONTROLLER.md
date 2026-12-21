@@ -34,11 +34,13 @@ policies remain separate.
 
 ## Dry-run
 
-Run as an account permitted to query the RF983 service and write its protected
-state directory:
+Run the controller consistently as root for both dry-run and apply. The state
+and lock files are owner-only (`0600`), so switching between the `rf983`
+service account and root can make a later invocation unable to read the state
+file created by the other identity:
 
 ```sh
-sudo -u rf983 /usr/bin/python3 /opt/rf983/Broadcast-Engine/ops/recovery_controller.py
+sudo /usr/bin/python3 /opt/rf983/Broadcast-Engine/ops/recovery_controller.py
 ```
 
 A dry-run reports whether a restart would be allowed, the observed systemd
