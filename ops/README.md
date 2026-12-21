@@ -332,3 +332,8 @@ hostname validation and the certificate renewal safety window. It requires
 TLS 1.2 or newer and defaults to a 21-day remaining-validity threshold. It
 does not modify DNS or certificates and does not prove public audio, uptime
 or listener capacity. See [Public DNS and TLS audit](PUBLIC-DNS-TLS-AUDIT.md).
+
+
+## RF983 host firewall policy audit
+
+Run `python3 ops/firewall_audit.py --json` on the RF983-controlled host before opening public services. The read-only, fail-closed UFW audit requires active firewall status, default-deny incoming/routed policy, and explicit inbound TCP allow/limit rules only for the configured SSH port plus HTTP/HTTPS. It rejects broad service aliases, unexpected ports (including Icecast and the control API), UDP rules and forwarding allows. Use `--ssh-port` when SSH uses a non-default port. It never changes firewall rules; verify SSH access before any manual firewall change. This audits UFW's reported policy only, not raw nftables/iptables rules or upstream provider firewalls. See [UFW host firewall policy audit](FIREWALL-AUDIT.md).
