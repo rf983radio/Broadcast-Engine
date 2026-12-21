@@ -352,3 +352,8 @@ Run `python3 ops/media_rights.py --database /var/lib/rf983/automation.sqlite3 --
 ## RF983 host firewall policy audit
 
 Run `python3 ops/firewall_audit.py --json` on the RF983-controlled host before opening public services. The read-only, fail-closed UFW audit requires active firewall status, default-deny incoming/routed policy, and explicit inbound TCP allow/limit rules only for the configured SSH port plus HTTP/HTTPS. It rejects broad service aliases, unexpected ports (including Icecast and the control API), UDP rules and forwarding allows. Use `--ssh-port` when SSH uses a non-default port. It never changes firewall rules; verify SSH access before any manual firewall change. This audits UFW's reported policy only, not raw nftables/iptables rules or upstream provider firewalls. See [UFW host firewall policy audit](FIREWALL-AUDIT.md).
+
+
+## Runtime media-rights enforcement
+
+Set `RF983_REQUIRE_MEDIA_RIGHTS=1` and configure the private registry path and territory in the service environment to make the continuous playout process enforce broadcast permissions before decoding each selected item. The audit is station-wide and fail-closed: any enabled asset with missing, expired, inactive or out-of-territory rights blocks playout. See [Media rights governance](MEDIA-RIGHTS-GOVERNANCE.md). The example remains disabled for development compatibility; production operators must enable it after independently verifying the actual agreements.
