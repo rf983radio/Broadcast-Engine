@@ -50,6 +50,12 @@ class RecoveryDecisionTests(unittest.TestCase):
         self.assertFalse(result["eligible"])
         self.assertEqual(result["reason"], "recovery_state_clock_invalid")
 
+    def test_future_last_attempt_fails_closed_even_without_recent_attempts(self):
+        state = {"schema_version": 1, "attempts": [], "last_attempt": 2000}
+        result = recovery_decision(state, "failed", 1000)
+        self.assertFalse(result["eligible"])
+        self.assertEqual(result["reason"], "recovery_state_clock_invalid")
+
 
 class RecoveryControllerTests(unittest.TestCase):
     def setUp(self):
