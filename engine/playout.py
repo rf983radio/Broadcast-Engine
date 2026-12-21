@@ -111,7 +111,6 @@ def _terminate(process):
         process.wait()
 
 
-
 def validate_media_for_playout(media_path: Path, *, require_probe: bool = False) -> dict:
     """Reject invalid audio before decoding; optionally require FFprobe availability.
 
