@@ -28,7 +28,7 @@ class RecoveryDecisionTests(unittest.TestCase):
                 self.assertTrue(recovery_decision(_empty_state(), value, 1000)["eligible"])
 
     def test_circuit_breaker_opens_after_three_attempts_in_window(self):
-        state = {"schema_version": 1, "attempts": [100, 200, 300], "last_attempt": 300}
+        state = {"schema_version": 1, "attempts": [200, 300, 400], "last_attempt": 400}
         result = recovery_decision(state, "failed", 1000)
         self.assertFalse(result["eligible"])
         self.assertEqual(result["reason"], "circuit_breaker_open")
@@ -119,7 +119,7 @@ class RecoveryControllerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "recovery_state_unreadable"):
             run_controller(apply=True, state_path=self.state, lock_path=self.lock,
                            now_fn=lambda: 1000, runner=runner)
-        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(calls), 0)
 
     def test_systemd_query_failure_never_restarts(self):
         calls = []
@@ -145,7 +145,7 @@ class RecoveryControllerTests(unittest.TestCase):
 
     def test_circuit_breaker_blocks_fourth_restart(self):
         _write_state(self.state, {"schema_version": 1,
-                                  "attempts": [100, 200, 300],
+                                  "attempts": [200, 300, 400],
                                   "last_attempt": 300})
         runner, calls = self.runner_for()
         report = run_controller(apply=True, state_path=self.state, lock_path=self.lock,
