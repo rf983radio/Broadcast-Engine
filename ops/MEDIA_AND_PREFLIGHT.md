@@ -43,7 +43,7 @@ integrity probe rejects the file before decoding begins. This prevents one
 missing or corrupt catalogue entry from being selected on every scheduler
 iteration and starving healthy tracks later in the playlist. Scheduled news,
 fallback audio, and intentional operator/news preemptions are not added to
-music history by this preflight-failure path. The cooldown is in-memory only
-in the sense that it uses the existing SQLite play-history store; it does not
-disable or delete the catalogue entry. Operators should still repair or
+music history by this preflight-failure path. The cooldown uses the existing persistent SQLite play-history store; it does
+not create a separate quarantine database or disable or delete the catalogue
+entry. Operators should still repair or
 disable persistently bad media after reviewing the media audit.
