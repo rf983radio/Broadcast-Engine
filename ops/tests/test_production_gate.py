@@ -23,6 +23,9 @@ class ProductionGateTests(unittest.TestCase):
             "soak": {"generated_at": stamp, "ok": True, "duration_seconds": 360, "bytes_received": 100000},
             "listeners": {"generated_at": stamp, "ok": True, "attempted_listeners": 5, "successful_listeners": 5},
             "media": {"generated_at": stamp, "total": 12, "passed": 12, "failed": 0},
+            "rights": {"schema_version": 1, "generated_at": stamp, "territory": "IN", "ok": True,
+                       "summary": {"enabled_assets": 12, "assets_with_rights_records": 12, "errors": 0, "warnings": 0},
+                       "findings": []},
             "audio": {"ok": True, "checked_at": stamp, "audio_decoded": True,
                       "duration_requested_seconds": 30, "duration_decoded_seconds": 30,
                       "silence_checked": True, "silence_seconds": 0,
@@ -37,8 +40,38 @@ class ProductionGateTests(unittest.TestCase):
         result = self.evaluate()
         self.assertEqual(result["decision"], "GO")
         self.assertTrue(result["ok"])
-        self.assertEqual(len(result["checks"]), 6)
-        self.assertEqual(result["checks"][5]["name"], "public_audio_decode")
+        self.assertEqual(len(result["checks"]), 7)
+        self.assertEqual(result["checks"][5]["name"], "media_broadcast_rights")
+        self.assertEqual(result["checks"][6]["name"], "public_audio_decode")
+
+    def test_missing_rights_evidence_fails_closed(self):
+        missing = dict(self.evidence)
+        del missing["rights"]
+        with self.assertRaises(ValueError):
+            evaluate_evidence(missing, now=self.now)
+
+    def test_missing_rights_record_fails_release_gate(self):
+        self.evidence["rights"]["ok"] = False
+        self.evidence["rights"]["summary"]["errors"] = 1
+        self.evidence["rights"]["summary"]["assets_with_rights_records"] = 11
+        self.evidence["rights"]["findings"] = [{"severity": "error", "code": "rights_evidence_missing"}]
+        result = self.evaluate()
+        self.assertEqual(result["decision"], "NO_GO")
+        self.assertFalse(result["checks"][5]["ok"])
+
+    def test_wrong_territory_or_stale_rights_fails(self):
+        self.evidence["rights"]["territory"] = "US"
+        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+        self.evidence["rights"]["territory"] = "IN"
+        self.evidence["rights"]["generated_at"] = "2026-12-18T12:00:00+00:00"
+        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+
+    def test_rights_counts_and_findings_must_be_consistent(self):
+        self.evidence["rights"]["summary"]["assets_with_rights_records"] = 11
+        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+        self.evidence["rights"]["summary"]["assets_with_rights_records"] = 12
+        self.evidence["rights"]["findings"] = [{"severity": "error", "code": "forged_clean_summary"}]
+        self.assertFalse(self.evaluate()["checks"][5]["ok"])
 
     def test_missing_public_listener_evidence_fails_closed(self):
         self.evidence["host"]["checks"][0]["ok"] = False
