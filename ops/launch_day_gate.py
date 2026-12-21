@@ -8,14 +8,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import stat
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 MAX_REPORT_BYTES = 1024 * 1024
-REQUIRED_CHECKS = {"deployed_website", "full_operational_acceptance"}
+REQUIRED_CHECKS = {"deployed_website", "public_website_live_reachability", "full_operational_acceptance"}
 
 
 def _timestamp(value: object) -> datetime:
@@ -85,7 +84,7 @@ def validate_launch_report(
 
     checks = report.get("checks")
     summary = report.get("summary")
-    if not isinstance(checks, list) or len(checks) != 2 or not isinstance(summary, dict):
+    if not isinstance(checks, list) or len(checks) != 3 or not isinstance(summary, dict):
         raise ValueError("top-level launch acceptance checks are invalid")
     observed: dict[str, bool] = {}
     for item in checks:
@@ -98,21 +97,29 @@ def validate_launch_report(
     if set(observed) != REQUIRED_CHECKS:
         raise ValueError("top-level launch acceptance checks are incomplete")
     passed = sum(observed.values())
-    expected = {"passed": passed, "failed": 2 - passed, "total": 2}
+    expected = {"passed": passed, "failed": 3 - passed, "total": 3}
     for key, value in expected.items():
         actual = summary.get(key)
         if isinstance(actual, bool) or not isinstance(actual, int) or actual != value:
             raise ValueError("top-level launch acceptance summary contradicts its checks")
-    top_ok = passed == 2
+    top_ok = passed == 3
     if report.get("ok") is not top_ok or report.get("decision") != ("GO" if top_ok else "NO_GO"):
         raise ValueError("top-level launch decision contradicts its checks")
 
     website_ok = _gate(report.get("website_deployment"), "website deployment")
+    live_website = report.get("public_website_live")
+    live_ok = _gate(live_website, "live public website")
+    if live_website.get("skipped") is True:
+        live_ok = False
     operational = report.get("operational_acceptance")
     operational_ok = _gate(operational, "operational acceptance")
     if operational.get("skipped") is True:
         operational_ok = False
-    consistent = observed["deployed_website"] == website_ok and observed["full_operational_acceptance"] == operational_ok
+    consistent = (
+        observed["deployed_website"] == website_ok
+        and observed["public_website_live_reachability"] == live_ok
+        and observed["full_operational_acceptance"] == operational_ok
+    )
     if not consistent:
         raise ValueError("top-level launch checks contradict their detailed reports")
     ok = top_ok and website_ok and operational_ok
@@ -128,7 +135,7 @@ def validate_launch_report(
         "checks": [{
             "name": "fresh_consistent_launch_acceptance",
             "ok": ok,
-            "detail": "fresh website and full operational acceptance evidence passed"
+            "detail": "fresh static website, live public website and full operational acceptance evidence passed"
             if ok else "launch acceptance evidence contains a NO_GO result",
         }],
         "scope": "freshness and report-consistency validation only; does not rerun probes or certify continuing health",
