@@ -214,18 +214,19 @@ def update_history(report: dict, previous: dict | None) -> dict:
     if not isinstance(old_ok, bool):
         old_ok = None
     current_ok = report.get("ok") is True
-    if old_ok is None or old_ok != current_ok:
+    if old_ok is None or old_ok != current_ok or (
+        not current_ok and (not history or history[-1]["event"] != "incident_opened")
+    ):
         history.append({
             "at": str(report.get("checked_at", ""))[:64],
             "event": "recovered" if current_ok else "incident_opened",
             "status": str(report.get("status", ""))[:32],
             **({"occurrences": 1} if not current_ok else {}),
         })
-    elif not current_ok and history:
+    elif not current_ok:
         last = history[-1]
-        if last["event"] == "incident_opened":
-            last["last_seen"] = str(report.get("checked_at", ""))[:64]
-            last["occurrences"] = min(1_000_000, last.get("occurrences", 1) + 1)
+        last["last_seen"] = str(report.get("checked_at", ""))[:64]
+        last["occurrences"] = min(1_000_000, last.get("occurrences", 1) + 1)
     report["history"] = history[-100:]
     return report
 
