@@ -15,11 +15,14 @@ UNIT_NAMES = (
     "rf983-backup.timer",
     "rf983-media-backup.service",
     "rf983-media-backup.timer",
+    "rf983-egress.service",
+    "rf983-egress.timer",
 )
 SERVICE_NAMES = tuple(name for name in UNIT_NAMES if name.endswith(".service"))
 TIMER_TARGETS = {
     "rf983-backup.timer": "rf983-backup.service",
     "rf983-media-backup.timer": "rf983-media-backup.service",
+    "rf983-egress.timer": "rf983-egress.service",
 }
 ONE_SHOT_DESTINATIONS = {
     "rf983-backup.service": {
@@ -176,7 +179,7 @@ def audit_units(unit_dir: str | Path) -> dict:
         "failed": failed,
         "checks": checks,
         "scope": (
-            "static audit of all eight RF983 service/timer unit files only; "
+            "static audit of all ten RF983 service/timer unit files only; "
             "does not inspect a running host or certify service health"
         ),
     }
