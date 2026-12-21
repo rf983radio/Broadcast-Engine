@@ -10,13 +10,39 @@ OPS=ROOT/"ops"
 _REQUIRED_GO_CHECKS={"host_acceptance","independent_monitor","continuous_stream_soak",
     "concurrent_listener_smoke","media_decode_audit","broadcast_rights_clearance","public_audio_decode"}
 
+def _reject_symlink_components(path:Path,label:str)->None:
+    """Require an absolute path and reject symlinks in every existing component."""
+    if not path.is_absolute():
+        raise ValueError(f"{label} path must be an absolute path")
+    for component in (path,*path.parents):
+        try:
+            is_link=component.is_symlink()
+        except OSError as exc:
+            raise PermissionError(f"{label} path components could not be inspected") from exc
+        if is_link:
+            raise PermissionError(f"{label} path must not contain symbolic links")
+
 def _private_directory(path:Path)->None:
+    _reject_symlink_components(path,"evidence directory")
+    path.mkdir(parents=True,exist_ok=True,mode=0o700)
+    _reject_symlink_components(path,"evidence directory")
+    if not path.is_dir():
+        raise ValueError("evidence output path must be a directory")
+    if os.name=="posix" and stat.S_IMODE(path.stat().st_mode)&0o077:
+        raise PermissionError("evidence directory must be owner-only (mode 0700)")
+
     if path.is_symlink(): raise PermissionError("evidence directory must not be a symbolic link")
     path.mkdir(parents=True,exist_ok=True,mode=0o700)
     if os.name=="posix" and stat.S_IMODE(path.stat().st_mode)&0o077:
         raise PermissionError("evidence directory must be owner-only (mode 0700)")
 
 def _write_json(path:Path,payload:dict)->None:
+    _reject_symlink_components(path.parent,"evidence artifact directory")
+    _reject_symlink_components(path,"evidence artifact")
+    if not path.parent.is_dir():
+        raise ValueError("evidence artifact parent must be a directory")
+    if path.exists() and not path.is_file():
+        raise ValueError("evidence artifact target must be a regular file")
     temp=path.with_name(path.name+".tmp")
     fd=os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
     try:
@@ -63,7 +89,8 @@ def _artifact_manifest(files:dict,*,gate_code:int,decision:dict,steps:list)->dic
     artifacts=[]
     for name in ("host","monitor","soak","listeners","media","rights","audio","decision"):
         path=files[name]
-        if path.is_symlink() or not path.is_file():
+        _reject_symlink_components(path,"release evidence artifact")
+        if not path.is_file():
             raise OSError(f"release evidence artifact is missing or unsafe: {name}")
         digest=hashlib.sha256()
         size=0
@@ -92,10 +119,7 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
     if not registry_value:
         raise ValueError("RF983_MEDIA_RIGHTS_REGISTRY must identify the runtime rights registry")
     registry_path=Path(registry_value)
-    if not registry_path.is_absolute():
-        raise ValueError("RF983_MEDIA_RIGHTS_REGISTRY must be an absolute path shared by runtime and release checks")
-    if any(part.is_symlink() for part in (registry_path, *registry_path.parents)):
-        raise ValueError("runtime rights registry path must not contain symbolic-link components")
+    _reject_symlink_components(registry_path,"runtime rights registry")
     if not registry_path.is_file():
         raise ValueError("runtime rights registry must be an existing regular file")
     if os.name=="posix" and stat.S_IMODE(registry_path.stat().st_mode)&0o077:
@@ -103,6 +127,7 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
     rights_territory=child_env.get("RF983_MEDIA_RIGHTS_TERRITORY","IN").strip()
     if len(rights_territory)!=2 or not rights_territory.isalpha() or rights_territory.upper()!=rights_territory:
         raise ValueError("RF983_MEDIA_RIGHTS_TERRITORY must be a two-letter uppercase country code")
+    _reject_symlink_components(media_root,"media root")
     if not media_root.is_dir(): raise ValueError("media root must be an existing directory")
     if not 1<=soak_seconds<=86400 or not 2<=listeners<=100:
         raise ValueError("soak/listener thresholds are outside supported bounds")
