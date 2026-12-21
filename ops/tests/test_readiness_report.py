@@ -143,7 +143,7 @@ class ReadinessReportTests(unittest.TestCase):
             self.assertIn("persistent_storage", report["sections"])
             self.assertFalse(report["ready"])
             self.assertEqual(seen["min_free_bytes"], 12345)
-            self.assertEqual(report["schema_version"], 4)
+            self.assertEqual(report["schema_version"], 5)
 
     def test_optional_backup_audit_is_integrated_and_retention_warning_is_not_failure(self):
         with tempfile.TemporaryDirectory() as directory:
