@@ -317,3 +317,8 @@ See [Cloud runtime telemetry readiness](READINESS-REPORT.md#part-24--live-rf983-
 Use `python3 ops/readiness_report.py --audit-catalogue --json` before launch or after a media-library update. It invokes the read-only `catalogue_intelligence.py` audit against `RF983_AUTOMATION_DB` and `RF983_MEDIA_ROOT` from the configured environment. The gate fully probes/decodes files, reconciles catalogue references, and reports unsafe/missing paths, duplicate content hashes, orphan files, duration mismatches and empty playlists. Catalogue errors or audit execution failures block readiness; warnings are retained in the report.
 
 The check is opt-in, bounded by `--catalogue-timeout` (default 30 seconds per file, maximum 180) and `--catalogue-max-files` (default 10,000, maximum 100,000). It does not change the catalogue or media. Language labels are not verified by speech recognition, and this check does not establish licensing or editorial approval.
+
+
+## Unified RF983 Cloud egress readiness
+
+Run `python3 ops/readiness_report.py --audit-cloud-egress --cloud-egress-interface eth0 --cloud-egress-usable-uplink-kbps MEASURED_KBPS --json` to include fresh local TX-counter evidence and measured-uplink listener-capacity planning in the unified fail-closed readiness report. Use the actual outbound interface and the same state file configured for the egress monitor. The first sample is only a baseline; run the monitor again after a fresh interval. The default maximum sample age is 15 minutes. This check is read-only and does not prove concurrent listener capacity, billing/quota status, public audio or uptime.

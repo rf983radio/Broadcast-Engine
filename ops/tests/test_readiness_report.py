@@ -1,11 +1,12 @@
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from readiness_report import collect_readiness, load_environment_file
+from readiness_report import audit_cloud_egress, collect_readiness, load_environment_file
 
 
 class ReadinessReportTests(unittest.TestCase):
@@ -383,6 +384,119 @@ class ReadinessReportTests(unittest.TestCase):
             self.assertFalse(section["ready"])
             self.assertNotIn("private host path", str(report))
             self.assertIn("OSError", section["checks"][0]["detail"])
+
+
+    def test_cloud_egress_gate_is_optional_and_blocks_on_stale_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rf983.env"
+            path.write_text("RF983_HOST=127.0.0.1\n", encoding="utf-8")
+            path.chmod(0o640)
+            seen = {}
+
+            def cloud(**values):
+                seen.update(values)
+                return {"ready": False, "checks": [
+                    {"name": "recent_egress_measurement", "ok": False,
+                     "detail": "fresh sample required"}]}
+
+            report = collect_readiness(
+                env_file=path, unit_dir=directory, process_env={},
+                host_check=lambda env: {"ready": True, "checks": []},
+                deployment_check=lambda env, check_filesystem: [],
+                units_check=lambda directory: {"ready": True, "checks": []},
+                icecast_check=lambda path, source_url: {"ready": True, "checks": []},
+                audit_cloud_egress_enabled=True, cloud_egress_interface="eth0",
+                cloud_egress_state_file=Path(directory) / "state.json",
+                cloud_egress_usable_uplink_kbps=5000,
+                cloud_egress_sys_class_net=Path(directory) / "sys",
+                cloud_egress_max_sample_interval_seconds=600,
+                cloud_egress_check=cloud,
+            )
+            self.assertIn("cloud_egress", report["sections"])
+            self.assertFalse(report["ready"])
+            self.assertEqual(seen["interface"], "eth0")
+            self.assertEqual(seen["usable_uplink_kbps"], 5000)
+            self.assertEqual(seen["max_sample_interval_seconds"], 600)
+            self.assertEqual(report["schema_version"], 6)
+
+    def test_cloud_egress_gate_requires_interface_and_measured_uplink(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rf983.env"
+            path.write_text("RF983_HOST=127.0.0.1\n", encoding="utf-8")
+            path.chmod(0o640)
+            report = collect_readiness(
+                env_file=path, unit_dir=directory, process_env={},
+                host_check=lambda env: {"ready": True, "checks": []},
+                deployment_check=lambda env, check_filesystem: [],
+                units_check=lambda directory: {"ready": True, "checks": []},
+                icecast_check=lambda path, source_url: {"ready": True, "checks": []},
+                audit_cloud_egress_enabled=True,
+            )
+            self.assertFalse(report["ready"])
+            self.assertFalse(report["sections"]["cloud_egress"]["checks"][0]["ok"])
+
+    def test_cloud_egress_gate_is_opt_in(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rf983.env"
+            path.write_text("RF983_HOST=127.0.0.1\n", encoding="utf-8")
+            path.chmod(0o640)
+
+            def unexpected(**kwargs):
+                raise AssertionError("cloud egress audit should not run")
+
+            report = collect_readiness(
+                env_file=path, unit_dir=directory, process_env={},
+                host_check=lambda env: {"ready": True, "checks": []},
+                deployment_check=lambda env, check_filesystem: [],
+                units_check=lambda directory: {"ready": True, "checks": []},
+                icecast_check=lambda path, source_url: {"ready": True, "checks": []},
+                cloud_egress_check=unexpected,
+            )
+            self.assertNotIn("cloud_egress", report["sections"])
+
+    def test_real_cloud_egress_audit_uses_local_state_and_tx_counter(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            counter = root / "sys" / "eth0" / "statistics" / "tx_bytes"
+            counter.parent.mkdir(parents=True)
+            counter.write_text("2000000", encoding="ascii")
+            state = root / "state.json"
+            state.write_text(
+                '{"schema_version":1,"interface":"eth0","tx_bytes":1000000,"sampled_at":'
+                + str(time.time() - 60) + "}",
+                encoding="utf-8",
+            )
+            report = audit_cloud_egress(
+                interface="eth0", state_file=state, usable_uplink_kbps=5000,
+                sys_class_net=root / "sys",
+            )
+            self.assertTrue(report["ready"], report["checks"])
+            self.assertEqual(report["interface_egress"]["status"], "measured")
+            self.assertEqual(report["interface_egress"]["interval"]["transmitted_bytes"], 1000000)
+
+    def test_real_cloud_egress_audit_fails_closed_on_first_sample(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            counter = root / "sys" / "eth0" / "statistics" / "tx_bytes"
+            counter.parent.mkdir(parents=True)
+            counter.write_text("2000000", encoding="ascii")
+            report = audit_cloud_egress(
+                interface="eth0", state_file=root / "missing.json",
+                usable_uplink_kbps=5000, sys_class_net=root / "sys",
+            )
+            self.assertFalse(report["ready"])
+            self.assertEqual(report["interface_egress"]["status"], "baseline")
+
+    def test_real_cloud_egress_audit_redacts_local_io_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = audit_cloud_egress(
+                interface="eth0", state_file=Path(directory) / "missing.json",
+                usable_uplink_kbps=5000,
+                sys_class_net=Path(directory) / "missing-sys",
+            )
+            self.assertFalse(report["ready"])
+            self.assertEqual(report["checks"][0]["name"], "cloud_egress_evidence")
+            self.assertNotIn(directory, str(report))
 
 
 if __name__ == "__main__":

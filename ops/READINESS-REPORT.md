@@ -86,3 +86,29 @@ sudo -u rf983 sh -c 'set -a; . /etc/rf983/rf983.env; set +a; python3 /opt/rf983/
 The gate reads `RF983_AUTOMATION_DB` and `RF983_MEDIA_ROOT` from the merged environment (defaults: `/var/lib/rf983/automation.sqlite3` and `/var/lib/rf983/media`). It fully probes/decodes the audio inventory and reconciles track/news references, unsafe or missing paths, duplicate hashes, orphan files, duration mismatches and empty playlists. Any catalogue error or inability to complete the audit blocks readiness; warnings remain visible without automatically blocking it.
 
 Control work with `--catalogue-timeout` (1–180 seconds per file; default 30) and `--catalogue-max-files` (1–100000; default 10000). The audit is opt-in because it can take time on a large library. It is read-only: it never edits the database, moves/deletes media or changes playout. Language labels remain operator metadata, not automatic speech recognition; the gate does not verify music/news rights or editorial suitability.
+
+
+## Unified RF983 Cloud egress readiness
+
+The optional `--audit-cloud-egress` gate combines the local network-egress
+sampler with the listener-capacity estimate. Run it with the actual outbound
+interface and an operator-measured sustained usable uplink:
+
+~~~sh
+sudo python3 /opt/rf983/Broadcast-Engine/ops/readiness_report.py \\
+  --audit-cloud-egress --cloud-egress-interface eth0 \\
+  --cloud-egress-usable-uplink-kbps MEASURED_KBPS --json
+~~~
+
+The gate reads the existing private egress state and the current Linux
+`/sys/class/net/INTERFACE/statistics/tx_bytes` counter. It requires a valid
+two-sample interval; the first sample is only a baseline, so run the sampler
+again after a fresh interval. The default maximum interval is 15 minutes and
+can be changed with `--cloud-egress-max-sample-interval-seconds`. A counter
+reset, stale interval, missing evidence, invalid interface or capacity
+shortfall blocks readiness. The measured interface includes all host traffic,
+not only RF983 audio, and the uplink value must come from an operator
+measurement.
+
+This is read-only local evidence. It does not prove concurrent-listener
+capacity, provider billing/quota status, public audio decode or uptime.
