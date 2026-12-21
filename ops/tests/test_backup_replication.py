@@ -80,6 +80,41 @@ class BackupReplicationTests(unittest.TestCase):
         self.assertEqual(len(report["transferred"]), 2)
         self.assertTrue(all(item["remote_verified"] for item in report["transferred"]))
 
+    def test_transfer_uses_no_clobber_for_existing_remote_recovery_points(self):
+        commands = []
+        def fake_runner(command, **kwargs):
+            commands.append(command)
+            if command[0] == "ssh" and command[-1].startswith("sha256sum -- "):
+                remote_path = shlex.split(command[-1])[-1]
+                name = Path(remote_path).name
+                source = self.state_archive if name == self.state_archive.name else self.media_archive
+                digest = hashlib.sha256(source.read_bytes()).hexdigest()
+                return SimpleNamespace(returncode=0, stdout=f"{digest}  {remote_path}\\n", stderr="")
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        report = self.run_replication(apply=True, runner=fake_runner)
+        rsync_commands = [command for command in commands if command[0] == "rsync"]
+        self.assertEqual(len(rsync_commands), 2)
+        self.assertTrue(all("--ignore-existing" in command for command in rsync_commands))
+        self.assertEqual(report["summary"]["archives_transferred"], 2)
+
+    def test_source_mutation_during_transfer_is_rejected(self):
+        changed = False
+        def fake_runner(command, **kwargs):
+            nonlocal changed
+            if command[0] == "rsync" and not changed:
+                changed = True
+                self.state_archive.write_bytes(self.state_archive.read_bytes() + b"changed")
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        with self.assertRaisesRegex(RuntimeError, "changed during transfer"):
+            self.run_replication(apply=True, runner=fake_runner)
+
+    def test_source_archive_with_group_or_world_permissions_is_rejected(self):
+        if os.name != "posix":
+            self.skipTest("POSIX permission semantics")
+        self.state_archive.chmod(0o644)
+        with self.assertRaisesRegex(PermissionError, "owner-only"):
+            self.run_replication(apply=True, runner=Mock())
+
     def test_ssh_failure_stops_before_transfer(self):
         calls = []
         def fake_runner(command, **kwargs):
