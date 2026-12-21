@@ -1,6 +1,6 @@
 ## Playout decision provenance
 
-The local runtime status now records why the current item was selected,
+The local runtime status records why the current item was selected,
 including when the continuity playlist is in use. Operator Studio shows this
 reason without exposing it on the public listener API. See
 [Playout decision provenance](PLAYOUT-DECISION-PROVENANCE.md).
@@ -226,7 +226,7 @@ Run `python3 ops/systemd_audit.py` before enabling RF983 services. The read-only
 
 ## Unified deployment readiness report
 
-Run `python3 ops/readiness_report.py` after host preparation and before enabling RF983 services. It combines environment-file permission/parsing checks, control environment and filesystem validation, host prerequisite checks and the installed systemd unit audit into one fail-closed report. After activation, add `--require-running` to verify that the control, playout, monitor and watchdog services and both backup timers are active and enabled. Use `--json` for machine-readable output. See [Unified readiness report](READINESS-REPORT.md). Both modes are read-only and neither certifies public audio or uptime. The same report also audits the local Icecast XML for protected permissions, strong distinct source/admin credentials, listener/control-port separation, the public `/rf983.mp3` mount and publisher credential agreement; override its path with `--icecast-config` if needed. This remains local configuration evidence, not proof of public reachability or decoded listener audio.
+Run `python3 ops/readiness_report.py` after host preparation and before enabling RF983 services. It combines environment-file permission/parsing checks, control environment and filesystem validation, host prerequisite checks and the installed systemd unit audit into one fail-closed report. After activation, add `--require-running` to verify services and backup timers. Add `--audit-storage` and `--audit-backups` to include the persistent-storage and media-backup integrity/freshness gates. Use `--json` for machine-readable output. See [Unified readiness report](READINESS-REPORT.md). Both modes are read-only and neither certifies public audio or uptime. The same report also audits the local Icecast XML for protected permissions, strong distinct source/admin credentials, listener/control-port separation, the public `/rf983.mp3` mount and publisher credential agreement; override its path with `--icecast-config` if needed. This remains local configuration evidence, not proof of public reachability or decoded listener audio.
 
 ## Public Nginx/Icecast edge preflight
 
