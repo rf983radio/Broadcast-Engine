@@ -86,3 +86,20 @@ python -m unittest discover -s ops/tests -v
 ```
 
 A successful unit test run verifies the decision logic against fixtures only. It does not generate real host, stream, listener or media evidence.
+
+
+## Public website deployment prerequisite
+
+Before the public launch, run the static deployment audit against the actual
+website document root:
+
+~~~sh
+sudo -u rf983 python3 /opt/rf983/Broadcast-Engine/ops/website_deployment_audit.py \
+  --site-root /var/www/rf983 --json
+~~~
+
+A NO_GO blocks launch until the deployed HTML/CSS resource graph and public
+HTTPS endpoint configuration are corrected. This is a separate prerequisite;
+it does not replace the seven fresh live evidence reports required below. See
+[Public website deployment audit](WEBSITE-DEPLOYMENT-AUDIT.md) for checks and
+limitations.

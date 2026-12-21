@@ -44,10 +44,11 @@ def _reject_symlink_components(path: Path, label: str) -> None:
         raise ValueError(label + " path must be absolute")
     for component in (path, *path.parents):
         try:
-            if component.is_symlink():
-                raise PermissionError(label + " path must not contain symbolic links")
+            is_link = component.is_symlink()
         except OSError as exc:
             raise PermissionError(label + " path components could not be inspected") from exc
+        if is_link:
+            raise PermissionError(label + " path must not contain symbolic links")
 
 
 def _private_dir(path: Path) -> None:
