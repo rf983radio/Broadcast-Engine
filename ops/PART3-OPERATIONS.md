@@ -76,9 +76,9 @@ sudo -u rf983 python3 ops/restore_bundle.py /var/backups/rf983/FILE.zip --verify
 Restore only during a maintenance window, with the service stopped:
 
 ```sh
-sudo systemctl stop rf983-control.service
+sudo systemctl stop rf983-control.service rf983-playout.service
 sudo -u rf983 python3 ops/restore_bundle.py /var/backups/rf983/FILE.zip
-sudo systemctl start rf983-control.service
+sudo systemctl start rf983-control.service rf983-playout.service
 python3 ops/control_api_check.py
 ```
 
