@@ -13,6 +13,7 @@ import tempfile
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 from media_backup import restore_media_backup, verify_media_backup
 from restore_bundle import restore_bundle
@@ -39,6 +40,58 @@ def _verify_restored_media(root: Path, manifest: dict) -> tuple[bool, str]:
         return False, "restored media totals do not match the verified manifest"
     return True, f"restored and re-hashed {len(entries)} media files ({total} bytes)"
 
+
+def _verify_rollback_integrity(bundle: Path, work: Path) -> tuple[bool, str]:
+    """Inject a second-file replacement failure and verify the first rolls back."""
+    directory = work / "rollback-safety"
+    directory.mkdir(mode=0o700)
+    state_target = directory / "restored-state.json"
+    database_target = directory / "restored-automation.sqlite3"
+    state_target.write_text('{"preserve": "original-state"}', encoding="utf-8")
+    with sqlite3.connect(database_target) as connection:
+        connection.execute("CREATE TABLE preserved(value TEXT)")
+        connection.execute("INSERT INTO preserved VALUES('original-database')")
+    original_state = state_target.read_bytes()
+    original_database = database_target.read_bytes()
+
+    real_replace = os.replace
+    replace_calls = 0
+    injected_failure_seen = False
+
+    def fail_second_replace(source, destination):
+        nonlocal replace_calls
+        replace_calls += 1
+        if replace_calls == 2:
+            raise OSError("RF983 recovery-drill injected replacement failure")
+        return real_replace(source, destination)
+
+    try:
+        with patch("restore_bundle.os.replace", side_effect=fail_second_replace):
+            try:
+                restore_bundle(bundle, state_target, database_target)
+            except OSError as exc:
+                injected_failure_seen = (
+                    str(exc) == "RF983 recovery-drill injected replacement failure"
+                )
+            except Exception:
+                injected_failure_seen = False
+    except Exception:
+        return False, "rollback fault-injection rehearsal could not complete"
+
+    originals_preserved = (
+        state_target.is_file()
+        and database_target.is_file()
+        and state_target.read_bytes() == original_state
+        and database_target.read_bytes() == original_database
+    )
+    temporary_files = list(directory.glob(".*.rf983-stage-*")) + list(
+        directory.glob(".*.rf983-rollback-*")
+    )
+    clean = not temporary_files
+    ok = injected_failure_seen and replace_calls >= 3 and originals_preserved and clean
+    if ok:
+        return True, "injected second-file failure restored the first target; original state and database remained byte-identical and temporary files were cleaned"
+    return False, "rollback fault-injection did not preserve both original files and clean temporary files"
 
 def run_recovery_drill(bundle: Path, media_bundle: Path | None = None) -> dict:
     """Restore backup artifacts beneath private temporary storage only."""
@@ -102,6 +155,10 @@ def run_recovery_drill(bundle: Path, media_bundle: Path | None = None) -> dict:
             else:
                 add("restored_file_permissions", True,
                     "POSIX permission check is not applicable on this platform")
+
+        if base_restored:
+            rollback_ok, rollback_detail = _verify_rollback_integrity(Path(bundle), work)
+            add("restore_rollback_integrity", rollback_ok, rollback_detail)
 
         if media_bundle is not None:
             try:
