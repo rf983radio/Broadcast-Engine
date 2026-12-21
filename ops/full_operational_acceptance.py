@@ -38,15 +38,35 @@ MEDIA_NAME = re.compile(r"^rf983-media-\d{8}T\d{12}Z\.tar$")
 MAX_API_BYTES = 1024 * 1024
 
 
+def _reject_symlink_components(path: Path, label: str) -> None:
+    """Reject relative paths and symlinks in every existing path component."""
+    if not path.is_absolute():
+        raise ValueError(label + " path must be absolute")
+    for component in (path, *path.parents):
+        try:
+            if component.is_symlink():
+                raise PermissionError(label + " path must not contain symbolic links")
+        except OSError as exc:
+            raise PermissionError(label + " path components could not be inspected") from exc
+
+
 def _private_dir(path: Path) -> None:
-    if path.is_symlink():
-        raise PermissionError("acceptance output directory must not be a symbolic link")
+    _reject_symlink_components(path, "acceptance output directory")
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    _reject_symlink_components(path, "acceptance output directory")
+    if not path.is_dir():
+        raise ValueError("acceptance output path must be a directory")
     if os.name == "posix" and stat.S_IMODE(path.stat().st_mode) & 0o077:
         raise PermissionError("acceptance output directory must be owner-only (0700)")
 
 
 def _write_json(path: Path, payload: dict) -> None:
+    _reject_symlink_components(path.parent, "acceptance artifact directory")
+    _reject_symlink_components(path, "acceptance artifact")
+    if not path.parent.is_dir():
+        raise ValueError("acceptance artifact parent must be a directory")
+    if path.exists() and not path.is_file():
+        raise ValueError("acceptance artifact target must be a regular file")
     temporary = path.with_name(path.name + ".tmp")
     descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
