@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""Verify RF983 state and media backups have exact copies on a separate mounted filesystem.
+
+This is a read-only audit. A separate mount/device is not proof that the
+replica is off-host or independently administered; operators must establish
+that property for their own RF983-controlled storage.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import stat
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Callable
+
+STATE_NAME = re.compile(r"^rf983-backup-\\d{8}T\\d{12}Z\\.zip$")
+MEDIA_NAME = re.compile(r"^rf983-media-\\d{8}T\\d{12}Z\\.tar$")
+CHUNK_SIZE = 1024 * 1024
+
+
+def _safe_path(path: Path) -> bool:
+    absolute = Path(os.path.abspath(path))
+    current = Path(absolute.anchor)
+    for part in absolute.parts[1:]:
+        current = current / part
+        try:
+            if current.is_symlink():
+                return False
+        except OSError:
+            return False
+    return True
+
+
+def _latest(directory: Path, pattern: re.Pattern[str]) -> Path | None:
+    if not _safe_path(directory) or not directory.is_dir():
+        return None
+    candidates: list[tuple[int, str, Path]] = []
+    with os.scandir(directory) as entries:
+        for entry in entries:
+            if not pattern.fullmatch(entry.name) or entry.is_symlink():
+                continue
+            info = entry.stat(follow_symlinks=False)
+            if stat.S_ISREG(info.st_mode):
+                candidates.append((info.st_mtime_ns, entry.name, Path(entry.path)))
+    return max(candidates, default=(0, "", None))[2]
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(CHUNK_SIZE), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def audit_recovery_replica(
+    state_backup_dir: str | Path,
+    media_backup_dir: str | Path,
+    replica_root: str | Path,
+    *,
+    max_age_hours: float = 168,
+    now: datetime | None = None,
+    is_mount_fn: Callable[[str | os.PathLike[str]], bool] = os.path.ismount,
+) -> dict:
+    """Require fresh, byte-identical state and media backups on a distinct mount."""
+    if isinstance(max_age_hours, bool) or not isinstance(max_age_hours, (int, float)):
+        raise ValueError("max_age_hours must be a positive finite number")
+    if not 0 < float(max_age_hours) <= 8760:
+        raise ValueError("max_age_hours must be greater than zero and at most 8760")
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None or current.utcoffset() is None:
+        raise ValueError("now must be timezone-aware")
+    current = current.astimezone(timezone.utc)
+    state_dir, media_dir, replica = map(Path, (state_backup_dir, media_backup_dir, replica_root))
+    checks: list[dict] = []
+
+    def add(name: str, ok: bool, detail: str) -> None:
+        checks.append({"name": name, "ok": bool(ok), "detail": detail})
+
+    mount_ok = False
+    try:
+        mount_ok = _safe_path(replica) and replica.is_dir() and is_mount_fn(replica)
+    except OSError:
+        mount_ok = False
+    add("replica_is_mountpoint", mount_ok,
+        "replica root is a mounted directory" if mount_ok
+        else "replica root is missing, unsafe, or is not a mountpoint")
+
+    device_ok = False
+    try:
+        if mount_ok and _safe_path(state_dir) and _safe_path(media_dir) and state_dir.is_dir() and media_dir.is_dir():
+            replica_device = replica.stat().st_dev
+            device_ok = replica_device != state_dir.stat().st_dev and replica_device != media_dir.stat().st_dev
+    except OSError:
+        device_ok = False
+    add("replica_device_separation", device_ok,
+        "replica resides on a device distinct from both local backup sources"
+        if device_ok else "replica device is shared with a source or source storage is unavailable")
+
+    max_age = timedelta(hours=float(max_age_hours))
+    for role, source_dir, pattern in (
+        ("state", state_dir, STATE_NAME),
+        ("media", media_dir, MEDIA_NAME),
+    ):
+        source = _latest(source_dir, pattern)
+        if source is None:
+            add(role + "_source_archive", False, "no safe matching source archive is available")
+            add(role + "_replica_match", False, "source archive is unavailable")
+            add(role + "_freshness", False, "source archive is unavailable")
+            continue
+        try:
+            source_info = source.stat()
+            age = current - datetime.fromtimestamp(source_info.st_mtime, timezone.utc)
+            fresh = timedelta(seconds=-60) <= age <= max_age
+            add(role + "_source_archive", True, "latest source archive is a regular non-symlink file")
+            add(role + "_freshness", fresh,
+                "source archive is within the configured freshness window"
+                if fresh else "source archive is future-dated or stale")
+            target = replica / source.name
+            safe_target = _safe_path(target) and target.is_file() and not target.is_symlink()
+            matches = False
+            if safe_target:
+                target_info = target.stat()
+                private = (stat.S_IMODE(target_info.st_mode) & 0o077) == 0 if os.name == "posix" else True
+                matches = (
+                    source_info.st_size == target_info.st_size
+                    and _sha256(source) == _sha256(target)
+                    and private
+                )
+            add(role + "_replica_match", matches,
+                "replica has identical bytes and owner-only permissions"
+                if matches else "matching replica is missing, changed, or has unsafe permissions")
+        except OSError:
+            add(role + "_replica_match", False, "source or replica could not be read safely")
+
+    failed = sum(not item["ok"] for item in checks)
+    return {
+        "schema_version": 1,
+        "generated_at": current.isoformat(),
+        "ok": failed == 0,
+        "decision": "GO" if failed == 0 else "NO_GO",
+        "summary": {"passed": len(checks) - failed, "failed": failed, "total": len(checks)},
+        "checks": checks,
+        "scope": (
+            "read-only freshness and byte-integrity audit for state and media replicas on a "
+            "separate mounted device; a separate device or mount does not prove off-host "
+            "placement, independent administration, encryption, or recoverability after loss "
+            "of the replica host"
+        ),
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--state-backup-dir", default=os.environ.get("RF983_BACKUP_DIR", "/var/backups/rf983"))
+    parser.add_argument("--media-backup-dir", default=os.environ.get("RF983_MEDIA_BACKUP_DIR", "/var/backups/rf983/media"))
+    parser.add_argument("--replica-root", default=os.environ.get("RF983_RECOVERY_REPLICA_ROOT", ""))
+    parser.add_argument("--max-age-hours", type=float, default=168)
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args()
+    if not args.replica_root:
+        print("NO_GO: configure RF983_RECOVERY_REPLICA_ROOT to an RF983-controlled mounted recovery target",
+              file=sys.stderr)
+        return 2
+    try:
+        report = audit_recovery_replica(
+            args.state_backup_dir, args.media_backup_dir, args.replica_root,
+            max_age_hours=args.max_age_hours,
+        )
+    except (OSError, ValueError) as exc:
+        print("NO_GO: recovery replica audit could not run (" + type(exc).__name__ + ")",
+              file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    else:
+        for item in report["checks"]:
+            print(f"[{'PASS' if item['ok'] else 'FAIL'}] {item['name']}: {item['detail']}")
+        print(f"Decision: {report['decision']} ({report['summary']['passed']}/{report['summary']['total']})")
+        print(report["scope"])
+    return 0 if report["ok"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
