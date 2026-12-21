@@ -1,9 +1,11 @@
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from playout import decoder_command, encoder_command, validate_source_url
+from playout import (decoder_command, encoder_command, validate_source_url,
+                     validate_media_for_playout)
 
 
 class PlayoutCommandTests(unittest.TestCase):
@@ -30,6 +32,37 @@ class PlayoutCommandTests(unittest.TestCase):
     def test_url_query_and_fragment_rejected(self):
         with self.assertRaises(ValueError):
             validate_source_url("icecast://source:pass@example.test:8000/live?token=x")
+
+    @patch("playout.inspect_media", return_value={"ok": True, "state": "valid"})
+    def test_valid_media_passes_runtime_gate(self, probe):
+        result = validate_media_for_playout(Path("/media/song.mp3"))
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["probe_available"])
+        probe.assert_called_once()
+
+    @patch("playout.inspect_media", return_value={
+        "ok": False, "state": "invalid", "reason": "decode_probe_failed"
+    })
+    def test_corrupt_media_is_always_rejected(self, _probe):
+        result = validate_media_for_playout(Path("/media/broken.mp3"))
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["reason"], "decode_probe_failed")
+
+    @patch("playout.inspect_media", return_value={
+        "ok": False, "state": "unavailable", "reason": "ffprobe_not_installed"
+    })
+    def test_missing_probe_is_compatible_by_default(self, _probe):
+        result = validate_media_for_playout(Path("/media/song.mp3"))
+        self.assertTrue(result["ok"])
+        self.assertFalse(result["probe_available"])
+
+    @patch("playout.inspect_media", return_value={
+        "ok": False, "state": "unavailable", "reason": "ffprobe_not_installed"
+    })
+    def test_strict_mode_rejects_unavailable_probe(self, _probe):
+        result = validate_media_for_playout(Path("/media/song.mp3"), require_probe=True)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["reason"], "ffprobe_not_installed")
 
     def test_due_news_preempts_music(self):
         from types import SimpleNamespace
