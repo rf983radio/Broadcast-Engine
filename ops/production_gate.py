@@ -29,6 +29,8 @@ def _load(path: str | Path) -> dict[str, Any]:
         try:
             if component.is_symlink():
                 raise PermissionError("evidence report path must not contain symbolic links")
+        except PermissionError:
+            raise
         except OSError as exc:
             raise PermissionError("evidence report path components could not be inspected") from exc
     descriptor = os.open(source, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))

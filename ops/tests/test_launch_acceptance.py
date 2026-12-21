@@ -67,8 +67,9 @@ class LaunchAcceptanceTests(unittest.TestCase):
         operational = Mock(return_value=operational_report(True))
         report = run_launch_acceptance(
             site_root=self.site, media_root=self.media, output_dir=self.output,
-            env={"STREAM_URL": "https://public.example/stream"},
+            env={"STREAM_URL": "https://public.example/stream", "RF983_PUBLIC_WEBSITE_URL": "https://radio.rf983.in/"},
             site_audit_fn=lambda root: site_report(root == self.site),
+            website_probe_fn=lambda _url: site_report(True),
             operational_fn=operational,
         )
         self.assertEqual(report["decision"], "GO")
@@ -77,14 +78,57 @@ class LaunchAcceptanceTests(unittest.TestCase):
         self.assertEqual(operational.call_args.kwargs["stream_url"], "https://public.example/stream")
         self.assertNotIn("/private/path", str(report))
 
+    def test_missing_public_website_url_blocks_operational_acceptance(self):
+        operational = Mock()
+        report = run_launch_acceptance(
+            site_root=self.site, media_root=self.media, output_dir=self.output,
+            env={"STREAM_URL": "https://public.example/stream"},
+            site_audit_fn=lambda _root: site_report(True),
+            operational_fn=operational,
+        )
+        self.assertEqual(report["decision"], "NO_GO")
+        self.assertFalse(report["public_website_live"]["ok"])
+        self.assertTrue(report["operational_acceptance"]["skipped"])
+        operational.assert_not_called()
+
+    def test_live_website_no_go_blocks_operational_acceptance(self):
+        operational = Mock()
+        report = run_launch_acceptance(
+            site_root=self.site, media_root=self.media, output_dir=self.output,
+            env={"RF983_PUBLIC_WEBSITE_URL": "https://radio.rf983.in/"},
+            site_audit_fn=lambda _root: site_report(True),
+            website_probe_fn=lambda _url: site_report(False),
+            operational_fn=operational,
+        )
+        self.assertEqual(report["decision"], "NO_GO")
+        self.assertTrue(report["operational_acceptance"]["skipped"])
+        operational.assert_not_called()
+
+    def test_live_probe_exception_is_redacted_and_fails_closed(self):
+        operational = Mock()
+        def broken(_url):
+            raise RuntimeError("private host and secret")
+        report = run_launch_acceptance(
+            site_root=self.site, media_root=self.media, output_dir=self.output,
+            env={"RF983_PUBLIC_WEBSITE_URL": "https://radio.rf983.in/"},
+            site_audit_fn=lambda _root: site_report(True),
+            website_probe_fn=broken,
+            operational_fn=operational,
+        )
+        self.assertEqual(report["decision"], "NO_GO")
+        self.assertNotIn("private host", str(report))
+        self.assertNotIn("secret", str(report))
+        operational.assert_not_called()
+
     def test_operational_no_go_blocks_launch(self):
         report = run_launch_acceptance(
             site_root=self.site, media_root=self.media, output_dir=self.output,
             site_audit_fn=lambda _root: site_report(True),
+            website_probe_fn=lambda _url: site_report(True),
             operational_fn=lambda **_kwargs: operational_report(False),
         )
         self.assertEqual(report["decision"], "NO_GO")
-        self.assertFalse(report["checks"][1]["ok"])
+        self.assertFalse(report["checks"][2]["ok"])
 
     def test_site_audit_exception_fails_closed_and_skips_live_work(self):
         operational = Mock()
@@ -105,6 +149,7 @@ class LaunchAcceptanceTests(unittest.TestCase):
         report = run_launch_acceptance(
             site_root=self.site, media_root=self.media, output_dir=self.output,
             site_audit_fn=lambda _root: site_report(True),
+            website_probe_fn=lambda _url: site_report(True),
             operational_fn=broken,
         )
         self.assertEqual(report["decision"], "NO_GO")
@@ -115,6 +160,7 @@ class LaunchAcceptanceTests(unittest.TestCase):
         report = run_launch_acceptance(
             site_root=self.site, media_root=self.media, output_dir=self.output,
             site_audit_fn=lambda _root: site_report(True),
+            website_probe_fn=lambda _url: site_report(True),
             operational_fn=lambda **_kwargs: {"ok": True, "decision": "GO"},
         )
         self.assertEqual(report["decision"], "NO_GO")
@@ -125,6 +171,7 @@ class LaunchAcceptanceTests(unittest.TestCase):
         report = run_launch_acceptance(
             site_root=self.site, media_root=self.media, output_dir=self.output,
             site_audit_fn=lambda _root: site_report(True),
+            website_probe_fn=lambda _url: site_report(True),
             operational_fn=lambda **_kwargs: malformed,
         )
         self.assertEqual(report["decision"], "NO_GO")
@@ -135,6 +182,7 @@ class LaunchAcceptanceTests(unittest.TestCase):
         report = run_launch_acceptance(
             site_root=self.site, media_root=self.media, output_dir=self.output,
             site_audit_fn=lambda _root: site_report(True),
+            website_probe_fn=lambda _url: site_report(True),
             operational_fn=lambda **_kwargs: malformed,
         )
         self.assertEqual(report["decision"], "NO_GO")
