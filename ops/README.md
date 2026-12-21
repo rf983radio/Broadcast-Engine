@@ -290,3 +290,8 @@ sudo /usr/bin/python3 /opt/rf983/Broadcast-Engine/ops/recovery_controller.py --a
 ```
 
 A successful systemd command is not proof of restored audio. Repeat host acceptance, control API, public decode and independent monitor checks.
+
+
+## RF983 Cloud stream egress capacity audit
+
+Run `python3 ops/stream_capacity_audit.py --stream-bitrate-kbps 128 --target-listeners 25 --usable-uplink-kbps MEASURED_KBPS --json` to estimate listener capacity after protocol overhead and a reserved bandwidth margin. The usable uplink must be measured; nominal interface speed is not evidence. Integrate this optional gate into `ops/readiness_report.py` with `--audit-stream-capacity`, `--stream-bitrate-kbps`, `--stream-target-listeners` and `--stream-usable-uplink-kbps`. See [Stream egress capacity audit](STREAM-CAPACITY-AUDIT.md). This is a planning estimate, not a concurrent-listener load test, monthly traffic/billing estimate or proof of public audio/uptime.
