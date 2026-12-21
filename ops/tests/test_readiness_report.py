@@ -502,7 +502,7 @@ class ReadinessReportTests(unittest.TestCase):
     def test_disaster_recovery_audit_is_opt_in(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "rf983.env"
-            path.write_text("RF983_DATA_DIR=/data\\nRF983_MEDIA_ROOT=/media\\n", encoding="utf-8")
+            path.write_text("RF983_DATA_DIR=/data\nRF983_MEDIA_ROOT=/media\n", encoding="utf-8")
             path.chmod(0o640)
             def unexpected(*args, **kwargs):
                 raise AssertionError("disaster recovery audit must remain opt-in")
@@ -519,7 +519,7 @@ class ReadinessReportTests(unittest.TestCase):
     def test_disaster_recovery_audit_integrates_state_and_media_results(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "rf983.env"
-            path.write_text("RF983_DATA_DIR=/srv/rf983\\nRF983_MEDIA_ROOT=/srv/rf983/media\\n", encoding="utf-8")
+            path.write_text("RF983_DATA_DIR=/srv/rf983\nRF983_MEDIA_ROOT=/srv/rf983/media\n", encoding="utf-8")
             path.chmod(0o640)
             seen = {}
             def recovery(state_dir, media_dir, **policy):
@@ -557,7 +557,7 @@ class ReadinessReportTests(unittest.TestCase):
     def test_disaster_recovery_audit_failure_blocks_readiness(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "rf983.env"
-            path.write_text("RF983_HOST=127.0.0.1\\n", encoding="utf-8")
+            path.write_text("RF983_HOST=127.0.0.1\n", encoding="utf-8")
             path.chmod(0o640)
             report = collect_readiness(
                 env_file=path, unit_dir=directory, process_env={},
