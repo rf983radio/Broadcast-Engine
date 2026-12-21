@@ -389,7 +389,7 @@ class ReadinessReportTests(unittest.TestCase):
     def test_cloud_egress_gate_is_optional_and_blocks_on_stale_evidence(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "rf983.env"
-            path.write_text("RF983_HOST=127.0.0.1\\n", encoding="utf-8")
+            path.write_text("RF983_HOST=127.0.0.1\n", encoding="utf-8")
             path.chmod(0o640)
             seen = {}
 
@@ -422,7 +422,7 @@ class ReadinessReportTests(unittest.TestCase):
     def test_cloud_egress_gate_requires_interface_and_measured_uplink(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "rf983.env"
-            path.write_text("RF983_HOST=127.0.0.1\\n", encoding="utf-8")
+            path.write_text("RF983_HOST=127.0.0.1\n", encoding="utf-8")
             path.chmod(0o640)
             report = collect_readiness(
                 env_file=path, unit_dir=directory, process_env={},
@@ -438,7 +438,7 @@ class ReadinessReportTests(unittest.TestCase):
     def test_cloud_egress_gate_is_opt_in(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "rf983.env"
-            path.write_text("RF983_HOST=127.0.0.1\\n", encoding="utf-8")
+            path.write_text("RF983_HOST=127.0.0.1\n", encoding="utf-8")
             path.chmod(0o640)
 
             def unexpected(**kwargs):
