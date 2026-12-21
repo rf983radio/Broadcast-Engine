@@ -1,6 +1,6 @@
 ## Playout decision provenance
 
-The local runtime status now records why the current item was selected,
+The local runtime status records why the current item was selected,
 including when the continuity playlist is in use. Operator Studio shows this
 reason without exposing it on the public listener API. See
 [Playout decision provenance](PLAYOUT-DECISION-PROVENANCE.md).
