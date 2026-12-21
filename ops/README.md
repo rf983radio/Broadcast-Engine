@@ -410,3 +410,14 @@ remain byte-identical, and temporary stage/rollback files are cleaned up.
 Run it with the same `ops/backup_recovery_drill.py` command above. This tests
 handled process-level failures only; it does not prove crash-atomicity across
 two files or simulate host/power/storage failure.
+
+
+## Public website deployment audit
+
+Before launch, audit the deployed static website document root with
+python3 ops/website_deployment_audit.py --site-root /var/www/rf983 --json.
+It verifies required local assets, rejects third-party hosted runtime assets,
+checks the public HTTPS stream/API configuration and detects credential-like
+keys in browser-delivered config. It is read-only and does not test DNS, TLS,
+API responses or live audio. See
+[Public website deployment audit](WEBSITE-DEPLOYMENT-AUDIT.md).
