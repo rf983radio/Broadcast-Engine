@@ -12,6 +12,20 @@ python3 ops/media_rights.py --database "$RF983_AUTOMATION_DB" --registry /etc/rf
 
 A rights report is mandatory input to `production_gate.py`; missing, stale, wrong-territory, incomplete or failing evidence produces NO_GO. The default territory is India (`IN`). The rights audit validates supplied metadata only, not the legal validity of the underlying agreements. The gate also validates the report schema and requires a findings list with no error-severity entries; contradictory clean summaries fail closed.
 
+The automated `release_evidence_runner.py` adds a configuration prerequisite before collecting evidence: the loaded runtime environment must set `RF983_REQUIRE_MEDIA_RIGHTS=1`, point `RF983_MEDIA_RIGHTS_REGISTRY` at an existing regular non-symlink file, and use `RF983_MEDIA_RIGHTS_TERRITORY` for the station territory. The runner passes that exact same registry and territory to the audit and final gate. On POSIX, the registry must not be group/world writable. This prevents a release audit from passing while continuous playout has rights enforcement disabled or is configured for a different territory.
+
+Load the protected runtime environment before invoking the automated runner:
+
+```sh
+set -a
+. /etc/rf983/rf983.env
+set +a
+test "${RF983_REQUIRE_MEDIA_RIGHTS}" = "1"
+python3 ops/release_evidence_runner.py
+```
+
+The example environment intentionally defaults runtime enforcement to disabled for development compatibility. Production release evidence will now refuse to start until the operator explicitly enables it and supplies the real private registry. The registry's contents must still be independently checked against actual agreements.
+
 ## Collect evidence on the target host
 
 Run each underlying check against the same deployment and media snapshot. Keep the original reports private because they may contain internal paths or operational details.
