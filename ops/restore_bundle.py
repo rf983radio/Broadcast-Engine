@@ -161,23 +161,46 @@ def restore_bundle(bundle: Path, state_target: Path, database_target: Path) -> N
                         target.unlink(missing_ok=True)
                     else:
                         os.replace(previous, target)
-                        rollback[target] = None
-                    _sync_directory(target.parent)
+                    rollback[target] = None
                 except OSError:
-                    retained = str(previous) if previous is not None else "no prior file"
+                    retained = (
+                        str(previous) if previous is not None and previous.exists()
+                        else "no usable recovery copy remains"
+                    )
                     rollback_errors.append(f"{target.name} (recovery copy: {retained})")
+                    continue
+                try:
+                    _sync_directory(target.parent)
+                except OSError as sync_error:
+                    rollback_errors.append(
+                        f"{target.name} (original restored but directory sync failed: "
+                        f"{type(sync_error).__name__})"
+                    )
             if rollback_errors:
                 keep_recovery_copies = True
+                retained_paths = [
+                    str(path) for target, path in rollback.items()
+                    if target in replaced and path is not None and path.exists()
+                ]
+                detail = "; retained recovery copies: " + ", ".join(retained_paths) if retained_paths else ""
                 raise RuntimeError(
-                    "restore failed and automatic rollback was incomplete; "
-                    "preserve the reported recovery copies: " + ", ".join(rollback_errors)
+                    "restore failed and automatic rollback was incomplete: "
+                    + "; ".join(rollback_errors) + detail
                 ) from restore_error
             raise
 
     finally:
         for temporary in staged.values():
             temporary.unlink(missing_ok=True)
-        if not keep_recovery_copies:
+        if keep_recovery_copies:
+            retained = {
+                path for target, path in rollback.items()
+                if target in replaced and path is not None and path.exists()
+            }
+            for temporary in rollback.values():
+                if temporary is not None and temporary not in retained:
+                    temporary.unlink(missing_ok=True)
+        else:
             for temporary in rollback.values():
                 if temporary is not None:
                     temporary.unlink(missing_ok=True)
