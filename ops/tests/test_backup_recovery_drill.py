@@ -1,3 +1,4 @@
+import io
 import json
 import sqlite3
 import sys
@@ -9,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backup_bundle import create_bundle
 from backup_recovery_drill import run_recovery_drill
+from media_backup import create_media_backup
 
 
 class BackupRecoveryDrillTests(unittest.TestCase):
@@ -18,12 +20,18 @@ class BackupRecoveryDrillTests(unittest.TestCase):
         self.state = self.root / "state.json"
         self.database = self.root / "automation.sqlite3"
         self.backups = self.root / "backups"
+        self.media = self.root / "media"
+        self.media.mkdir()
+        (self.media / "albums" / "test").mkdir(parents=True)
+        (self.media / "albums" / "test" / "song.mp3").write_bytes(b"fixture track bytes")
+        (self.media / "news.wav").write_bytes(b"fixture Malayalam bulletin bytes")
         self.state.write_text(json.dumps({"now_playing": {"title": "Fixture"}}),
                               encoding="utf-8")
         with sqlite3.connect(self.database) as connection:
             connection.execute("CREATE TABLE tracks(id TEXT PRIMARY KEY, title TEXT)")
             connection.execute("INSERT INTO tracks VALUES('track-1', 'Fixture track')")
         self.bundle = create_bundle(self.state, self.database, self.backups)
+        self.media_bundle = create_media_backup(self.media, self.backups / "media")
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -41,15 +49,28 @@ class BackupRecoveryDrillTests(unittest.TestCase):
             "restored_file_permissions",
         })
 
-    def test_drill_does_not_change_original_state_or_database(self):
+    def test_full_state_database_and_media_restore(self):
+        report = run_recovery_drill(self.bundle, self.media_bundle)
+        self.assertTrue(report["ok"])
+        self.assertEqual(report["scope"], "isolated_state_database_media_restore")
+        self.assertEqual(report["schema_version"], 2)
+        self.assertEqual(report["summary"]["failed"], 0)
+        names = {item["name"] for item in report["checks"]}
+        self.assertIn("isolated_media_restore", names)
+        media_check = next(item for item in report["checks"] if item["name"] == "isolated_media_restore")
+        self.assertIn("2 media files", media_check["detail"])
+
+    def test_full_drill_does_not_change_original_state_database_or_media(self):
         original_state = self.state.read_bytes()
+        original_song = (self.media / "albums" / "test" / "song.mp3").read_bytes()
         with sqlite3.connect(self.database) as connection:
             original_title = connection.execute(
                 "SELECT title FROM tracks WHERE id='track-1'"
             ).fetchone()[0]
-        report = run_recovery_drill(self.bundle)
+        report = run_recovery_drill(self.bundle, self.media_bundle)
         self.assertTrue(report["ok"])
         self.assertEqual(self.state.read_bytes(), original_state)
+        self.assertEqual((self.media / "albums" / "test" / "song.mp3").read_bytes(), original_song)
         with sqlite3.connect(self.database) as connection:
             self.assertEqual(
                 connection.execute("SELECT title FROM tracks WHERE id='track-1'").fetchone()[0],
@@ -68,6 +89,25 @@ class BackupRecoveryDrillTests(unittest.TestCase):
         self.assertFalse(report["ok"])
         self.assertEqual(report["summary"]["failed"], 1)
         self.assertEqual(report["checks"][0]["name"], "isolated_restore")
+
+    def test_tampered_media_fails_closed_without_touching_source_media(self):
+        tampered = self.backups / "tampered-media.tar"
+        with zipfile.ZipFile(self.bundle) as _:
+            pass
+        import tarfile
+        with tarfile.open(self.media_bundle, "r:") as source, tarfile.open(tampered, "w") as target:
+            for member in source.getmembers():
+                data = source.extractfile(member).read() if member.isfile() else b""
+                if member.name == "media/news.wav":
+                    data = b"tampered media"
+                info = tarfile.TarInfo(member.name)
+                info.size = len(data)
+                target.addfile(info, io.BytesIO(data) if member.isfile() else None)
+        report = run_recovery_drill(self.bundle, tampered)
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["scope"], "isolated_state_database_media_restore")
+        self.assertEqual(report["summary"]["failed"], 1)
+        self.assertEqual((self.media / "news.wav").read_bytes(), b"fixture Malayalam bulletin bytes")
 
     def test_missing_bundle_returns_redacted_failure(self):
         missing = self.root / "not-present.zip"
