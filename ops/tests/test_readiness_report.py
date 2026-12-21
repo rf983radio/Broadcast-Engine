@@ -499,5 +499,83 @@ class ReadinessReportTests(unittest.TestCase):
             self.assertNotIn(directory, str(report))
 
 
+    def test_disaster_recovery_audit_is_opt_in(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rf983.env"
+            path.write_text("RF983_DATA_DIR=/data\\nRF983_MEDIA_ROOT=/media\\n", encoding="utf-8")
+            path.chmod(0o640)
+            def unexpected(*args, **kwargs):
+                raise AssertionError("disaster recovery audit must remain opt-in")
+            report = collect_readiness(
+                env_file=path, unit_dir=directory, process_env={},
+                host_check=lambda env: {"ready": True, "checks": []},
+                deployment_check=lambda env, check_filesystem: [],
+                units_check=lambda directory: {"ready": True, "checks": []},
+                icecast_check=lambda path, source_url: {"ready": True, "checks": []},
+                disaster_recovery_check=unexpected,
+            )
+            self.assertNotIn("disaster_recovery", report["sections"])
+
+    def test_disaster_recovery_audit_integrates_state_and_media_results(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rf983.env"
+            path.write_text("RF983_DATA_DIR=/srv/rf983\\nRF983_MEDIA_ROOT=/srv/rf983/media\\n", encoding="utf-8")
+            path.chmod(0o640)
+            seen = {}
+            def recovery(state_dir, media_dir, **policy):
+                seen.update({"state_dir": state_dir, "media_dir": media_dir, **policy})
+                return {
+                    "ready": True, "decision": "GO",
+                    "summary": {"state_archives": {"valid": 2}, "media_archives": {"valid": 1}},
+                    "state": {"checks": [{"name": "state_archive_integrity", "ok": True, "detail": "verified"}]},
+                    "media": {"checks": [{"name": "media_archive_integrity", "ok": True, "detail": "verified"}]},
+                    "filesystem_separation": [{"name": "backup_filesystem_separation", "ok": True, "detail": "separate"}],
+                    "scope": "local verification only",
+                }
+            report = collect_readiness(
+                env_file=path, unit_dir=directory, process_env={},
+                host_check=lambda env: {"ready": True, "checks": []},
+                deployment_check=lambda env, check_filesystem: [],
+                units_check=lambda directory: {"ready": True, "checks": []},
+                icecast_check=lambda path, source_url: {"ready": True, "checks": []},
+                audit_disaster_recovery_enabled=True,
+                state_backup_directory=Path(directory) / "state-backups",
+                backup_directory=Path(directory) / "media-backups",
+                recovery_state_max_age_hours=24,
+                require_separate_backup_filesystems=True,
+                disaster_recovery_check=recovery,
+            )
+            self.assertTrue(report["ready"])
+            section = report["sections"]["disaster_recovery"]
+            self.assertTrue(section["ready"])
+            self.assertEqual(section["decision"], "GO")
+            self.assertEqual(len(section["checks"]), 3)
+            self.assertEqual(seen["state_max_age_hours"], 24)
+            self.assertTrue(seen["require_separate_filesystems"])
+            self.assertEqual(seen["data_directory"], Path("/srv/rf983"))
+
+    def test_disaster_recovery_audit_failure_blocks_readiness(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rf983.env"
+            path.write_text("RF983_HOST=127.0.0.1\\n", encoding="utf-8")
+            path.chmod(0o640)
+            report = collect_readiness(
+                env_file=path, unit_dir=directory, process_env={},
+                host_check=lambda env: {"ready": True, "checks": []},
+                deployment_check=lambda env, check_filesystem: [],
+                units_check=lambda directory: {"ready": True, "checks": []},
+                icecast_check=lambda path, source_url: {"ready": True, "checks": []},
+                audit_disaster_recovery_enabled=True,
+                disaster_recovery_check=lambda *args, **kwargs: {
+                    "ready": False, "decision": "NO_GO", "summary": {},
+                    "state": {"checks": [{"name": "state_fresh", "ok": False, "detail": "stale"}]},
+                    "media": {"checks": []}, "filesystem_separation": [], "scope": "local",
+                },
+            )
+            self.assertFalse(report["ready"])
+            self.assertFalse(report["sections"]["disaster_recovery"]["ready"])
+            self.assertEqual(report["failed"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
