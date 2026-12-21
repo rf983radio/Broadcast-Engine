@@ -227,7 +227,7 @@ def write_report(path: str | Path, report: dict) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--once", action="store_true", help="run one monitoring cycle and exit")
-    parser.add_argument("--interval", type=int, default=int(os.environ.get("RF983_MONITOR_INTERVAL", "30")))
+    parser.add_argument("--interval", type=int, default=os.environ.get("RF983_MONITOR_INTERVAL", "30"))
     parser.add_argument("--report", default=os.environ.get("RF983_MONITOR_REPORT_FILE", "/var/lib/rf983/monitor-report.json"))
     args = parser.parse_args()
     if not 15 <= args.interval <= 3600:
