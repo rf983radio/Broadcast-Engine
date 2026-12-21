@@ -103,3 +103,21 @@ HTTPS endpoint configuration are corrected. This is a separate prerequisite;
 it does not replace the seven fresh live evidence reports required below. See
 [Public website deployment audit](WEBSITE-DEPLOYMENT-AUDIT.md) for checks and
 limitations.
+
+## Private evidence path contract
+
+The automated runner requires absolute media and evidence-output paths and
+rejects symbolic links in every existing path component for the media root,
+runtime rights registry, evidence directory and generated evidence artifacts.
+It repeats the evidence-directory check after creation, requires the output
+directory to be owner-only on POSIX, and writes JSON artifacts with owner-only
+permissions using temporary-file replacement. Existing artifact targets must
+be regular files. This prevents a symlinked parent directory from redirecting
+release evidence or causing the media audit to inspect an unintended tree.
+
+These checks are filesystem path safeguards, not protection against a
+privileged local attacker racing directory replacement between validation and
+use. Run the release runner as the dedicated RF983 account in directories
+owned by that account and not writable by other users. Preserve the evidence
+directory on RF983-controlled storage; the integrity manifest detects later
+content changes but does not authenticate who created the reports.
