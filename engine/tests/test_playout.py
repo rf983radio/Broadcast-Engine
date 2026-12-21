@@ -67,6 +67,7 @@ class PlayoutCommandTests(unittest.TestCase):
     def test_due_news_preempts_music(self):
         from types import SimpleNamespace
         from playout import should_preempt_for_news
+
         current = SimpleNamespace(kind="music", item_id="track-1")
         due = [SimpleNamespace(kind="news", id="bulletin-1")]
         self.assertTrue(should_preempt_for_news(current, due))
@@ -74,6 +75,7 @@ class PlayoutCommandTests(unittest.TestCase):
     def test_due_news_preempts_fallback_audio(self):
         from types import SimpleNamespace
         from playout import should_preempt_for_news
+
         current = SimpleNamespace(kind="fallback", item_id="fallback")
         due = [SimpleNamespace(kind="news", id="bulletin-1")]
         self.assertTrue(should_preempt_for_news(current, due))
@@ -81,6 +83,7 @@ class PlayoutCommandTests(unittest.TestCase):
     def test_current_news_is_not_restarted_by_its_own_schedule(self):
         from types import SimpleNamespace
         from playout import should_preempt_for_news
+
         current = SimpleNamespace(kind="news", item_id="bulletin-1")
         due = [SimpleNamespace(kind="news", id="bulletin-1")]
         self.assertFalse(should_preempt_for_news(current, due))
@@ -88,12 +91,12 @@ class PlayoutCommandTests(unittest.TestCase):
     def test_no_due_news_does_not_preempt(self):
         from types import SimpleNamespace
         from playout import should_preempt_for_news
+
         current = SimpleNamespace(kind="music", item_id="track-1")
         due = [SimpleNamespace(kind="programme", id="programme-1")]
         self.assertFalse(should_preempt_for_news(current, due))
 
     def test_failed_music_decode_is_recorded_for_rotation_cooldown(self):
-        self.assertTrue(should_record_failed_music_attempt("music", 0))
         self.assertTrue(should_record_failed_music_attempt("music", 0))
         self.assertFalse(should_record_failed_music_attempt("music", 4096))
 
@@ -107,6 +110,7 @@ class PlayoutCommandTests(unittest.TestCase):
     def test_new_bulletin_can_preempt_previous_news(self):
         from types import SimpleNamespace
         from playout import should_preempt_for_news
+
         current = SimpleNamespace(kind="news", item_id="bulletin-1")
         due = [SimpleNamespace(kind="news", id="bulletin-2")]
         self.assertTrue(should_preempt_for_news(current, due))
