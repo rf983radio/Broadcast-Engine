@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import pwd
+import grp
 import stat
 import sys
 from pathlib import Path
@@ -134,7 +136,17 @@ def main() -> int:
         "media_backup_directory": (args.media_backup_dir, 0o700),
         "log_directory": (args.log_dir, 0o750),
     }
-    report = audit_host_permissions(env_file=args.env_file, directories=paths)
+    try:
+        service_user = pwd.getpwnam("rf983")
+        service_group = grp.getgrnam("rf983")
+    except KeyError:
+        print("RF983 service account/group is missing; run host bootstrap first.", file=sys.stderr)
+        return 2
+    report = audit_host_permissions(
+        env_file=args.env_file, directories=paths,
+        expected_env_uid=0, expected_env_gid=service_group.gr_gid,
+        expected_dir_uid=service_user.pw_uid, expected_dir_gid=service_group.gr_gid,
+    )
     if args.json:
         print(json.dumps(report, indent=2))
     else:
