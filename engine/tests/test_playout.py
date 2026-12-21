@@ -1,4 +1,7 @@
 import io
+import json
+import sqlite3
+import tempfile
 import sys
 import unittest
 from pathlib import Path
@@ -8,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from playout import (decoder_command, encoder_command, validate_source_url,
                      validate_media_for_playout, should_record_failed_music_attempt,
                      read_decoder_chunk, DecoderStallError,
-                     record_failed_music_attempt)
+                     record_failed_music_attempt, validate_media_rights_for_playout)
 
 
 class PlayoutCommandTests(unittest.TestCase):
@@ -241,6 +244,77 @@ class PlayoutCommandTests(unittest.TestCase):
         current = SimpleNamespace(kind="news", item_id="bulletin-1")
         due = [SimpleNamespace(kind="news", id="bulletin-2")]
         self.assertTrue(should_preempt_for_news(current, due))
+
+
+class PlayoutRightsPolicyTests(unittest.TestCase):
+    def test_rights_gate_fails_when_registry_is_not_configured(self):
+        result = validate_media_rights_for_playout("/tmp/automation.sqlite3", "")
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["reason"], "rights_registry_not_configured")
+
+    def test_rights_gate_blocks_missing_rights_record(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            database = root / "automation.sqlite3"
+            registry = root / "rights.json"
+            with sqlite3.connect(database) as db:
+                db.executescript("""
+                    CREATE TABLE tracks(id TEXT, path TEXT, enabled INTEGER);
+                    CREATE TABLE news(id TEXT, media_path TEXT, enabled INTEGER);
+                    INSERT INTO tracks VALUES('track-1', 'music/song.mp3', 1);
+                """)
+            registry.write_text(json.dumps({"schema_version": 1, "assets": []}), encoding="utf-8")
+            result = validate_media_rights_for_playout(database, registry)
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["reason"], "rights_policy_failed")
+            self.assertGreater(result["errors"], 0)
+
+    def test_rights_gate_allows_current_india_broadcast_permission(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            database = root / "automation.sqlite3"
+            registry = root / "rights.json"
+            with sqlite3.connect(database) as db:
+                db.executescript("""
+                    CREATE TABLE tracks(id TEXT, path TEXT, enabled INTEGER);
+                    CREATE TABLE news(id TEXT, media_path TEXT, enabled INTEGER);
+                    INSERT INTO tracks VALUES('track-1', 'music/song.mp3', 1);
+                """)
+            entry = {
+                "path": "music/song.mp3", "rights_holder": "Verified rights holder",
+                "licence_id": "LIC-1", "evidence_ref": "private/LIC-1.pdf",
+                "status": "active", "valid_from": "2026-01-01",
+                "valid_until": "2027-12-31", "permitted_uses": ["broadcast"],
+                "territories": ["IN"],
+            }
+            registry.write_text(json.dumps({"schema_version": 1, "assets": [entry]}), encoding="utf-8")
+            result = validate_media_rights_for_playout(database, registry, "IN")
+            self.assertTrue(result["ok"], result)
+            self.assertEqual(result["reason"], "rights_policy_passed")
+            self.assertEqual(result["enabled_assets"], 1)
+
+    def test_rights_gate_blocks_wrong_territory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            database = root / "automation.sqlite3"
+            registry = root / "rights.json"
+            with sqlite3.connect(database) as db:
+                db.executescript("""
+                    CREATE TABLE tracks(id TEXT, path TEXT, enabled INTEGER);
+                    CREATE TABLE news(id TEXT, media_path TEXT, enabled INTEGER);
+                    INSERT INTO tracks VALUES('track-1', 'music/song.mp3', 1);
+                """)
+            entry = {
+                "path": "music/song.mp3", "rights_holder": "Verified rights holder",
+                "licence_id": "LIC-1", "evidence_ref": "private/LIC-1.pdf",
+                "status": "active", "valid_from": "2026-01-01",
+                "valid_until": "2027-12-31", "permitted_uses": ["broadcast"],
+                "territories": ["US"],
+            }
+            registry.write_text(json.dumps({"schema_version": 1, "assets": [entry]}), encoding="utf-8")
+            result = validate_media_rights_for_playout(database, registry, "IN")
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["reason"], "rights_policy_failed")
 
 
 if __name__ == "__main__":

@@ -221,6 +221,29 @@ def validate_media_for_playout(media_path: Path, *, require_probe: bool = False)
     }
 
 
+def validate_media_rights_for_playout(database: str | Path, registry_path: str | Path | None,
+                                      territory: str = "IN") -> dict:
+    """Fail-closed station-wide rights gate backed by the operator rights registry."""
+    if not registry_path:
+        return {"ok": False, "reason": "rights_registry_not_configured", "errors": 1}
+    ops_directory = str(Path(__file__).resolve().parents[1] / "ops")
+    if ops_directory not in sys.path:
+        sys.path.insert(0, ops_directory)
+    try:
+        from media_rights import audit_rights
+        report = audit_rights(Path(database), Path(registry_path), territory=territory)
+    except (ImportError, OSError, ValueError):
+        return {"ok": False, "reason": "rights_audit_unavailable", "errors": 1}
+    summary = report.get("summary", {})
+    return {
+        "ok": bool(report.get("ok")),
+        "reason": "rights_policy_passed" if report.get("ok") else "rights_policy_failed",
+        "errors": int(summary.get("errors", 1 if not report.get("ok") else 0)),
+        "warnings": int(summary.get("warnings", 0)),
+        "enabled_assets": int(summary.get("enabled_assets", 0)),
+    }
+
+
 def should_preempt_for_news(current_decision, due_items) -> bool:
     """Return true when newly due Malayalam news should interrupt current media."""
     next_news = next((item for item in due_items if item.kind == "news"), None)
@@ -316,6 +339,23 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                     status.update("idle", restart_count=restart_count)
                 _watchdog_sleep(retry_seconds, watchdog)
                 continue
+            require_rights = os.environ.get("RF983_REQUIRE_MEDIA_RIGHTS", "").strip().lower() in {"1", "true", "yes", "on"}
+            if require_rights:
+                rights_check = validate_media_rights_for_playout(
+                    store.database,
+                    os.environ.get("RF983_MEDIA_RIGHTS_REGISTRY", "").strip(),
+                    os.environ.get("RF983_MEDIA_RIGHTS_TERRITORY", "IN").strip().upper(),
+                )
+                if not rights_check["ok"]:
+                    if status:
+                        status.update("recovering", item_id=decision.item_id,
+                                      title=decision.title, kind=decision.kind,
+                                      error=rights_check["reason"],
+                                      rights_errors=rights_check["errors"],
+                                      restart_count=restart_count)
+                    print("Playout blocked by media-rights policy; no media will be broadcast until the registry passes.", file=sys.stderr)
+                    _watchdog_sleep(max(retry_seconds, 5.0), watchdog)
+                    continue
             try:
                 media = store.resolve_media(decision.media_path)
             except Exception as exc:
