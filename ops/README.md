@@ -5,6 +5,13 @@ archives, fully verify each manifest and SHA-256 digest, and check freshness
 and retention targets. The audit is read-only and never rotates or deletes
 archives. See [Media backup policy audit](BACKUP-POLICY-AUDIT.md).
 
+## RF983 Cloud media backup policy audit
+
+Run `python3 ops/backup_policy_audit.py --json` to inventory local media
+archives, fully verify each manifest and SHA-256 digest, and check freshness
+and retention targets. The audit is read-only and never rotates or deletes
+archives. See [Media backup policy audit](BACKUP-POLICY-AUDIT.md).
+
 ## RF983 Cloud persistent storage audit
 
 Run `python3 ops/storage_layout_audit.py --json` before provisioning media
@@ -265,3 +272,21 @@ This is a configuration-policy check only. It does not resolve DNS, verify TLS, 
 ## RF983 Cloud host observability foundation
 
 See [RF983 Cloud host resource snapshot](CLOUD-HOST-SNAPSHOT.md). Run `python3 ops/cloud_host_snapshot.py --json` for a read-only point-in-time report of CPU load, memory, the RF983 data filesystem, network byte/packet counters and local systemd service states. Use `--output /var/lib/rf983/cloud-host-snapshot.json` to write an atomically replaced mode-0600 report. This is local diagnostics, not a continuous monitoring daemon or proof of public reachability, decoded audio, capacity or uptime.
+
+## Part 18 — bounded operator-invoked playout recovery
+
+`recovery_controller.py` provides a guarded, local recovery request for `rf983-playout.service`. It defaults to dry-run and only considers systemd states `inactive` or `failed`; it never restarts a service because a public listener probe failed. Explicit `--apply` is required to request a restart. A lock, atomic attempt ledger, three-attempt/15-minute circuit breaker, minimum spacing and bounded exponential cooldown prevent restart loops. Corrupt state and unknown systemd state fail closed. It is not installed as a timer or daemon. See [Bounded recovery controller](BOUNDED-RECOVERY-CONTROLLER.md).
+
+Dry-run:
+
+```sh
+sudo /usr/bin/python3 /opt/rf983/Broadcast-Engine/ops/recovery_controller.py
+```
+
+Only after reviewing local evidence, an authorised operator can request:
+
+```sh
+sudo /usr/bin/python3 /opt/rf983/Broadcast-Engine/ops/recovery_controller.py --apply
+```
+
+A successful systemd command is not proof of restored audio. Repeat host acceptance, control API, public decode and independent monitor checks.
