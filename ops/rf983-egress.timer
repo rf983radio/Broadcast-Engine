@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodic RF983 network egress accounting
+
+[Timer]
+OnCalendar=*:0/15
+Persistent=true
+RandomizedDelaySec=60
+Unit=rf983-egress.service
+
+[Install]
+WantedBy=timers.target
