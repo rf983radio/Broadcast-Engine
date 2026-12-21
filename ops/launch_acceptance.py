@@ -115,6 +115,15 @@ def run_launch_acceptance(
     operational_fn: Callable[..., dict] = run_operational_acceptance,
 ) -> dict:
     """Gate the expensive live acceptance sequence on a clean deployed site."""
+    # Launch acceptance must not be weakened with near-zero live checks.
+    # Keep these floors aligned with the documented production rehearsal.
+    if isinstance(soak_seconds, bool) or not isinstance(soak_seconds, int) or not 300 <= soak_seconds <= 86400:
+        raise ValueError("launch soak_seconds must be between 300 and 86400")
+    if isinstance(listeners, bool) or not isinstance(listeners, int) or not 5 <= listeners <= 100:
+        raise ValueError("launch listeners must be between 5 and 100")
+    if isinstance(audio_seconds, bool) or not isinstance(audio_seconds, int) or not 30 <= audio_seconds <= 86365:
+        raise ValueError("launch audio_seconds must be between 30 and 86365")
+
     environment = dict(os.environ if env is None else env)
     generated_at = datetime.now(timezone.utc).isoformat()
     checks: list[dict] = []
