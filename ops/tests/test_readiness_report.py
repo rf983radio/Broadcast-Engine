@@ -105,7 +105,7 @@ class ReadinessReportTests(unittest.TestCase):
             )
             self.assertIn("runtime_services", report["sections"])
             self.assertFalse(report["ready"])
-            self.assertEqual(report["schema_version"], 3)
+            self.assertEqual(report["schema_version"], 4)
 
     def test_runtime_section_is_omitted_before_activation(self):
         with tempfile.TemporaryDirectory() as directory:
