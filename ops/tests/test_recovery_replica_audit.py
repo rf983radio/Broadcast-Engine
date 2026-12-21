@@ -23,6 +23,8 @@ class RecoveryReplicaAuditTests(unittest.TestCase):
         self.state.mkdir()
         self.media.mkdir()
         self.replica.mkdir()
+        if os.name == "posix":
+            self.replica.chmod(0o700)
         self.data = self.root / "data"
         self.data.mkdir()
         self.library = self.root / "library"
