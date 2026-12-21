@@ -169,7 +169,7 @@ class ContinuousMonitorTests(unittest.TestCase):
 
     def test_corrupt_history_entries_are_ignored_without_crashing(self):
         report = {"ok": False, "status": "degraded", "checked_at": "2026-12-21T12:00:00+00:00"}
-        previous = {"ok": False, "history": ["bad-entry", None, 42, {"event": "unknown"}]}
+        previous = {"ok": False, "history": ["bad-entry", None, 42, {"event": "unknown"}, {"event": ["incident_opened"]}, {"event": {"bad": "shape"}}]}
         result = update_history(report, previous)
         self.assertEqual(len(result["history"]), 1)
         self.assertEqual(result["history"][0]["event"], "incident_opened")
