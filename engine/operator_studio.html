@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RF983 RADIO — Operator Studio</title>
+<style>
+:root{color-scheme:dark;--bg:#0b0e0b;--panel:#151a14;--panel-2:#1b2118;--line:rgba(239,244,225,.13);--muted:#a4aa9a;--text:#f4f5ed;--accent:#d8f477;--accent-deep:#a9c94d;--danger:#ff8585;--warn:#f0c66e;--display:"Space Grotesk",system-ui,sans-serif;--body:"DM Sans",system-ui,sans-serif;--radius:16px}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:100px}
+body{margin:0;background:radial-gradient(ellipse at 88% 0%,rgba(115,139,53,.12),transparent 34%),var(--bg);color:var(--text);font:14px/1.55 var(--body);-webkit-font-smoothing:antialiased}
+body:before{content:"";position:fixed;inset:0;pointer-events:none;opacity:.025;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.6'/%3E%3C/svg%3E")}
+::selection{background:var(--accent);color:var(--bg)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+a{color:inherit}
+header{position:sticky;top:0;z-index:20;min-height:82px;padding:14px clamp(18px,4vw,64px);border-bottom:1px solid var(--line);background:rgba(11,14,11,.9);backdrop-filter:blur(18px);display:flex;align-items:center;justify-content:space-between;gap:20px}
+header>div:first-child{display:flex;align-items:center;gap:15px}
+.brand{display:flex;align-items:center;gap:10px;font:700 17px var(--display);letter-spacing:-.04em}
+.brand span{color:var(--accent)}
+.brand:before{content:"";width:5px;height:24px;border-radius:6px;background:var(--accent);box-shadow:7px -5px 0 -1px var(--accent),14px 2px 0 -1px var(--accent);margin-right:10px}
+.sub,.muted{color:var(--muted);font-size:12px}
+header .sub{letter-spacing:.03em}
+main{width:min(1480px,100%);margin:auto;padding:26px clamp(16px,3vw,44px) 64px}
+.connect,.panel,.metric,.livebar{background:linear-gradient(145deg,rgba(25,32,22,.98),rgba(18,23,17,.98));border:1px solid var(--line);border-radius:var(--radius);box-shadow:0 12px 34px rgba(0,0,0,.12)}
+.connect{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto auto;gap:12px;align-items:end;padding:18px}
+label{display:block;color:#c4cbb8;font-size:11px;font-weight:650;letter-spacing:.045em;margin-bottom:7px}
+input,button{font:inherit;border-radius:9px;border:1px solid rgba(239,244,225,.16);padding:11px 13px;background:#0d120c;color:var(--text);width:100%;min-height:42px}
+input{transition:border-color .18s,box-shadow .18s}
+input:focus{border-color:rgba(216,244,119,.7);outline:0;box-shadow:0 0 0 3px rgba(216,244,119,.1)}
+input::placeholder{color:#727b69}
+button{cursor:pointer;background:#252d20;font-weight:700;transition:transform .18s,background .18s,border-color .18s,color .18s}
+button:hover:not(:disabled){transform:translateY(-1px);border-color:rgba(216,244,119,.55);background:#303a26}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.primary{background:var(--accent);color:#10140c;border-color:var(--accent);box-shadow:0 6px 18px rgba(216,244,119,.12)}
+button.primary:hover:not(:disabled){background:#e5ff9a}
+button.danger{color:var(--danger);background:rgba(255,133,133,.07);border-color:rgba(255,133,133,.2)}
+.status{font-size:12px;color:var(--muted);min-height:18px;margin:10px 2px 14px}
+.error{color:var(--danger)!important}.warn{color:var(--warn)!important}
+.livebar{display:grid;grid-template-columns:auto minmax(190px,.8fr) minmax(0,2fr);align-items:center;gap:16px;padding:20px;margin:14px 0 18px}
+.livebar strong{font:700 11px var(--display);letter-spacing:.12em;color:var(--accent)}
+.livebar .live-title{font:600 clamp(17px,2vw,23px)/1.2 var(--display);letter-spacing:-.04em;margin-top:5px}
+.livebar .live-meta{font-size:11px;color:var(--muted);line-height:1.8}
+.live-dot{width:10px;height:10px;border-radius:50%;background:var(--warn);display:inline-block;box-shadow:0 0 0 5px rgba(240,198,110,.1)}
+.live-dot.on{background:var(--accent);box-shadow:0 0 0 5px rgba(216,244,119,.1)}
+.section{margin-top:16px}
+.panel{min-width:0;padding:20px;margin-bottom:14px}
+.panel h2{font:600 17px var(--display);letter-spacing:-.035em;margin:0 0 12px}
+.panel h2:before{content:"";display:inline-block;width:5px;height:15px;border-radius:4px;background:var(--accent);margin-right:10px;vertical-align:-2px}
+.panel>.sub{line-height:1.7}
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:18px 0}
+.metric{padding:17px 18px;min-width:0}
+.metric strong{display:block;font:600 29px var(--display);letter-spacing:-.05em;color:var(--accent)}
+.metric span{display:block;color:var(--muted);font-size:11px;margin-top:4px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+.scroll{overflow:auto;border:1px solid rgba(239,244,225,.09);border-radius:10px}
+table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:12px}
+th,td{text-align:left;padding:11px 12px;border-bottom:1px solid rgba(239,244,225,.09)}
+th{color:#b9c2aa;background:rgba(255,255,255,.025);font-size:10px;letter-spacing:.08em;text-transform:uppercase}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:hover{background:rgba(216,244,119,.035)}
+td b{font-weight:650;color:#f1f4e9}
+.forms{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.wide,.full{grid-column:1/-1}
+.section{padding-top:17px;border-top:1px solid rgba(239,244,225,.09)}
+.actions{display:flex;gap:6px;align-items:center}
+.actions button{width:auto;min-height:32px;padding:6px 10px;font-size:11px}
+.pill{display:inline-block;border-radius:30px;padding:3px 9px;background:rgba(216,244,119,.12);color:var(--accent);font-size:10px;font-weight:700;letter-spacing:.04em}
+#diagnosticsChecks table{white-space:normal}
+#diagnosticsChecks td:last-child{min-width:240px;line-height:1.6}
+#diagnosticsSummary,#monitorSummary,#watchdogSummary,#healthSummary{padding:10px 12px;border-radius:9px;background:rgba(255,255,255,.025)}
+@media(max-width:900px){.connect{grid-template-columns:1fr 1fr}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.grid{grid-template-columns:1fr}.livebar{grid-template-columns:auto 1fr}.livebar .live-meta{grid-column:2}}
+@media(max-width:560px){header{align-items:flex-start;flex-direction:column;gap:5px;padding:13px 18px}header>div:first-child{align-items:flex-start;flex-direction:column;gap:3px}.brand:before{display:none}main{padding:18px 12px 40px}.connect,.forms{grid-template-columns:1fr}.connect>*{grid-column:1/-1}.metrics{gap:8px}.metric{padding:13px}.metric strong{font-size:24px}.panel{padding:14px}.livebar{padding:15px;gap:12px}.livebar .live-meta{font-size:10px}.actions{flex-wrap:wrap}th,td{padding:9px 10px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{transition-duration:.01ms!important;animation-duration:.01ms!important}}
+</style></head><body>
+<header><div><div class="brand"><span>RF983</span> RADIO / OPERATOR STUDIO</div><div class="sub">Local control panel · single-station automation</div></div><div class="sub">Part 2 · Operator tools</div></header>
+<main>
+<section class="connect">
+<div><label>Engine API address</label><input id="base" placeholder="http://127.0.0.1:8783"></div>
+<div><label>Operator bearer token</label><input id="token" type="password" autocomplete="off" placeholder="Token for this session"></div>
+<button id="connect" class="primary">Connect</button><button id="refresh" disabled>Refresh</button>
+</section>
+<div id="status" class="status">Not connected. Token stays in page memory; it is not saved to browser storage.</div>
+<section class="livebar" aria-live="polite"><span id="liveDot" class="live-dot"></span><div><strong id="liveState">PLAYOUT UNKNOWN</strong><div id="liveTitle" class="live-title">Connect to inspect the broadcast engine</div></div><div id="liveMeta" class="live-meta">Live status refreshes every 10 seconds while connected.</div><div class="actions"><button id="skipCurrent" type="button" disabled>Skip current track</button></div><div id="commandResult" class="sub">Operator commands require a fresh playing track.</div></section>
+<section class="panel section"><h2>Broadcast health & incident timeline</h2><div id="healthSummary" class="status">Connect to inspect health.</div><div class="scroll"><table><thead><tr><th>Incident</th><th>Severity</th><th>State</th><th>First seen</th><th>Last seen</th><th>Observations</th></tr></thead><tbody id="incidents"><tr><td colspan="6" class="muted">Connect to load.</td></tr></tbody></table></div><p class="sub">Health is evaluated when this panel polls the engine. A local playing state does not prove public listener audio.</p></section>
+<section class="panel section"><h2>Unified incident timeline</h2><p class="sub">A single chronological view combining engine incidents, independent host-monitor transitions and public-audio watchdog changes. Missing sources are identified rather than treated as healthy.</p><div id="timelineSummary" class="status">Connect to correlate local incident sources.</div><div class="scroll"><table><thead><tr><th>Time</th><th>Source</th><th>Event</th><th>Severity</th><th>State</th><th>Details</th></tr></thead><tbody id="incidentTimeline"><tr><td colspan="6" class="muted">No correlated events loaded.</td></tr></tbody></table></div><p id="timelineLimits" class="sub">Read-only correlation. It does not restart services or change incident records.</p></section><section class="panel section"><h2>Independent broadcast monitor</h2><div id="monitorSummary" class="status">Connect to inspect the host monitor.</div><div id="monitorChecks" class="metrics"><div class="metric"><strong>—</strong><span>Playout heartbeat</span></div><div class="metric"><strong>—</strong><span>Control API</span></div><div class="metric"><strong>—</strong><span>Public listener</span></div></div><div class="scroll"><table><thead><tr><th>Monitor event</th><th>Status</th><th>Time</th><th>Occurrences</th></tr></thead><tbody id="monitorHistory"><tr><td colspan="4" class="muted">Connect to load.</td></tr></tbody></table></div><p class="sub">This panel reads the independent Part 7 monitor report. A stale or missing report is never shown as healthy. The monitor performs bounded checks; it is not a 24/7 certification.</p></section><section class="panel section"><h2>Broadcast readiness centre</h2><p class="sub">A consolidated, fail-closed snapshot of engine, media, runtime and independent monitoring. This is not a live-stream or 24/7 certification.</p><div class="actions"><button id="runDiagnostics" type="button">Run readiness checks</button></div><div id="diagnosticsSummary" class="status">Connect and run diagnostics.</div><div id="diagnosticsChecks" class="scroll"><table><thead><tr><th>Subsystem</th><th>Result</th><th>Finding</th></tr></thead><tbody><tr><td colspan="3" class="muted">No diagnostic snapshot yet.</td></tr></tbody></table></div><p id="diagnosticsLimits" class="sub"></p></section><section class="panel section"><h2>Local backup intelligence</h2><p class="sub">Read-only inventory of the latest engine-state and media-library backups. Freshness is checked automatically; archive integrity is not inferred from file presence.</p><div id="backupSummary" class="status">Connect to inspect local backups.</div><div class="scroll"><table><thead><tr><th>Backup class</th><th>Status</th><th>Last file</th><th>Age</th><th>Size</th><th>Integrity</th><th>Finding</th></tr></thead><tbody id="backupItems"><tr><td colspan="7" class="muted">Connect to load.</td></tr></tbody></table></div><p id="backupLimits" class="sub">A fresh local backup is not proof of a successful restore or off-host disaster recovery. Use the explicit verification and isolated recovery-drill commands for integrity evidence.</p></section><section class="panel section"><h2>Continuous public-stream watchdog</h2><div id="watchdogSummary" class="status">Connect to inspect listener-side FFmpeg verification.</div><div id="watchdogAudioSummary" class="status">Audio decode and silence analysis will appear here.</div><div class="scroll"><table><thead><tr><th>Transition</th><th>Time</th><th>Reason</th></tr></thead><tbody id="watchdogEvents"><tr><td colspan="3" class="muted">Connect to load.</td></tr></tbody></table></div><p class="sub">Separate FFmpeg decode watchdog. Its result is independent of the Part 7 continuity monitor and does not indicate listener capacity.</p></section><section class="panel section"><h2>Public stream verification</h2><p class="sub">Run a bounded HTTP sample check against the configured public listener URL. This does not measure listener capacity or guarantee uninterrupted playback.</p><div class="actions"><button id="probeStream" type="button">Probe public stream</button></div><div id="streamProbeResult" class="status">Not checked in this session.</div></section>
+<section class="metrics">
+<div class="metric"><strong id="mTracks">—</strong><span>Active tracks</span></div><div class="metric"><strong id="mPlaylists">—</strong><span>Playlists</span></div>
+<div class="metric"><strong id="mProgrammes">—</strong><span>Programmes</span></div><div class="metric"><strong id="mNews">—</strong><span>Malayalam news</span></div>
+</section>
+<div class="grid">
+<section class="panel"><h2>Media catalogue</h2><div class="scroll"><table><thead><tr><th>Title / artist</th><th>Language</th><th>Duration</th><th>State</th><th>Actions</th></tr></thead><tbody id="tracks"><tr><td colspan="5" class="muted">Connect to load.</td></tr></tbody></table></div>
+<div class="section"><h2>Add track</h2><form id="trackForm" class="forms">
+<div><label>Title</label><input name="title" required></div><div><label>Artist</label><input name="artist" required></div>
+<div><label>Language code</label><input name="language" value="ml" required></div><div><label>Category</label><input name="category" value="music" required></div>
+<div><label>Media path</label><input name="path" placeholder="music/song.mp3" required></div><div><label>Duration seconds</label><input name="duration_seconds" type="number" min="1" required></div>
+<div class="wide"><button class="primary">Add track</button></div></form></div></section>
+<section class="panel"><h2>Playlist management</h2><div class="scroll"><table><thead><tr><th>Name</th><th>Tracks</th><th>Duration</th><th>Actions</th></tr></thead><tbody id="playlists"><tr><td colspan="4" class="muted">Connect to load.</td></tr></tbody></table></div>
+<div class="section"><h2>Create playlist</h2><form id="playlistForm" class="forms"><div class="wide"><label>Name</label><input name="name" required></div>
+<div class="wide"><label>Track IDs in play order (comma separated)</label><input name="track_ids"></div><div class="wide"><button class="primary">Create playlist</button></div></form></div></section>
+<section class="panel"><h2>Programme schedule</h2><div class="scroll"><table><thead><tr><th>Programme</th><th>Start</th><th>End</th><th>Enabled</th><th>Actions</th></tr></thead><tbody id="programmes"><tr><td colspan="5" class="muted">Connect to load.</td></tr></tbody></table></div>
+<div class="section"><h2>Add programme</h2><form id="programmeForm" class="forms"><div><label>Title</label><input name="title" required></div><div><label>Playlist ID (optional)</label><input name="playlist_id"></div>
+<div><label>Start timestamp with offset</label><input name="start_at" placeholder="2026-12-20T09:00:00+05:30" required></div><div><label>End timestamp with offset</label><input name="end_at" placeholder="2026-12-20T10:00:00+05:30" required></div>
+<div class="wide"><label>Description</label><input name="description"></div><div class="wide"><button class="primary">Add programme</button></div></form></div></section>
+<section class="panel"><h2>Malayalam news <span class="pill">ml only</span></h2><div class="scroll"><table><thead><tr><th>Bulletin</th><th>Scheduled</th><th>Duration</th><th>Enabled</th><th>Actions</th></tr></thead><tbody id="news"><tr><td colspan="5" class="muted">Connect to load.</td></tr></tbody></table></div>
+<div class="section"><h2>Add news bulletin</h2><form id="newsForm" class="forms"><div><label>Title</label><input name="title" required></div><div><label>Duration seconds</label><input name="duration_seconds" type="number" min="1" required></div>
+<div><label>Media path</label><input name="path" placeholder="news/malayalam.mp3" required></div><div><label>Start timestamp with offset</label><input name="start_at" placeholder="2026-12-20T18:00:00+05:30" required></div>
+<div class="wide"><button class="primary">Add Malayalam news</button></div></form></div></section>
+<section class="panel full"><h2>Recurring weekly programmes</h2><div class="scroll"><table><thead><tr><th>Programme</th><th>Day</th><th>Local time</th><th>Timezone</th><th>State</th><th>Actions</th></tr></thead><tbody id="recurring"><tr><td colspan="6">Connect to load.</td></tr></tbody></table></div>
+<div class="section"><h2>Add weekly rule</h2><form id="recurringForm" class="forms">
+<div><label>Title</label><input name="title" required></div><div><label>Weekday (0 Mon – 6 Sun)</label><input name="weekday" type="number" min="0" max="6" value="0" required></div>
+<div><label>Start local time</label><input name="start_time" type="time" value="08:00" required></div><div><label>End local time</label><input name="end_time" type="time" value="09:00" required></div>
+<div><label>Timezone</label><input name="timezone" value="Asia/Kolkata" required></div><div><label>Effective from</label><input name="effective_from" type="date" required></div>
+<div><label>Effective until (optional)</label><input name="effective_until" type="date"></div><div><label>Playlist ID (optional)</label><input name="playlist_id"></div>
+<div class="wide"><button class="primary">Add recurring programme</button></div></form></div></section>
+<section class="panel full"><h2>Unified schedule intelligence</h2><form id="scheduleForm" class="forms"><div><label>From (ISO timestamp)</label><input name="from" required></div><div><label>To (ISO timestamp)</label><input name="to" required></div><div class="wide"><button>Check schedule</button></div></form><div id="scheduleResult" class="status">Analyse one-off programmes, weekly shows and Malayalam news together. News inside a programme is shown as a planned pre-emption notice; overlapping shows or bulletins are conflicts.</div></section>
+<section class="panel full"><h2>Operator audit trail</h2><div id="auditIntegrity" class="status">Integrity has not been checked.</div><div class="scroll"><table><thead><tr><th>Time</th><th>Action</th><th>Resource</th><th>ID</th><th>Changed fields</th></tr></thead><tbody id="audit"><tr><td colspan="5" class="muted">Connect to load.</td></tr></tbody></table></div></section>
+</div></main>
+<script>
+let token="",base="";
+const $=id=>document.getElementById(id);
+const esc=v=>String(v==null?"":v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const dur=n=>{n=Number(n)||0;return Math.floor(n/3600)+"h "+Math.floor(n%3600/60)+"m";};
+function status(m,bad){$("status").textContent=m;$("status").className="status"+(bad?" error":"");}
+function renderLive(x){
+const stale=!!x.stale||["offline","stopped","unknown"].includes(x.state);
+$("liveState").textContent=stale?"OFFLINE / STALE":String(x.state||"unknown").toUpperCase();
+$("liveTitle").textContent=stale?"No fresh playout heartbeat":(x.title||"No item selected");
+$("liveMeta").textContent=stale?"The engine has not reported a fresh playing state.":[x.artist,x.language,x.programme?"Programme: "+x.programme:null,"Type: "+(x.kind||"—"),x.decision_reason?"Selection: "+x.decision_reason:null,"Restarts: "+(x.restart_count??0),"Audio: "+(x.audio_level_dbfs==null?"—":x.audio_level_dbfs+" dBFS"),"Silence: "+(x.silence_seconds??0)+"s"+(x.audio_warning?" · SILENCE WARNING":""),"Peak: "+(x.peak_dbfs==null?"—":x.peak_dbfs+" dBFS"),"Clipped samples: "+(x.clipped_samples??0)+(x.clipping_warning?" · CLIPPING WARNING":""),"Updated: "+(x.updated_at||"—")].filter(Boolean).join(" · ");
+$("liveDot").className="live-dot"+(!stale&&x.state==="playing"?" on":"");
+$("skipCurrent").disabled=stale||x.state!=="playing";
+}
+async function refreshLive(){try{renderLive(await api("/api/v2/playout/status"));}catch(e){renderLive({state:"unknown",stale:true});}}
+async function runStreamProbe(){const out=$("streamProbeResult");out.textContent="Checking configured public stream…";out.className="status";try{const r=await api("/api/v2/stream/probe");out.textContent=(r.ok?"PASS":"FAIL")+" · HTTP "+(r.status??"—")+" · "+(r.content_type||"unknown type")+" · "+r.bytes_received+" bytes · "+r.time_to_sample_ms+" ms · MP3 frame: "+(r.mp3_frame_detected?"yes":"no")+" · "+r.message;out.className="status"+(r.ok?"":" error");}catch(e){out.textContent="Probe unavailable: "+e.message+" (configure RF983_PUBLIC_STREAM_URL on the engine host).";out.className="status error";}}
+function backupAge(seconds){if(typeof seconds!=="number"||!Number.isFinite(seconds)||seconds<0)return "—";if(seconds<3600)return Math.floor(seconds/60)+"m";if(seconds<86400)return Math.floor(seconds/3600)+"h "+Math.floor(seconds%3600/60)+"m";return Math.floor(seconds/86400)+"d "+Math.floor(seconds%86400/3600)+"h";}
+function backupSize(bytes){if(typeof bytes!=="number"||!Number.isFinite(bytes)||bytes<0)return "—";if(bytes<1024)return bytes+" B";const units=["KB","MB","GB","TB"];let value=bytes/1024,index=0;while(value>=1024&&index<units.length-1){value/=1024;index++;}return value.toFixed(1)+" "+units[index];}
+async function refreshBackups(){
+try{
+const r=await api("/api/v2/backups/status");
+const summary=r.summary||{};
+$( "backupSummary" ).textContent=String(r.state||"unknown").toUpperCase()+" · "+(summary.fresh??0)+" fresh · "+(summary.attention??0)+" need attention · Checked "+(r.checked_at||"—");
+$("backupSummary").className="status"+(r.state==="healthy"?"":" warn");
+const labels={engine_state:"Engine state",media_library:"Media library"};
+$("backupItems").innerHTML=(r.items||[]).map(x=>'<tr><td>'+esc(labels[x.kind]||x.kind)+'</td><td class="'+(x.status==="fresh"?"":x.status==="stale"?"warn":"error")+'">'+esc(String(x.status||"unknown").toUpperCase())+'</td><td>'+esc(x.created_at||"—")+'</td><td>'+backupAge(x.age_seconds)+'</td><td>'+backupSize(x.size_bytes)+'</td><td>'+esc(x.integrity||"unknown")+'</td><td>'+esc(x.detail||"—")+'</td></tr>').join("")||'<tr><td colspan="7">No backup inventory returned.</td></tr>';
+$("backupLimits").textContent=(r.limitations||[]).join(" ");
+}catch(e){
+$("backupSummary").textContent="Backup inventory unavailable: "+e.message;
+$("backupSummary").className="status error";
+$("backupItems").innerHTML='<tr><td colspan="7">The engine could not provide backup freshness evidence.</td></tr>';
+}}
+async function refreshWatchdog(){
+try{
+const [s,e]=await Promise.all([api("/api/v2/watchdog/status"),api("/api/v2/watchdog/events?limit=20")]);
+const label=s.available?(s.stale?"STALE":String(s.state||"unknown").toUpperCase()):"UNAVAILABLE";
+const detail=s.available?" · Failures: "+(s.consecutive_failures??"—")+" · Last check: "+(s.last_checked_at||s.updated_at||"—")+(s.stale?" · Status report is stale":""):(s.message||"Watchdog report unavailable.");
+$("watchdogSummary").textContent=label+detail;
+$("watchdogSummary").className="status"+(s.stale||s.state==="offline"||s.state==="degraded"||!s.available?" error":"");
+const p=s.last_probe||{};
+const verified=s.available&&!s.stale&&s.state==="healthy"&&p.audio_decoded===true&&p.silence_checked===true;
+const maxSilence=typeof p.max_silence_seconds==="number"&&Number.isFinite(p.max_silence_seconds)?p.max_silence_seconds.toFixed(1)+"s":"—";
+const totalSilence=typeof p.silence_seconds==="number"&&Number.isFinite(p.silence_seconds)?p.silence_seconds.toFixed(1)+"s":"—";
+const limit=typeof p.silence_limit_seconds==="number"&&Number.isFinite(p.silence_limit_seconds)?p.silence_limit_seconds.toFixed(1)+"s":"—";
+$("watchdogAudioSummary").textContent=verified
+?"Audio decoded · maximum continuous silence: "+maxSilence+" · total detected silence: "+totalSilence+" · limit: "+limit
+:"Audio/silence verification unavailable or listener watchdog is not healthy.";
+$("watchdogAudioSummary").className="status"+(verified?"":" warn");
+$("watchdogEvents").innerHTML=(e.items||[]).map(x=>'<tr><td>'+esc((x.from||"—")+" → "+(x.to||"—"))+'</td><td>'+esc(x.at||"—")+'</td><td>'+esc(x.reason||"—")+'</td></tr>').join("")||'<tr><td colspan="3">No recent watchdog transitions.</td></tr>';
+}catch(e){
+$("watchdogSummary").textContent="Watchdog unavailable: "+e.message;
+$("watchdogSummary").className="status error";
+$("watchdogAudioSummary").textContent="Audio/silence verification unavailable.";
+$("watchdogAudioSummary").className="status error";
+}}
+async function refreshMonitor(){try{const [r,h]=await Promise.all([api("/api/v2/monitor/status"),api("/api/v2/monitor/history?limit=20")]);$("monitorSummary").textContent=r.available?(String(r.state).toUpperCase()+" · Last check: "+r.checked_at+" · Report age: "+r.age_seconds+"s"):(r.message||"Monitor unavailable");$("monitorSummary").className="status"+(r.state==="healthy"?"":r.state==="degraded"||r.state==="stale"?" warn":" error");const labels={"runtime_heartbeat":"Playout heartbeat","control_api":"Control API","public_stream":"Public listener"};$("monitorChecks").innerHTML=(r.checks||[]).map(x=>'<div class="metric"><strong class="'+(x.ok?"":"error")+'">'+(x.ok?"PASS":"FAIL")+'</strong><span>'+esc(labels[x.name]||x.name)+'</span></div>').join("")||'<div class="metric"><strong>—</strong><span>No monitor checks</span></div>';$("monitorHistory").innerHTML=(h.items||[]).slice().reverse().map(x=>'<tr><td>'+esc(x.event)+'</td><td>'+esc(x.status)+'</td><td>'+esc(x.at)+'</td><td>'+esc(x.occurrences??"—")+'</td></tr>').join("")||'<tr><td colspan="4">No monitor transitions recorded.</td></tr>';}catch(e){$("monitorSummary").textContent="Monitor unavailable: "+e.message;$("monitorSummary").className="status error";}}async function refreshDiagnostics(){try{const r=await api("/api/v2/diagnostics");const s=r.summary||{};$("diagnosticsSummary").textContent=String(r.state||"unknown").toUpperCase()+" · "+s.passed+" passed · "+s.warnings+" warnings · "+s.failed+" failed · "+r.checked_at;$("diagnosticsSummary").className="status"+(r.state==="ready"?"":r.state==="degraded"?" warn":" error");$("diagnosticsChecks").innerHTML='<table><thead><tr><th>Subsystem</th><th>Result</th><th>Finding</th></tr></thead><tbody>'+(r.checks||[]).map(x=>'<tr><td>'+esc(x.label)+'</td><td class="'+(x.state==="pass"?"":x.state==="warn"?"warn":"error")+'">'+esc(x.state.toUpperCase())+'</td><td>'+esc(x.detail)+'</td></tr>').join("")+'</tbody></table>';$("diagnosticsLimits").textContent=(r.limitations||[]).join(" ");}catch(e){$("diagnosticsSummary").textContent="Diagnostics unavailable: "+e.message;$("diagnosticsSummary").className="status error";}}
+async function refreshHealth(){try{const [h,i]=await Promise.all([api("/api/v2/health"),api("/api/v2/incidents?limit=20")]);const x=h.health;$("healthSummary").textContent=x.status.toUpperCase()+" · "+x.message+" · Restarts: "+x.restart_count;$("healthSummary").className="status"+(x.severity==="critical"?" error":x.severity==="warning"?" warn":"");$("incidents").innerHTML=i.items.map(v=>'<tr><td>'+esc(v.code)+'</td><td>'+esc(v.severity)+'</td><td>'+esc(v.status)+'</td><td>'+esc(v.first_seen)+'</td><td>'+esc(v.last_seen)+'</td><td>'+esc(v.occurrences)+'</td></tr>').join("")||'<tr><td colspan="6">No incidents recorded.</td></tr>';}catch(e){$("healthSummary").textContent="Health check unavailable: "+e.message;$("healthSummary").className="status error";}}
+async function refreshTimeline(){try{const r=await api("/api/v2/incident-timeline?limit=50");const s=r.summary||{};const sources=s.sources||{};const available=Object.keys(sources).filter(k=>sources[k]).length;const labels={engine_health:"Engine health",independent_monitor:"Host monitor",public_audio_watchdog:"Public audio watchdog"};$( "timelineSummary" ).textContent=(s.returned??0)+" events · "+available+"/3 sources available · "+(sources.engine_health?"engine ledger available":"engine ledger unavailable") ;$("timelineSummary").className="status"+(available===3?"":" warn");$("incidentTimeline").innerHTML=(r.items||[]).map(x=>'<tr><td>'+esc(x.at)+'</td><td>'+esc(labels[x.source]||x.source)+'</td><td>'+esc(x.event)+'</td><td class="'+(x.severity==="critical"?"error":x.severity==="warning"?"warn":"")+'">'+esc(x.severity)+'</td><td>'+esc(x.state)+'</td><td>'+esc(x.detail)+' · '+esc(x.occurrences)+' observations</td></tr>').join("")||'<tr><td colspan="6">No recorded incidents or transitions.</td></tr>';$("timelineLimits").textContent=(r.limitations||[]).join(" ");}catch(e){$("timelineSummary").textContent="Incident timeline unavailable: "+e.message;$("timelineSummary").className="status error";$("incidentTimeline").innerHTML='<tr><td colspan="6">Unable to load correlated events.</td></tr>';}}
+async function api(path,method,payload){const res=await fetch(base+path,{method:method||"GET",headers:Object.assign({"Authorization":"Bearer "+token},payload?{"Content-Type":"application/json"}:{}),body:payload?JSON.stringify(payload):undefined,cache:"no-store"});let data={};try{data=await res.json();}catch(e){}if(!res.ok)throw new Error(data.error||("HTTP "+res.status));return data;}
+async function refresh(){
+const results=await Promise.all([api("/api/v2/tracks"),api("/api/v2/playlists"),api("/api/v2/programmes"),api("/api/v2/news"),api("/api/v2/audit?limit=50"),api("/api/v2/recurring-programmes"),api("/api/v2/audit/verify")]);
+const t=results[0].items,p=results[1].items,g=results[2].items,n=results[3].items,a=results[4].items,r=results[5].items,v=results[6];
+$("mTracks").textContent=t.length;$("mPlaylists").textContent=p.length;$("mProgrammes").textContent=g.length;$("mNews").textContent=n.length;
+$("tracks").innerHTML=t.map(x=>'<tr><td><b>'+esc(x.title)+'</b><br><span class="muted">'+esc(x.artist)+' · ID: '+esc(x.id)+'</span></td><td>'+esc(x.language)+'</td><td>'+dur(x.duration_seconds)+'</td><td>'+(x.enabled?'<span class="pill">Enabled</span>':'Disabled')+'</td><td><div class="actions"><button data-track="'+esc(x.id)+'" data-enabled="'+(!x.enabled)+'">'+(x.enabled?"Disable":"Enable")+'</button><button class="danger" data-delete="tracks" data-id="'+esc(x.id)+'">Delete</button></div></td></tr>').join("")||'<tr><td colspan="5">No tracks.</td></tr>';
+$("playlists").innerHTML=p.map(x=>'<tr><td><b>'+esc(x.name)+'</b><br><span class="muted">'+esc(x.id)+'</span></td><td>'+x.track_count+'</td><td>'+dur(x.duration_seconds)+'</td><td><button class="danger" data-delete="playlists" data-id="'+esc(x.id)+'">Delete</button></td></tr>').join("")||'<tr><td colspan="4">No playlists.</td></tr>';
+$("programmes").innerHTML=g.map(x=>'<tr><td><b>'+esc(x.title)+'</b><br><span class="muted">'+esc(x.id)+'</span></td><td>'+esc(x.start_at)+'</td><td>'+esc(x.end_at)+'</td><td>'+(x.enabled?"Yes":"No")+'</td><td><div class="actions"><button data-programme="'+esc(x.id)+'" data-enabled="'+(!x.enabled)+'">'+(x.enabled?"Disable":"Enable")+'</button><button class="danger" data-delete="programmes" data-id="'+esc(x.id)+'">Delete</button></div></td></tr>').join("")||'<tr><td colspan="5">No programmes.</td></tr>';
+$("news").innerHTML=n.map(x=>'<tr><td><b>'+esc(x.title)+'</b><br><span class="muted">'+esc(x.id)+'</span></td><td>'+esc(x.start_at)+'</td><td>'+dur(x.duration_seconds)+'</td><td>'+(x.enabled?"Yes":"No")+'</td><td><div class="actions"><button data-news="'+esc(x.id)+'" data-enabled="'+(!x.enabled)+'">'+(x.enabled?"Disable":"Enable")+'</button><button class="danger" data-delete="news" data-id="'+esc(x.id)+'">Delete</button></div></td></tr>').join("")||'<tr><td colspan="5">No news.</td></tr>';
+$("recurring").innerHTML=r.map(x=>'<tr><td><b>'+esc(x.title)+'</b><br><span class="muted">'+esc(x.id)+'</span></td><td>'+["Mon","Tue","Wed","Thu","Fri","Sat","Sun"][x.weekday]+'</td><td>'+esc(x.start_time)+'–'+esc(x.end_time)+'</td><td>'+esc(x.timezone)+'</td><td>'+(x.enabled?"Enabled":"Disabled")+'</td><td><div class="actions"><button data-recurring-toggle="'+esc(x.id)+'" data-enabled="'+(!x.enabled)+'">'+(x.enabled?"Disable":"Enable")+'</button><button class="danger" data-delete="recurring-programmes" data-id="'+esc(x.id)+'">Delete</button></div></td></tr>').join("")||'<tr><td colspan="6">No recurring rules.</td></tr>';
+$("auditIntegrity").textContent=v.valid?"CHAIN VERIFIED · "+v.entries+" events · "+v.head_hash.slice(0,16)+"…":"INTEGRITY FAILURE · "+(v.first_invalid_id===null?"audit row count mismatch":"first invalid event #"+v.first_invalid_id);$("auditIntegrity").className="status"+(v.valid?"":" error");
+$("audit").innerHTML=a.map(x=>'<tr><td>'+esc(x.at)+'</td><td>'+esc(x.action)+'</td><td>'+esc(x.resource)+'</td><td>'+esc(x.resource_id)+'</td><td>'+esc((x.details.fields||[]).join(", "))+'</td></tr>').join("")||'<tr><td colspan="5">No audit events.</td></tr>';
+}
+let liveTimer=null;
+$("connect").onclick=async()=>{token=$("token").value.trim();base=($("base").value.trim()||location.origin).replace(/\/+$/,"");if(!token){status("Enter operator token.",true);return;}try{await refresh();await refreshLive();await refreshHealth();await refreshMonitor();await refreshWatchdog();await refreshDiagnostics();await refreshTimeline();await refreshBackups();$("refresh").disabled=false;if(liveTimer)clearInterval(liveTimer);liveTimer=setInterval(()=>{refreshLive();refreshHealth();refreshMonitor();refreshWatchdog();refreshDiagnostics();refreshTimeline();refreshBackups();},10000);status("Connected. Operator data loaded; live playout status is polling.");}catch(e){token="";status(e.message,true);}};
+$("refresh").onclick=async()=>{try{await refresh();await refreshLive();await refreshHealth();await refreshMonitor();await refreshWatchdog();await refreshDiagnostics();await refreshTimeline();await refreshBackups();status("Data and broadcast health refreshed.");}catch(e){status(e.message,true);}};
+$("trackForm").onsubmit=async e=>{e.preventDefault();try{const f=Object.fromEntries(new FormData(e.target));f.duration_seconds=Number(f.duration_seconds);await api("/api/v2/tracks","POST",f);e.target.reset();await refresh();status("Track added.");}catch(x){status(x.message,true);}};
+$("playlistForm").onsubmit=async e=>{e.preventDefault();try{const f=Object.fromEntries(new FormData(e.target));f.track_ids=f.track_ids.split(",").map(x=>x.trim()).filter(Boolean);await api("/api/v2/playlists","POST",f);e.target.reset();await refresh();status("Playlist created.");}catch(x){status(x.message,true);}};
+$("programmeForm").onsubmit=async e=>{e.preventDefault();try{const f=Object.fromEntries(new FormData(e.target));if(!f.playlist_id)f.playlist_id=null;f.timezone="Asia/Kolkata";await api("/api/v2/programmes","POST",f);e.target.reset();await refresh();status("Programme added.");}catch(x){status(x.message,true);}};
+$("recurringForm").onsubmit=async e=>{e.preventDefault();try{const f=Object.fromEntries(new FormData(e.target));f.weekday=Number(f.weekday);if(!f.effective_until)f.effective_until=null;if(!f.playlist_id)f.playlist_id=null;await api("/api/v2/recurring-programmes","POST",f);e.target.reset();await refresh();status("Recurring programme added.");}catch(x){status(x.message,true);}};
+$("newsForm").onsubmit=async e=>{e.preventDefault();try{const f=Object.fromEntries(new FormData(e.target));f.duration_seconds=Number(f.duration_seconds);f.language="ml";await api("/api/v2/news","POST",f);e.target.reset();await refresh();status("Malayalam news added.");}catch(x){status(x.message,true);}};
+$("scheduleForm").onsubmit=async e=>{e.preventDefault();try{const f=Object.fromEntries(new FormData(e.target));const q="?from="+encodeURIComponent(f.from)+"&to="+encodeURIComponent(f.to);const r=await api("/api/v2/schedule/analysis"+q);const c=r.counts||{};let out="<strong>"+esc(c.conflicts??0)+" conflicts</strong> · "+esc(c.notices??0)+" planned news pre-emptions · "+esc(c.entries??0)+" scheduled entries<br>"+esc(c.programmes??0)+" one-off programmes · "+esc(c.recurring_occurrences??0)+" recurring occurrences · "+esc(c.news_bulletins??0)+" Malayalam news bulletins";if((r.conflicts||[]).length)out+="<h3>Schedule conflicts</h3><ul>"+r.conflicts.map(x=>"<li class='"+(x.severity==="critical"?"error":"warn")+"'>"+esc(x.type.replaceAll("_"," "))+" · "+esc(x.titles.join(" / "))+"<br>"+esc(x.overlap_start)+" → "+esc(x.overlap_end)+"</li>").join("")+"</ul>";if((r.notices||[]).length)out+="<h3>Planned news pre-emptions</h3><ul>"+r.notices.map(x=>"<li>"+esc(x.titles.join(" / "))+" · "+esc(x.overlap_start)+" → "+esc(x.overlap_end)+"</li>").join("")+"</ul>";if(r.truncated)out+="<p class='warn'>Some findings were omitted from this response. Narrow the analysis window.</p>";if(!r.conflicts?.length&&!r.notices?.length)out+="<p>No overlapping programme or news intervals were found in this window.</p>";$("scheduleResult").innerHTML=out;status("Unified schedule analysis completed.");}catch(x){$("scheduleResult").textContent="Schedule analysis unavailable: "+x.message;status(x.message,true);}};
+document.addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;try{if(b.id==="skipCurrent"){if(!confirm("Skip the track currently playing on RF983 RADIO?"))return;b.disabled=true;try{const r=await api("/api/v2/playout/commands","POST",{action:"skip"});$("commandResult").textContent="Skip queued for "+r.target_item_id+" · waiting for playout acknowledgement."; for(let i=0;i<6;i++){await new Promise(resolve=>setTimeout(resolve,1000));const q=await api("/api/v2/playout/commands/latest");if(q.command_id===r.command_id){$("commandResult").textContent=String(q.state).toUpperCase()+" · "+q.message;break;}}}catch(x){$("commandResult").textContent="Command rejected: "+x.message;}finally{await refreshLive();}return;}if(b.id==="runDiagnostics"){await refreshDiagnostics();return;}if(b.id==="probeStream"){await runStreamProbe();return;}if(b.dataset.track){await api("/api/v2/tracks/"+encodeURIComponent(b.dataset.track),"PATCH",{enabled:b.dataset.enabled==="true"});await refresh();status("Track updated.");}if(b.dataset.programme){await api("/api/v2/programmes/"+encodeURIComponent(b.dataset.programme),"PATCH",{enabled:b.dataset.enabled==="true"});await refresh();status("Programme updated.");}if(b.dataset.news){await api("/api/v2/news/"+encodeURIComponent(b.dataset.news),"PATCH",{enabled:b.dataset.enabled==="true"});await refresh();status("News updated.");}if(b.dataset.recurringToggle){await api("/api/v2/recurring-programmes/"+encodeURIComponent(b.dataset.recurringToggle),"PATCH",{enabled:b.dataset.enabled==="true"});await refresh();status("Recurring programme updated.");}if(b.dataset.delete){if(!confirm("Delete this record?"))return;await api("/api/v2/"+b.dataset.delete+"/"+encodeURIComponent(b.dataset.id),"DELETE");await refresh();status("Record deleted.");}}catch(x){status(x.message,true);}});
+</script></body></html>

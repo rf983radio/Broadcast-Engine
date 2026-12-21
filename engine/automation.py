@@ -1,0 +1,377 @@
+"""RF983 RADIO automation domain: media catalogue, rotation and schedule planning.
+
+This module deliberately separates broadcast decisions from audio output. It can
+plan what should play, but it does not open devices, encode audio, or publish a
+stream. The verified Part 1 audio pipeline must consume these decisions.
+"""
+from __future__ import annotations
+
+import json
+import random
+import sqlite3
+import uuid
+from dataclasses import asdict, dataclass
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Iterable
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+AUDIO_EXTENSIONS = {".mp3", ".ogg", ".opus", ".flac", ".wav", ".m4a", ".aac"}
+NEWS_LANGUAGE = "ml"
+
+
+class AutomationError(ValueError):
+    """Invalid automation configuration or request."""
+
+
+def _append_audit_event(db, event, resource_id: str) -> None:
+    """Append an audit event inside the caller's active SQLite transaction."""
+    if event is None:
+        return
+    from audit_integrity import append_audit_in_transaction
+    action, resource, details = event
+    append_audit_in_transaction(
+        db, action=action, resource=resource, resource_id=resource_id,
+        details=details,
+    )
+
+
+@dataclass(frozen=True)
+class Track:
+    id: str
+    title: str
+    artist: str
+    language: str
+    category: str
+    path: str
+    duration_seconds: int
+    enabled: bool = True
+
+
+@dataclass(frozen=True)
+class ScheduledItem:
+    id: str
+    kind: str
+    title: str
+    start_at: str
+    end_at: str
+    timezone: str
+    media_path: str | None = None
+    playlist_id: str | None = None
+    language: str | None = None
+
+
+@dataclass(frozen=True)
+class PlayDecision:
+    item_id: str
+    kind: str
+    title: str
+    media_path: str
+    reason: str
+    scheduled_item_id: str | None = None
+
+
+class AutomationStore:
+    """SQLite-backed catalog. Safe for a single engine process."""
+
+    def __init__(self, database: str | Path, media_root: str | Path):
+        self.database = Path(database)
+        self.media_root = Path(media_root).resolve()
+        self.database.parent.mkdir(parents=True, exist_ok=True)
+        self.media_root.mkdir(parents=True, exist_ok=True)
+        self._init_schema()
+
+    def _connect(self) -> sqlite3.Connection:
+        db = sqlite3.connect(self.database, timeout=10)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
+        return db
+
+    def _init_schema(self) -> None:
+        with self._connect() as db:
+            db.executescript("""
+            CREATE TABLE IF NOT EXISTS tracks(
+              id TEXT PRIMARY KEY, title TEXT NOT NULL, artist TEXT NOT NULL,
+              language TEXT NOT NULL, category TEXT NOT NULL, path TEXT NOT NULL UNIQUE,
+              duration_seconds INTEGER NOT NULL CHECK(duration_seconds > 0),
+              enabled INTEGER NOT NULL DEFAULT 1, added_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS playlists(
+              id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS playlist_tracks(
+              playlist_id TEXT NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+              track_id TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+              position INTEGER NOT NULL CHECK(position >= 0),
+              PRIMARY KEY(playlist_id, track_id), UNIQUE(playlist_id, position)
+            );
+            CREATE TABLE IF NOT EXISTS programmes(
+              id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+              start_at TEXT NOT NULL, end_at TEXT NOT NULL, timezone TEXT NOT NULL,
+              playlist_id TEXT REFERENCES playlists(id), enabled INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE TABLE IF NOT EXISTS news(
+              id TEXT PRIMARY KEY, title TEXT NOT NULL, media_path TEXT NOT NULL,
+              language TEXT NOT NULL CHECK(language='ml'), start_at TEXT NOT NULL,
+              duration_seconds INTEGER NOT NULL CHECK(duration_seconds > 0),
+              enabled INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE TABLE IF NOT EXISTS play_history(
+              id INTEGER PRIMARY KEY AUTOINCREMENT, track_id TEXT NOT NULL,
+              played_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_programmes_time ON programmes(start_at,end_at);
+            CREATE INDEX IF NOT EXISTS idx_news_time ON news(start_at);
+            CREATE INDEX IF NOT EXISTS idx_history_track_time ON play_history(track_id,played_at);
+            CREATE TABLE IF NOT EXISTS operator_audit(
+              id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL,
+              action TEXT NOT NULL, resource TEXT NOT NULL, resource_id TEXT NOT NULL,
+              details_json TEXT NOT NULL DEFAULT '{}'
+            );
+            CREATE INDEX IF NOT EXISTS idx_operator_audit_at ON operator_audit(at);
+            """)
+
+    @staticmethod
+    def _text(value: str, field: str, limit: int = 200) -> str:
+        if not isinstance(value, str) or not value.strip() or len(value.strip()) > limit:
+            raise AutomationError(f"{field} must be a non-empty string up to {limit} characters")
+        return value.strip()
+
+    def resolve_media(self, relative_path: str) -> Path:
+        raw = self._text(relative_path, "media path", 500)
+        candidate = (self.media_root / raw).resolve()
+        try:
+            candidate.relative_to(self.media_root)
+        except ValueError as exc:
+            raise AutomationError("media path must remain inside the configured media root") from exc
+        if candidate.suffix.lower() not in AUDIO_EXTENSIONS:
+            raise AutomationError("unsupported audio file extension")
+        if not candidate.is_file():
+            raise AutomationError("media file does not exist")
+        if candidate.stat().st_size <= 0:
+            raise AutomationError("media file is empty")
+        return candidate
+
+    def add_track(self, title: str, artist: str, language: str, category: str,
+                  relative_path: str, duration_seconds: int, track_id: str | None = None,
+                  audit_event: tuple | None = None) -> Track:
+        title = self._text(title, "title")
+        artist = self._text(artist, "artist")
+        language = self._text(language, "language", 40).lower()
+        category = self._text(category, "category", 80).lower()
+        media = self.resolve_media(relative_path)
+        if isinstance(duration_seconds, bool) or not isinstance(duration_seconds, int) or duration_seconds <= 0:
+            raise AutomationError("duration_seconds must be a positive integer")
+        item_id = track_id or str(uuid.uuid4())
+        with self._connect() as db:
+            db.execute("""INSERT INTO tracks VALUES(?,?,?,?,?,?,?,?,?)""",
+                       (item_id, title, artist, language, category,
+                        str(media.relative_to(self.media_root)), duration_seconds, 1,
+                        datetime.now(timezone.utc).isoformat()))
+            _append_audit_event(db, audit_event, item_id)
+        return Track(item_id, title, artist, language, category,
+                     str(media.relative_to(self.media_root)), duration_seconds)
+
+    def list_tracks(self, enabled_only: bool = True) -> list[Track]:
+        query = "SELECT * FROM tracks" + (" WHERE enabled=1" if enabled_only else "") + " ORDER BY title"
+        with self._connect() as db:
+            rows = db.execute(query).fetchall()
+        return [Track(r["id"], r["title"], r["artist"], r["language"], r["category"],
+                      r["path"], r["duration_seconds"], bool(r["enabled"])) for r in rows]
+
+    def create_playlist(self, name: str, track_ids: Iterable[str], playlist_id: str | None = None,
+                        audit_event: tuple | None = None) -> str:
+        name = self._text(name, "playlist name")
+        ids = list(track_ids)
+        if len(ids) != len(set(ids)):
+            raise AutomationError("playlist cannot contain duplicate track IDs")
+        if not all(isinstance(x, str) for x in ids):
+            raise AutomationError("track IDs must be strings")
+        item_id = playlist_id or str(uuid.uuid4())
+        with self._connect() as db:
+            existing = {r[0] for r in db.execute(
+                f"SELECT id FROM tracks WHERE id IN ({','.join('?' for _ in ids)})", ids
+            )} if ids else set()
+            if existing != set(ids):
+                raise AutomationError("playlist references an unknown track")
+            db.execute("INSERT INTO playlists VALUES(?,?,?)",
+                       (item_id, name, datetime.now(timezone.utc).isoformat()))
+            db.executemany("INSERT INTO playlist_tracks VALUES(?,?,?)",
+                           [(item_id, track_id, pos) for pos, track_id in enumerate(ids)])
+            _append_audit_event(db, audit_event, item_id)
+        return item_id
+
+    def playlist_tracks(self, playlist_id: str) -> list[Track]:
+        with self._connect() as db:
+            rows = db.execute("""SELECT t.* FROM playlist_tracks p JOIN tracks t ON t.id=p.track_id
+              WHERE p.playlist_id=? AND t.enabled=1 ORDER BY p.position""", (playlist_id,)).fetchall()
+        return [Track(r["id"], r["title"], r["artist"], r["language"], r["category"],
+                      r["path"], r["duration_seconds"], bool(r["enabled"])) for r in rows]
+
+    def add_programme(self, title: str, start_at: str, end_at: str, timezone_name: str,
+                      playlist_id: str | None = None, description: str = "",
+                      programme_id: str | None = None,
+                      audit_event: tuple | None = None) -> str:
+        title = self._text(title, "programme title")
+        try:
+            zone = ZoneInfo(timezone_name)
+            start = datetime.fromisoformat(start_at)
+            end = datetime.fromisoformat(end_at)
+        except (ValueError, ZoneInfoNotFoundError) as exc:
+            raise AutomationError("programme requires valid ISO timestamps and IANA timezone") from exc
+        if start.tzinfo is None or end.tzinfo is None:
+            raise AutomationError("programme timestamps must include timezone offsets")
+        if end <= start:
+            raise AutomationError("programme end must be after programme start")
+        # Confirm the named timezone is valid; timestamps are stored as supplied.
+        start.astimezone(zone)
+        end.astimezone(zone)
+        item_id = programme_id or str(uuid.uuid4())
+        with self._connect() as db:
+            db.execute("""INSERT INTO programmes(id,title,description,start_at,end_at,timezone,playlist_id)
+                          VALUES(?,?,?,?,?,?,?)""",
+                       (item_id, title, description[:1000], start.isoformat(), end.isoformat(),
+                        timezone_name, playlist_id))
+            _append_audit_event(db, audit_event, item_id)
+        return item_id
+
+    def add_news(self, title: str, relative_path: str, start_at: str,
+                 duration_seconds: int, language: str = NEWS_LANGUAGE,
+                 news_id: str | None = None,
+                 audit_event: tuple | None = None) -> str:
+        if language.lower() != NEWS_LANGUAGE:
+            raise AutomationError("RF983 news scheduling accepts Malayalam (ml) content only")
+        title = self._text(title, "news title")
+        media = self.resolve_media(relative_path)
+        try:
+            start = datetime.fromisoformat(start_at)
+        except ValueError as exc:
+            raise AutomationError("news start_at must be an ISO timestamp") from exc
+        if start.tzinfo is None:
+            raise AutomationError("news start_at must include a timezone offset")
+        if isinstance(duration_seconds, bool) or not isinstance(duration_seconds, int) or duration_seconds <= 0:
+            raise AutomationError("news duration must be a positive integer")
+        item_id = news_id or str(uuid.uuid4())
+        with self._connect() as db:
+            db.execute("""INSERT INTO news(id,title,media_path,language,start_at,duration_seconds)
+                          VALUES(?,?,?,?,?,?)""",
+                       (item_id, title, str(media.relative_to(self.media_root)), NEWS_LANGUAGE,
+                        start.isoformat(), duration_seconds))
+            _append_audit_event(db, audit_event, item_id)
+        return item_id
+
+    def due_items(self, at: datetime) -> list[ScheduledItem]:
+        if at.tzinfo is None:
+            raise AutomationError("scheduler time must be timezone-aware")
+        now = at.astimezone(timezone.utc)
+        with self._connect() as db:
+            programmes = db.execute("SELECT * FROM programmes WHERE enabled=1").fetchall()
+            news = db.execute("SELECT * FROM news WHERE enabled=1").fetchall()
+        result: list[ScheduledItem] = []
+        for row in programmes:
+            start, end = datetime.fromisoformat(row["start_at"]), datetime.fromisoformat(row["end_at"])
+            if start <= now <= end:
+                result.append(ScheduledItem(row["id"], "programme", row["title"],
+                    start.isoformat(), end.isoformat(), row["timezone"],
+                    playlist_id=row["playlist_id"]))
+        for row in news:
+            start = datetime.fromisoformat(row["start_at"])
+            end = start + timedelta(seconds=row["duration_seconds"])
+            if start <= now < end:
+                result.append(ScheduledItem(row["id"], "news", row["title"],
+                    start.isoformat(), end.isoformat(), "timestamp-offset",
+                    media_path=row["media_path"], language=row["language"]))
+        # Recurring rules are expanded only around the requested instant; the
+        # schedule store remains the source of truth for local timezone rules.
+        from recurring import RecurringScheduleStore
+        recurring = RecurringScheduleStore(self.database)
+        window_start = (now - timedelta(seconds=1)).isoformat()
+        window_end = (now + timedelta(seconds=1)).isoformat()
+        for item in recurring.occurrences(window_start, window_end):
+            start = datetime.fromisoformat(item["start_at"])
+            end = datetime.fromisoformat(item["end_at"])
+            if start.astimezone(timezone.utc) <= now < end.astimezone(timezone.utc):
+                result.append(ScheduledItem(item["id"], "programme", item["title"],
+                    item["start_at"], item["end_at"], item["timezone"],
+                    playlist_id=item["playlist_id"]))
+        # News wins over programme; programme wins over ordinary rotation.
+        return sorted(result, key=lambda item: ({"news": 0, "programme": 1}.get(item.kind, 2), item.start_at))
+
+    def record_play(self, track_id: str, played_at: datetime | None = None) -> None:
+        when = (played_at or datetime.now(timezone.utc))
+        if when.tzinfo is None:
+            raise AutomationError("play history timestamp must be timezone-aware")
+        with self._connect() as db:
+            db.execute("INSERT INTO play_history(track_id,played_at) VALUES(?,?)",
+                       (track_id, when.astimezone(timezone.utc).isoformat()))
+
+    def choose_track(self, playlist_id: str, at: datetime | None = None,
+                     cooldown_tracks: int = 5, rng: random.Random | None = None) -> Track | None:
+        if cooldown_tracks < 0:
+            raise AutomationError("cooldown_tracks cannot be negative")
+        tracks = self.playlist_tracks(playlist_id)
+        if not tracks:
+            return None
+        with self._connect() as db:
+            rows = db.execute("""SELECT track_id FROM play_history ORDER BY played_at DESC LIMIT ?""",
+                              (cooldown_tracks,)).fetchall() if cooldown_tracks else []
+        recent = {r["track_id"] for r in rows}
+        eligible = [track for track in tracks if track.id not in recent] or tracks
+        return (rng or random.SystemRandom()).choice(eligible)
+
+    def next_decision(self, playlist_id: str, at: datetime,
+                      fallback_path: str | None = None, cooldown_tracks: int = 5,
+                      failover_playlist_id: str | None = None) -> PlayDecision | None:
+        due = self.due_items(at)
+        if due and due[0].kind == "news":
+            item = due[0]
+            return PlayDecision(item.id, "news", item.title, item.media_path or "",
+                                "scheduled Malayalam news", item.id)
+        if due and due[0].kind == "programme" and due[0].playlist_id:
+            playlist_id = due[0].playlist_id
+        scheduled_id = due[0].id if due and due[0].kind == "programme" else None
+        track = self.choose_track(playlist_id, at, cooldown_tracks)
+        if track:
+            return PlayDecision(track.id, "music", track.title,
+                                track.path, "scheduled playlist rotation", scheduled_id)
+        # A separately configured continuity playlist is tried only when the
+        # active/default playlist has no eligible catalogue tracks. News keeps
+        # absolute priority, and a programme's assigned playlist remains primary.
+        if failover_playlist_id and failover_playlist_id != playlist_id:
+            failover_track = self.choose_track(failover_playlist_id, at, cooldown_tracks)
+            if failover_track:
+                return PlayDecision(
+                    failover_track.id, "music", failover_track.title,
+                    failover_track.path, "failover playlist rotation", scheduled_id,
+                )
+        if fallback_path:
+            media = self.resolve_media(fallback_path)
+            return PlayDecision("fallback", "fallback", "Fallback audio",
+                                str(media.relative_to(self.media_root)),
+                                "primary and failover playlists unavailable")
+        return None
+
+    def validate_library(self) -> dict[str, list[str]]:
+        missing: list[str] = []
+        invalid: list[str] = []
+        for track in self.list_tracks(enabled_only=False):
+            try:
+                self.resolve_media(track.path)
+            except AutomationError as exc:
+                (missing if "does not exist" in str(exc) or "empty" in str(exc) else invalid).append(track.id)
+        return {"missing_or_empty": missing, "invalid": invalid}
+
+
+def parse_time(value: str) -> datetime:
+    """Parse an ISO timestamp and reject naive values."""
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise AutomationError("time must be ISO-8601") from exc
+    if parsed.tzinfo is None:
+        raise AutomationError("time must include timezone information")
+    return parsed
+
+
+def serialise_decision(decision: PlayDecision | None) -> str:
+    return json.dumps(asdict(decision) if decision else None, ensure_ascii=False, sort_keys=True)

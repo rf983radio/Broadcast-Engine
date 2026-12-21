@@ -1,0 +1,56 @@
+# RF983 RADIO — Backup and recovery
+
+The backup bundle covers both persistent stores used by the current control/automation implementation:
+- `state.json`: legacy control API state and now-playing/operator records.
+- `automation.sqlite3`: track catalogue, playlists, programmes, Malayalam news and play history.
+
+## Create a backup
+
+Stop is not required for creation: SQLite's online backup API snapshots the database consistently while the application is running. The JSON state is read as a single file; its writer uses an atomic replace. Configure paths explicitly:
+
+```sh
+python3 ops/backup_bundle.py \
+  --state /var/lib/rf983/state.json \
+  --database /var/lib/rf983/automation.sqlite3 \
+  --destination /var/backups/rf983 --keep 14
+```
+
+Bundles contain a manifest with SHA-256 digests and byte sizes. Files are written to a temporary file and atomically renamed into place; bundle permissions are 0600. Retention applies only to files named `rf983-backup-*.zip` in the destination directory.
+
+## Verify and restore
+
+**Stop the RF983 service before restoring.** Restore verifies the exact archive member set, JSON structure, SHA-256 digests and SQLite `quick_check` before touching target files.
+
+```sh
+sudo systemctl stop rf983-control
+python3 ops/restore_bundle.py /var/backups/rf983/rf983-backup-YYYYMMDDTHHMMSSffffffZ.zip \
+  --state /var/lib/rf983/state.json \
+  --database /var/lib/rf983/automation.sqlite3
+sudo systemctl start rf983-control
+python3 ops/control_api_check.py
+```
+
+The restore stages both files and atomically replaces each target. The two replacements are not a single filesystem transaction: keep the service stopped throughout restore. For disaster recovery, preserve a separately verified copy on RF983-controlled offline or independently administered storage. A same-host backup does not protect against host or disk loss; no third-party hosted backup account is required or assumed.
+
+## Scope and limitations
+
+- This is a local backup/restore utility, not off-site replication or a managed backup service.
+- SHA-256 detects accidental corruption/tampering only when the manifest and archive are stored securely; it is not a digital signature.
+- Media files are not part of this ZIP bundle. Use `ops/media_backup.py` and the weekly `rf983-media-backup.timer` for a separate SHA-256-verified media archive; restore it into a new directory and preserve the relative paths referenced by SQLite.
+- The tools do not back up secrets or environment files. Keep the populated environment file root-owned with restrictive permissions and retain an encrypted recovery copy on RF983-controlled offline storage; no hosted secret-manager account is required.
+- Restore requires the engine to be stopped to avoid replacing a database that is open by the service.
+- Passing backup tests does not prove cloud deployment, audio continuity, or 24/7 broadcast readiness.
+
+
+## Isolated recovery rehearsal
+
+Run the rehearsal against a recent state/database bundle before a planned release or recovery exercise:
+
+```sh
+python3 ops/backup_recovery_drill.py /var/backups/rf983/rf983-backup-YYYYMMDDTHHMMSSffffffZ.zip
+python3 ops/backup_recovery_drill.py /var/backups/rf983/rf983-backup-YYYYMMDDTHHMMSSffffffZ.zip --json
+```
+
+The drill calls the existing archive verifier and restores both files only beneath a newly created temporary directory. It checks that the JSON state is an object, SQLite passes `PRAGMA quick_check`, and restored files have owner-only permissions on POSIX systems. Temporary files are removed automatically. It does not write to production paths, stop services, copy media, inspect secrets or contact external services.
+
+This rehearsal covers only the JSON/SQLite backup bundle. It does not validate the separate media archive, environment/configuration recovery, a full host rebuild, off-host availability or live broadcast continuity. Test media restore separately using the self-hosted media-backup workflow, and retain protected recovery copies under RF983 control.

@@ -1,0 +1,220 @@
+import sys
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from production_gate import evaluate_evidence
+
+
+class ProductionGateTests(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime(2026, 12, 20, 12, 0, tzinfo=timezone.utc)
+        stamp = self.now.isoformat()
+        self.evidence = {
+            "host": {"ok": True, "generated_at": stamp, "checks": [
+                {"name": "public_stream", "ok": True, "detail": "https://secret.example/live"},
+            ]},
+            "monitor": {"ok": True, "status": "healthy", "checked_at": stamp, "checks": [
+                {"name": "runtime_heartbeat", "ok": True},
+                {"name": "control_api", "ok": True},
+                {"name": "public_stream", "ok": True},
+            ]},
+            "soak": {"generated_at": stamp, "ok": True, "duration_seconds": 360, "bytes_received": 100000},
+            "listeners": {"generated_at": stamp, "ok": True, "attempted_listeners": 5, "successful_listeners": 5},
+            "media": {"generated_at": stamp, "total": 12, "passed": 12, "failed": 0},
+            "audio": {"ok": True, "checked_at": stamp, "audio_decoded": True,
+                      "duration_requested_seconds": 30, "duration_decoded_seconds": 30,
+                      "silence_checked": True, "silence_seconds": 0,
+                      "max_silence_seconds": 0, "silence_intervals": 0,
+                      "silence_limit_seconds": 3},
+        }
+
+    def evaluate(self, **kwargs):
+        return evaluate_evidence(self.evidence, now=self.now, **kwargs)
+
+    def test_all_fresh_evidence_passes(self):
+        result = self.evaluate()
+        self.assertEqual(result["decision"], "GO")
+        self.assertTrue(result["ok"])
+        self.assertEqual(len(result["checks"]), 6)
+        self.assertEqual(result["checks"][5]["name"], "public_audio_decode")
+
+    def test_missing_public_listener_evidence_fails_closed(self):
+        self.evidence["host"]["checks"][0]["ok"] = False
+        result = self.evaluate()
+        self.assertEqual(result["decision"], "NO_GO")
+        self.assertFalse(result["checks"][0]["ok"])
+
+    def test_degraded_monitor_fails(self):
+        self.evidence["monitor"]["checks"][1]["ok"] = False
+        result = self.evaluate()
+        self.assertFalse(result["checks"][1]["ok"])
+
+    def test_stale_or_timezone_naive_host_evidence_fails(self):
+        self.evidence["host"]["generated_at"] = "2026-12-18T12:00:00+00:00"
+        self.assertFalse(self.evaluate()["checks"][0]["ok"])
+        self.evidence["host"]["generated_at"] = "2026-12-20T12:00:00"
+        self.assertFalse(self.evaluate()["checks"][0]["ok"])
+
+    def test_stale_soak_listener_and_media_reports_fail(self):
+        for key in ("soak", "listeners", "media"):
+            self.evidence[key]["generated_at"] = "2026-12-18T12:00:00+00:00"
+            result = self.evaluate()
+            index = {"soak": 2, "listeners": 3, "media": 4}[key]
+            self.assertFalse(result["checks"][index]["ok"])
+            self.evidence[key]["generated_at"] = self.now.isoformat()
+
+    def test_short_soak_and_partial_listener_sample_fail(self):
+        self.evidence["soak"]["duration_seconds"] = 30
+        self.evidence["listeners"]["successful_listeners"] = 4
+        result = self.evaluate()
+        self.assertFalse(result["checks"][2]["ok"])
+        self.assertFalse(result["checks"][3]["ok"])
+
+    def test_empty_or_corrupt_media_library_fails(self):
+        self.evidence["media"] = {"generated_at": self.now.isoformat(), "total": 0, "passed": 0, "failed": 0}
+        self.assertFalse(self.evaluate()["checks"][4]["ok"])
+        self.evidence["media"] = {"generated_at": self.now.isoformat(), "total": 3, "passed": 2, "failed": 1}
+        self.assertFalse(self.evaluate()["checks"][4]["ok"])
+
+    def test_media_counts_must_reconcile_exactly(self):
+        # A contradictory report must never pass merely because passed == total.
+        self.evidence["media"] = {
+            "generated_at": self.now.isoformat(), "total": 12, "passed": 12, "failed": 1,
+        }
+        self.assertFalse(self.evaluate()["checks"][4]["ok"])
+
+    def test_media_passed_count_cannot_exceed_total(self):
+        self.evidence["media"] = {
+            "generated_at": self.now.isoformat(), "total": 10, "passed": 11, "failed": 0,
+        }
+        self.assertFalse(self.evaluate()["checks"][4]["ok"])
+
+    def test_missing_audio_evidence_fails_closed(self):
+        missing = dict(self.evidence)
+        del missing["audio"]
+        with self.assertRaises(ValueError):
+            evaluate_evidence(missing, now=self.now)
+
+    def test_malformed_audio_evidence_fails_explicitly(self):
+        malformed = dict(self.evidence)
+        malformed["audio"] = []
+        with self.assertRaises(ValueError):
+            evaluate_evidence(malformed, now=self.now)
+
+    def test_audio_decode_must_be_successful_and_long_enough(self):
+        self.evidence["audio"]["audio_decoded"] = False
+        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+        self.evidence["audio"]["audio_decoded"] = True
+        self.evidence["audio"]["duration_decoded_seconds"] = 10
+        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+        self.evidence["audio"]["duration_decoded_seconds"] = 30
+        self.evidence["audio"]["duration_requested_seconds"] = 10
+        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+
+    def test_stale_or_invalid_audio_evidence_fails(self):
+        self.evidence["audio"]["checked_at"] = "2026-12-18T12:00:00+00:00"
+        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+        self.evidence["audio"]["checked_at"] = self.now.isoformat()
+        self.evidence["audio"]["duration_decoded_seconds"] = float("nan")
+        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+
+    def test_decodable_but_silent_stream_fails_release_gate(self):
+        self.evidence["audio"]["max_silence_seconds"] = 8
+        self.evidence["audio"]["silence_seconds"] = 8
+        self.evidence["audio"]["silence_intervals"] = 1
+        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+
+    def test_missing_or_false_silence_detection_fails_closed(self):
+        self.evidence["audio"].pop("silence_checked")
+        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+        self.evidence["audio"]["silence_checked"] = False
+        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+
+    def test_probe_cannot_claim_a_more_permissive_silence_limit(self):
+        self.evidence["audio"]["silence_limit_seconds"] = 5
+        self.assertFalse(self.evaluate(max_silence_seconds=3)["checks"][5]["ok"])
+
+    def test_inconsistent_silence_metrics_fail_closed(self):
+        self.evidence["audio"]["silence_seconds"] = 1
+        self.evidence["audio"]["max_silence_seconds"] = 2
+        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+
+    def test_audio_threshold_is_validated(self):
+        for value in (0, -1, float("nan"), float("inf"), True, 86401):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.evaluate(min_audio_seconds=value)
+        for value in (0, 0.1, -1, float("nan"), float("inf"), True, 121):
+            with self.subTest(max_silence=value), self.assertRaises(ValueError):
+                self.evaluate(max_silence_seconds=value)
+
+    def test_accepts_24_hour_minimum_decode_threshold(self):
+        # The fixture must represent the full requested 24-hour decode, not just the threshold.
+        self.evidence["audio"]["duration_requested_seconds"] = 86400
+        self.evidence["audio"]["duration_decoded_seconds"] = 86400
+        result = self.evaluate(min_audio_seconds=86400)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["thresholds"]["minimum_decoded_audio_seconds"], 86400)
+
+    def test_redacted_output_does_not_copy_urls_or_source_reports(self):
+        rendered = str(self.evaluate())
+        self.assertNotIn("secret.example", rendered)
+        self.assertNotIn("https://", rendered)
+
+    def test_thresholds_are_validated(self):
+        for value in (0, -1, float("nan"), float("inf"), True):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.evaluate(min_soak_seconds=value)
+        for value in (0, -1, float("nan"), float("inf"), True):
+            with self.subTest(max_age=value), self.assertRaises(ValueError):
+                self.evaluate(max_age_hours=value)
+        for value in (1, True, 2.5, 101):
+            with self.subTest(listeners=value), self.assertRaises(ValueError):
+                self.evaluate(min_listeners=value)
+        with self.assertRaises(ValueError):
+            self.evaluate(max_age_hours=721)
+        with self.assertRaises(ValueError):
+            self.evaluate(min_soak_seconds=604801)
+
+    def test_future_timestamps_fail_closed(self):
+        future = "2026-12-20T12:02:00+00:00"
+        self.evidence["media"]["generated_at"] = future
+        self.assertFalse(self.evaluate()["checks"][4]["ok"])
+
+    def test_boolean_and_negative_metrics_are_not_accepted_as_counts(self):
+        self.evidence["listeners"]["attempted_listeners"] = True
+        self.assertFalse(self.evaluate()["checks"][3]["ok"])
+        self.evidence["listeners"]["attempted_listeners"] = -2
+        self.assertFalse(self.evaluate()["checks"][3]["ok"])
+        self.evidence["listeners"]["attempted_listeners"] = 5
+        self.evidence["media"]["total"] = True
+        self.assertFalse(self.evaluate()["checks"][4]["ok"])
+
+    def test_inconsistent_listener_and_media_counts_fail(self):
+        self.evidence["listeners"]["successful_listeners"] = 6
+        self.assertFalse(self.evaluate()["checks"][3]["ok"])
+        self.evidence["listeners"]["successful_listeners"] = 5
+        self.evidence["media"]["total"] = 10
+        self.evidence["media"]["passed"] = 12
+        self.assertFalse(self.evaluate()["checks"][4]["ok"])
+
+    def test_duplicate_required_host_check_fails_closed(self):
+        self.evidence["host"]["checks"].append({"name": "public_stream", "ok": True})
+        self.assertFalse(self.evaluate()["checks"][0]["ok"])
+
+    def test_missing_or_malformed_evidence_fails_explicitly(self):
+        with self.assertRaises(ValueError):
+            evaluate_evidence({}, now=self.now)
+        malformed = dict(self.evidence)
+        malformed["media"] = []
+        with self.assertRaises(ValueError):
+            evaluate_evidence(malformed, now=self.now)
+
+    def test_naive_now_is_rejected(self):
+        with self.assertRaises(ValueError):
+            evaluate_evidence(self.evidence, now=datetime(2026, 12, 20, 12, 0))
+
+
+if __name__ == "__main__":
+    unittest.main()

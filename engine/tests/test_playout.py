@@ -1,0 +1,247 @@
+import io
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from playout import (decoder_command, encoder_command, validate_source_url,
+                     validate_media_for_playout, should_record_failed_music_attempt,
+                     read_decoder_chunk, DecoderStallError,
+                     record_failed_music_attempt)
+
+
+class PlayoutCommandTests(unittest.TestCase):
+    def test_encoder_is_one_icecast_mp3_output(self):
+        url = "icecast://source:secret@example.test:8000/live"
+        command = encoder_command(url)
+        self.assertEqual(command[-3:], ["-f", "mp3", url])
+        self.assertIn("pipe:0", command)
+        self.assertIn("128k", command)
+
+    def test_encoder_rejects_non_icecast_and_missing_credentials(self):
+        for value in ("https://example.test/live", "icecast://example.test:8000/live",
+                      "icecast://source:pass@example.test/live"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                encoder_command(value)
+
+    def test_decoder_emits_fixed_pcm_for_persistent_encoder(self):
+        command = decoder_command(Path("/media/song.mp3"))
+        self.assertIn("s16le", command)
+        self.assertIn("44100", command)
+        self.assertIn("pipe:1", command)
+        self.assertIn("-re", command)
+
+    def test_url_query_and_fragment_rejected(self):
+        with self.assertRaises(ValueError):
+            validate_source_url("icecast://source:pass@example.test:8000/live?token=x")
+
+    @patch("playout.inspect_media", return_value={"ok": True, "state": "valid"})
+    def test_valid_media_passes_runtime_gate(self, probe):
+        result = validate_media_for_playout(Path("/media/song.mp3"))
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["probe_available"])
+        probe.assert_called_once()
+
+    @patch("playout.inspect_media", return_value={
+        "ok": False, "state": "invalid", "reason": "decode_probe_failed"
+    })
+    def test_corrupt_media_is_always_rejected(self, _probe):
+        result = validate_media_for_playout(Path("/media/broken.mp3"))
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["reason"], "decode_probe_failed")
+
+    @patch("playout.inspect_media", return_value={
+        "ok": False, "state": "unavailable", "reason": "ffprobe_not_installed"
+    })
+    def test_missing_probe_is_compatible_by_default(self, _probe):
+        result = validate_media_for_playout(Path("/media/song.mp3"))
+        self.assertTrue(result["ok"])
+        self.assertFalse(result["probe_available"])
+
+    @patch("playout.inspect_media", return_value={
+        "ok": False, "state": "unavailable", "reason": "ffprobe_not_installed"
+    })
+    def test_strict_mode_rejects_unavailable_probe(self, _probe):
+        result = validate_media_for_playout(Path("/media/song.mp3"), require_probe=True)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["reason"], "ffprobe_not_installed")
+
+    def test_decoder_read_returns_pcm_when_pipe_is_ready(self):
+        class Decoder:
+            stdout = io.BytesIO(b"pcm-data")
+            def poll(self):
+                return None
+
+        with patch("playout.select.select", return_value=([Decoder.stdout], [], [])):
+            self.assertEqual(read_decoder_chunk(Decoder()), b"pcm-data")
+
+    def test_decoder_stall_raises_after_bounded_wait(self):
+        class Decoder:
+            stdout = io.BytesIO(b"")
+            def poll(self):
+                return None
+
+        with (patch("playout.select.select", return_value=([], [], [])),
+              patch("playout.time.monotonic", side_effect=[0.0, 0.5, 1.0])):
+            with self.assertRaises(DecoderStallError):
+                read_decoder_chunk(Decoder(), stall_timeout=0.75, poll_interval=0.5)
+
+    def test_decoder_eof_returns_empty_bytes(self):
+        class Decoder:
+            stdout = io.BytesIO(b"")
+            def poll(self):
+                return 0
+
+        with patch("playout.select.select", return_value=([], [], [])):
+            self.assertEqual(read_decoder_chunk(Decoder()), b"")
+
+    def test_decoder_wait_keeps_supervisor_heartbeat_alive(self):
+        class Decoder:
+            stdout = io.BytesIO(b"ready")
+            def poll(self):
+                return None
+
+        heartbeat = unittest.mock.Mock()
+        with patch("playout.select.select", return_value=([], [], [])) as wait:
+            # The process exits after the first bounded wait.
+            Decoder.poll = lambda self: 0
+            self.assertEqual(read_decoder_chunk(Decoder(), on_wait=heartbeat), b"")
+        heartbeat.assert_called_once()
+        wait.assert_called_once()
+
+    def test_decoder_stall_configuration_bounds_are_validated(self):
+        class Decoder:
+            stdout = io.BytesIO(b"")
+            def poll(self):
+                return 0
+
+        for timeout in (0, -1, 3601, float("inf")):
+            with self.subTest(timeout=timeout), self.assertRaises(ValueError):
+                read_decoder_chunk(Decoder(), stall_timeout=timeout)
+
+
+    def test_encoder_pipe_handles_partial_nonblocking_writes(self):
+        from playout import write_encoder_chunk
+        class Stream:
+            def fileno(self): return 42
+        class Encoder:
+            stdin = Stream()
+            def poll(self): return None
+        writes = []
+        def write(fd, data):
+            writes.append(bytes(data))
+            return min(2, len(data))
+        with (patch("playout.os.set_blocking") as nonblocking,
+              patch("playout.select.select", return_value=([], [42], [])),
+              patch("playout.os.write", side_effect=write)):
+            write_encoder_chunk(Encoder(), b"abcdef")
+        nonblocking.assert_called_once_with(42, False)
+        self.assertEqual(writes, [b"abcdef", b"cdef", b"ef"])
+
+    def test_encoder_pipe_stall_is_bounded_and_keeps_heartbeat_alive(self):
+        from playout import write_encoder_chunk, EncoderStallError
+        class Stream:
+            def fileno(self): return 43
+        class Encoder:
+            stdin = Stream()
+            def poll(self): return None
+        heartbeat = unittest.mock.Mock()
+        with (patch("playout.os.set_blocking"),
+              patch("playout.select.select", return_value=([], [], [])),
+              patch("playout.time.monotonic", side_effect=[0.0, 0.5, 1.0])):
+            with self.assertRaises(EncoderStallError):
+                write_encoder_chunk(Encoder(), b"pcm", stall_timeout=0.75,
+                                    poll_interval=0.5, on_wait=heartbeat)
+        self.assertEqual(heartbeat.call_count, 2)
+
+    def test_encoder_exit_is_reported_without_waiting_for_timeout(self):
+        from playout import write_encoder_chunk
+        class Stream:
+            def fileno(self): return 44
+        class Encoder:
+            stdin = Stream()
+            def poll(self): return 1
+        with patch("playout.os.set_blocking"):
+            with self.assertRaises(BrokenPipeError):
+                write_encoder_chunk(Encoder(), b"pcm")
+
+    def test_encoder_stall_configuration_bounds_are_validated(self):
+        from playout import write_encoder_chunk
+        class Stream:
+            def fileno(self): return 45
+        class Encoder:
+            stdin = Stream()
+            def poll(self): return None
+        for timeout in (0, -1, 3601, float("inf")):
+            with self.subTest(timeout=timeout), patch("playout.os.set_blocking"):
+                with self.assertRaises(ValueError):
+                    write_encoder_chunk(Encoder(), b"pcm", stall_timeout=timeout)
+
+    def test_due_news_preempts_music(self):
+        from types import SimpleNamespace
+        from playout import should_preempt_for_news
+
+        current = SimpleNamespace(kind="music", item_id="track-1")
+        due = [SimpleNamespace(kind="news", id="bulletin-1")]
+        self.assertTrue(should_preempt_for_news(current, due))
+
+    def test_due_news_preempts_fallback_audio(self):
+        from types import SimpleNamespace
+        from playout import should_preempt_for_news
+
+        current = SimpleNamespace(kind="fallback", item_id="fallback")
+        due = [SimpleNamespace(kind="news", id="bulletin-1")]
+        self.assertTrue(should_preempt_for_news(current, due))
+
+    def test_current_news_is_not_restarted_by_its_own_schedule(self):
+        from types import SimpleNamespace
+        from playout import should_preempt_for_news
+
+        current = SimpleNamespace(kind="news", item_id="bulletin-1")
+        due = [SimpleNamespace(kind="news", id="bulletin-1")]
+        self.assertFalse(should_preempt_for_news(current, due))
+
+    def test_no_due_news_does_not_preempt(self):
+        from types import SimpleNamespace
+        from playout import should_preempt_for_news
+
+        current = SimpleNamespace(kind="music", item_id="track-1")
+        due = [SimpleNamespace(kind="programme", id="programme-1")]
+        self.assertFalse(should_preempt_for_news(current, due))
+
+    def test_failed_music_decode_is_recorded_for_rotation_cooldown(self):
+        self.assertTrue(should_record_failed_music_attempt("music", 0))
+        self.assertFalse(should_record_failed_music_attempt("music", 4096))
+
+    def test_intentional_preemption_is_not_recorded_as_failed_music(self):
+        self.assertFalse(should_record_failed_music_attempt("music", 0, True))
+
+    def test_non_music_failures_do_not_enter_music_history(self):
+        self.assertFalse(should_record_failed_music_attempt("news", 0))
+        self.assertFalse(should_record_failed_music_attempt("fallback", 0))
+
+    def test_unplayable_music_is_recorded_for_rotation_cooldown(self):
+        store = unittest.mock.Mock()
+        self.assertTrue(record_failed_music_attempt(store, "music", "broken-track"))
+        store.record_play.assert_called_once_with("broken-track")
+
+    def test_unplayable_news_and_preemptions_are_not_recorded_as_music_failures(self):
+        store = unittest.mock.Mock()
+        self.assertFalse(record_failed_music_attempt(store, "news", "bulletin"))
+        self.assertFalse(record_failed_music_attempt(
+            store, "music", "preempted-track", preempted=True
+        ))
+        store.record_play.assert_not_called()
+
+    def test_new_bulletin_can_preempt_previous_news(self):
+        from types import SimpleNamespace
+        from playout import should_preempt_for_news
+
+        current = SimpleNamespace(kind="news", item_id="bulletin-1")
+        due = [SimpleNamespace(kind="news", id="bulletin-2")]
+        self.assertTrue(should_preempt_for_news(current, due))
+
+
+if __name__ == "__main__":
+    unittest.main()
