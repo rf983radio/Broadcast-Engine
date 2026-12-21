@@ -18,9 +18,9 @@ The default maximum evidence age is two hours. The report timestamp must include
 
 - Supported launch-acceptance schema version.
 - Fresh, timezone-aware report timestamp.
-- Exactly the two expected top-level checks: deployed website and full operational acceptance.
+- Exactly three expected top-level checks: static deployed website, live public website reachability and full operational acceptance.
 - Recomputed summary counts and GO/NO_GO consistency.
-- Detailed website and operational report summaries agree with the top-level checks.
+- Detailed static website, live website and operational report summaries agree with the top-level checks.
 - A skipped operational acceptance can never produce GO.
 
 The output is deliberately redacted. It contains the decision, evidence age and one summary check, not private paths, URLs, credentials or raw operational reports. Exit status `0` is GO, `1` is NO_GO or invalid evidence.
