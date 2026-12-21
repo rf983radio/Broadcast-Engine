@@ -167,7 +167,6 @@ def collect_readiness(
     catalogue_max_files: int = 10000,
     audit_cloud_egress_enabled: bool = False,
     cloud_egress_interface: str | None = None,
-    cloud_egress_state_file: str | Path = "/var/lib/rf983/network-egress-state.json",
     cloud_egress_usable_uplink_kbps: float | None = None,
     cloud_egress_sys_class_net: str | Path = "/sys/class/net",
     cloud_egress_max_sample_interval_seconds: int = 900,
@@ -371,7 +370,6 @@ def main() -> int:
     parser.add_argument("--audit-cloud-runtime", action="store_true",
                         help="require fresh host snapshot, egress state, resource headroom and active core services")
     parser.add_argument("--cloud-snapshot-file", default="/var/lib/rf983/cloud-host-snapshot.json")
-    parser.add_argument("--cloud-egress-state-file", default="/var/lib/rf983/network-egress-state.json")
     parser.add_argument("--cloud-network-interface", help="verified outbound interface; defaults to RF983_NETWORK_INTERFACE")
     parser.add_argument("--cloud-snapshot-max-age-seconds", type=int, default=1800)
     parser.add_argument("--cloud-egress-max-age-seconds", type=int, default=1800)
@@ -419,7 +417,6 @@ def main() -> int:
         catalogue_max_files=args.catalogue_max_files,
         audit_cloud_egress_enabled=args.audit_cloud_egress,
         cloud_egress_interface=args.cloud_egress_interface,
-        cloud_egress_state_file=args.cloud_egress_state_file,
         cloud_egress_usable_uplink_kbps=args.cloud_egress_usable_uplink_kbps,
         cloud_egress_sys_class_net=args.cloud_egress_sys_class_net,
         cloud_egress_max_sample_interval_seconds=args.cloud_egress_max_sample_interval_seconds,
