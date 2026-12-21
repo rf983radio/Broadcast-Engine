@@ -218,7 +218,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                 _write_json(Path(command[command.index(flag) + 1]), {"ok": True}); return 0
             with patch("release_evidence_runner._run", side_effect=fake):
                 result = run_release_checks(stream_url="https://radio.example/stream", media_root=media,
-                    output_dir=output, env={"PATH": os.environ.get("PATH", "")})
+                    output_dir=output, env=_release_env(root))
             self.assertFalse(result["ok"]); self.assertEqual(result["gate_exit_code"], 2)
 
     def test_nonzero_producer_forces_failed_evidence(self):
@@ -238,7 +238,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                 _write_json(Path(command[command.index(flag) + 1]), {"ok": True}); return 0
             with patch("release_evidence_runner._run", side_effect=fake):
                 result = run_release_checks(stream_url="https://radio.example/stream", media_root=media,
-                    output_dir=output, env={"PATH": os.environ.get("PATH", "")})
+                    output_dir=output, env=_release_env(root))
             self.assertFalse(result["ok"])
 
 
