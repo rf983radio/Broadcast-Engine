@@ -127,7 +127,6 @@ def run_launch_acceptance(
         raise ValueError("launch audio_seconds must be between 30 and 86365")
 
     environment = dict(os.environ if env is None else env)
-    generated_at = datetime.now(timezone.utc).isoformat()
     checks: list[dict] = []
 
     try:
@@ -248,6 +247,9 @@ def run_launch_acceptance(
         if operational.get("ok") is True else "full operational acceptance failed or was skipped",
     })
     failed = sum(not item["ok"] for item in checks)
+    # Timestamp the completed evidence bundle, not the start of a potentially
+    # long soak/listener/audio rehearsal.
+    generated_at = datetime.now(timezone.utc).isoformat()
     return {
         "schema_version": 1,
         "generated_at": generated_at,
