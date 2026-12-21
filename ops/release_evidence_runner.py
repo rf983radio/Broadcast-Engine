@@ -111,6 +111,8 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
     rights_database=child_env.get("RF983_AUTOMATION_DB", "/var/lib/rf983/automation.sqlite3")
     rights_registry=child_env.get("RF983_MEDIA_RIGHTS_REGISTRY", "/etc/rf983/media-rights.json")
     rights_territory=child_env.get("RF983_RIGHTS_TERRITORY", "IN")
+    if len(rights_territory) != 2 or not rights_territory.isalpha() or rights_territory.upper() != rights_territory:
+        raise ValueError("RF983_RIGHTS_TERRITORY must be a two-letter uppercase country code")
     try:
         rights_code=_run([py,str(OPS/"media_rights.py"),"--database",rights_database,
             "--registry",rights_registry,"--territory",rights_territory,

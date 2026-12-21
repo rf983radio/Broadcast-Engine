@@ -125,6 +125,10 @@ class ProductionGateTests(unittest.TestCase):
         self.evidence["rights"]["generated_at"] = "2026-12-18T12:00:00+00:00"
         self.assertFalse(self.evaluate()["checks"][5]["ok"])
 
+    def test_invalid_required_territory_is_rejected(self):
+        with self.assertRaises(ValueError):
+            self.evaluate(required_territory="India")
+
     def test_missing_audio_evidence_fails_closed(self):
         missing = dict(self.evidence)
         del missing["audio"]

@@ -6,7 +6,7 @@ from release_evidence_runner import _private_directory, _write_json, _valid_go_r
 
 
 class ReleaseEvidenceRunnerTests(unittest.TestCase):
-    def test_go_report_must_contain_all_six_successful_checks(self):
+    def test_go_report_must_contain_all_seven_successful_checks(self):
         names = ("host_acceptance", "independent_monitor", "continuous_stream_soak",
                  "concurrent_listener_smoke", "media_decode_audit", "broadcast_rights_clearance", "public_audio_decode")
         valid = {"schema_version": 3, "decision": "GO", "ok": True,
@@ -77,7 +77,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                     flag = "--json-out" if "--json-out" in command else "--report"
                     _write_json(Path(command[command.index(flag) + 1]), {"ok": True}); return 0
                 if name == "production_gate.py":
-                    decision = {"schema_version": 2, "decision": "GO", "ok": True,
+                    decision = {"schema_version": 3, "decision": "GO", "ok": True,
                                 "generated_at": "2026-12-20T00:00:00+00:00",
                                 "checks": [{"name": name, "ok": True} for name in (
                                     "host_acceptance", "independent_monitor", "continuous_stream_soak",
@@ -112,7 +112,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                     decision = {"schema_version": 2, "decision": "GO", "ok": True,
                                 "checks": [{"name": name, "ok": True} for name in (
                                     "host_acceptance", "independent_monitor", "continuous_stream_soak",
-                                    "concurrent_listener_smoke", "media_decode_audit", "public_audio_decode")]}
+                                    "concurrent_listener_smoke", "media_decode_audit", "broadcast_rights_clearance", "public_audio_decode")]}
                     _write_json(Path(command[command.index("--report") + 1]), decision); return 0
                 flag = "--json-out" if "--json-out" in command else "--report"
                 _write_json(Path(command[command.index(flag) + 1]), {"ok": True}); return 0
@@ -122,7 +122,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                     env={"PATH": os.environ.get("PATH", "")})
             gate_call = next(call.args[0] for call in call.call_args_list
                              if Path(call.args[0][1]).name == "production_gate.py")
-            self.assertEqual(gate_call[gate_call.index("--max-age-hours") + 1], "147")
+            self.assertEqual(gate_call[gate_call.index("--max-age-hours") + 1], "146")
             audio_call = next(call.args[0] for call in call.call_args_list
                               if Path(call.args[0][1]).name == "audio_stream_probe.py")
             self.assertEqual(audio_call[audio_call.index("--timeout") + 1], "86380")

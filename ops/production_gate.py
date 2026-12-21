@@ -9,6 +9,7 @@ import argparse
 import json
 import math
 import os
+import re
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -91,6 +92,8 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
     if not isinstance(current, datetime) or current.tzinfo is None or current.utcoffset() is None:
         raise ValueError("now must be timezone-aware")
     current = current.astimezone(timezone.utc)
+    if not isinstance(required_territory, str) or not re.fullmatch(r"[A-Z]{2}", required_territory):
+        raise ValueError("required_territory must be a two-letter uppercase country code")
     max_age_hours = _finite_number(max_age_hours, "max_age_hours", positive=True)
     min_soak_seconds = _finite_number(min_soak_seconds, "min_soak_seconds", positive=True)
     if max_age_hours > 720:
