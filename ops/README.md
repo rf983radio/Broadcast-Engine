@@ -361,3 +361,15 @@ Set `RF983_REQUIRE_MEDIA_RIGHTS=1` and configure the private registry path and t
 ## Unified disaster-recovery inventory
 
 Run `python3 ops/unified_disaster_recovery_audit.py --json` to verify every recognized state ZIP and media TAR backup, evaluate freshness and retention, and report source/backup filesystem separation. The audit is read-only and fails closed on missing, corrupt, unsafe, stale or future-dated archives. Same-filesystem placement is a warning unless `--require-separate-filesystems` is selected. See [Unified disaster-recovery audit](UNIFIED-DISASTER-RECOVERY-AUDIT.md).
+
+
+## Independent recovery replica verification
+
+Use `recovery_replica_audit.py` to fail closed unless the latest engine-state
+and media archives have fresh, byte-identical, owner-only copies on an
+RF983-controlled mounted filesystem distinct from both local backup source
+devices. Configure `RF983_RECOVERY_REPLICA_ROOT` and run
+`python3 ops/recovery_replica_audit.py --json`. This is read-only and does not
+perform replication. A separate mount/device is not proof of off-host
+placement or independent administration; see
+[Independent recovery replica audit](RECOVERY-REPLICA-AUDIT.md).
