@@ -137,5 +137,6 @@ class OperationalAcceptanceEvidenceTests(unittest.TestCase):
         self.write_report()
         with self.assertRaisesRegex(ValueError, "summary"):
             verify_operational_acceptance(self.root)
-\nif __name__ == "__main__":
+
+if __name__ == "__main__":
     unittest.main()
