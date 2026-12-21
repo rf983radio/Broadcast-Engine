@@ -39,7 +39,7 @@ class StreamCapacityAuditTests(unittest.TestCase):
             audit_stream_capacity(usable_uplink_kbps=True)
 
     def test_exact_capacity_boundary_passes(self):
-        report = audit_stream_capacity(stream_bitrate_kbps=10, target_listeners=10,
+        report = audit_stream_capacity(stream_bitrate_kbps=100, target_listeners=10,
                                        usable_uplink_kbps=1312.5)
         self.assertTrue(report["ready"])
         self.assertEqual(report["estimate"]["maximum_safe_listeners"], 10)
