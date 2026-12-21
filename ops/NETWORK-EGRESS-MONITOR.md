@@ -4,26 +4,51 @@ This monitor samples Linux interface transmit-byte counters from
 `/sys/class/net/<interface>/statistics/tx_bytes`. It has no network
 dependencies and does not contact third-party bandwidth-test services.
 
-## Run
+## Configure and activate the local timer
 
-Choose the real outbound interface on the RF983 host (for example, `eth0`
-or `ens3`); do not copy an example interface without checking:
+Identify the real outbound interface on the RF983 host; do not copy an example
+interface without checking:
 
 ~~~sh
 ip -brief link
-sudo python3 ops/network_egress_monitor.py \
-  --interface eth0 \
-  --state-file /var/lib/rf983/network-egress-state.json \
+sudoedit /etc/rf983/rf983.env
+~~~
+
+Set `RF983_NETWORK_INTERFACE` to the actual interface name (for example,
+`ens3` only if that is the interface shown on this host). The host bootstrap
+installs `rf983-egress.service` and `rf983-egress.timer`, but deliberately
+does not enable or start them. After reviewing the setting and unit files:
+
+~~~sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now rf983-egress.timer
+sudo systemctl start rf983-egress.service
+sudo systemctl status rf983-egress.timer
+sudo journalctl -u rf983-egress.service -n 20 --no-pager
+~~~
+
+The timer samples every 15 minutes. The first run records a baseline; later
+runs calculate the average egress rate over the sample interval and project
+that interval to 30 days. The service runs as the unprivileged `rf983`
+account, reads only the selected kernel counter and writes its atomic,
+mode-0600 state file under `/var/lib/rf983`. It does not need an external
+network connection. The systemd unit is included in both static and effective
+systemd security audits.
+
+For a one-off manual report with an optional budget projection, run:
+
+~~~sh
+sudo -u rf983 /usr/bin/python3 ops/network_egress_monitor.py \
+  --interface ens3 \
+  --state-file /var/lib/rf983/network-egress-manual-state.json \
   --monthly-budget-gb 500 \
   --warning-threshold-percent 80 \
   --json
 ~~~
 
-The first run records a baseline. Run it again later to calculate the average
-egress rate over the sample interval and extrapolate that interval to 30 days.
-Schedule it periodically with a locally managed systemd timer or cron job if
-continuous accounting is required. The state file is written atomically with
-owner-only permissions; run subsequent samples as the same service identity.
+Replace `ens3` with the verified interface. The optional manual budget warning
+is a projection threshold, not an automatic shutdown; it returns exit status
+1 when the projected rate reaches the configured percentage.
 
 ## Interpretation and safeguards
 
@@ -34,9 +59,7 @@ owner-only permissions; run subsequent samples as the same service identity.
 - A counter decrease (such as after reboot or interface recreation) starts a
   new baseline instead of reporting a negative rate.
 - A corrupt state file is an error and is not silently overwritten.
-- The optional budget warning is a projection threshold, not an automatic
-  shutdown. It returns exit status 1 when the projected rate reaches the
-  configured percentage.
+- The periodic service does not apply a bandwidth budget or shut down listeners.
 - This tool cannot establish whether hosting/bandwidth is free or whether a
   provider permits the projected traffic. Verify those terms separately.
 
