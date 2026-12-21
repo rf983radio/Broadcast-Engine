@@ -48,7 +48,18 @@ class BackupRecoveryDrillTests(unittest.TestCase):
             "restored_state_json",
             "restored_sqlite_integrity",
             "restored_file_permissions",
+            "restore_rollback_integrity",
         })
+
+    def test_drill_injects_second_replace_failure_and_proves_rollback(self):
+        report = run_recovery_drill(self.bundle)
+        rollback = next(
+            item for item in report["checks"]
+            if item["name"] == "restore_rollback_integrity"
+        )
+        self.assertTrue(rollback["ok"], rollback["detail"])
+        self.assertIn("byte-identical", rollback["detail"])
+        self.assertIn("cleaned", rollback["detail"])
 
     def test_full_state_database_and_media_restore(self):
         report = run_recovery_drill(self.bundle, self.media_bundle)
