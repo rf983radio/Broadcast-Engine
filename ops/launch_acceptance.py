@@ -112,7 +112,7 @@ def run_launch_acceptance(
     soak_seconds: int = 300,
     listeners: int = 5,
     audio_seconds: int = 30,
-    site_audit_fn: Callable[[Path], dict] = audit_site,
+    site_audit_fn: Callable[..., dict] = audit_site,
     website_probe_fn: Callable[..., dict] = probe_website,
     operational_fn: Callable[..., dict] = run_operational_acceptance,
 ) -> dict:
@@ -130,7 +130,7 @@ def run_launch_acceptance(
     checks: list[dict] = []
 
     try:
-        website = _website_summary(site_audit_fn(site_root))
+        website = _website_summary(site_audit_fn(site_root, expected_stream_url=environment.get("STREAM_URL", "")))
         website_ok = website["ok"]
     except Exception as exc:
         website = {
