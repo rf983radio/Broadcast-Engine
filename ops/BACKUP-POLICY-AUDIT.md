@@ -18,7 +18,9 @@ existing media-backup manifest and SHA-256 verifier. Symlink archives,
 unreadable archives and invalid bundles fail integrity. The report includes
 archive names, sizes, manifest timestamps and verified file/byte totals.
 Archive age is derived from the manifest creation timestamp, not filesystem
-mtime. Future-dated manifests do not satisfy freshness.
+mtime. A small 30-second timestamp skew is tolerated because archive creation
+and the audit clock are sampled independently; manifests more than 30 seconds
+in the future do not satisfy freshness.
 
 The retention target is a warning rather than a destructive cleanup request.
 This utility never rotates or deletes archives, creates backups, uploads data,
