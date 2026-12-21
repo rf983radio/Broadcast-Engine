@@ -54,7 +54,7 @@ Never fabricate reports or reuse old evidence. Run the checks on the actual targ
 
 The release gate rejects malformed evidence rather than trying to repair it:
 
-- All six evidence documents must be JSON objects and must be present.
+- All seven evidence documents must be JSON objects and must be present, including the fresh India media-rights audit.
 - Host evidence must contain exactly one `public_stream` check; missing or duplicate checks fail.
 - Every evidence timestamp must include a timezone, must not be more than 60 seconds in the future, and must be within the configured age.
 - Thresholds must be finite and within supported bounds. Evidence age is capped at 30 days, stream soak at seven days, concurrent listener sample size at 100, and continuous silence at 0.5–120 seconds.
