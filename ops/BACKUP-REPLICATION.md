@@ -16,12 +16,12 @@ dependency.
   timeout. Password prompts and automatic host-key acceptance are disabled.
 - The destination directory is created with mode 0700. Replicated files are
   written with mode 0600.
-- Each completed transfer is checked against a locally calculated SHA-256
-  digest using `sha256sum` on the destination.
+- Source archives must remain regular, non-symlink, owner-only files; a pre-transfer digest and file identity are checked again after transfer to detect mutation.
+- Rsync uses `--ignore-existing`, so an existing remote recovery point is never overwritten; the existing remote bytes are still checked against the expected SHA-256 digest.
+- Each completed transfer is checked against a locally calculated SHA-256 digest using `sha256sum` on the destination.
 - Remote archives are append-only. The tool never deletes or prunes remote
   files, and it never changes local archives.
-- A failed transfer or remote checksum mismatch produces a non-zero result.
-  A partial remote file may need operator inspection before retrying.
+- A failed transfer, changed source archive, or remote checksum mismatch produces a non-zero result. A partial remote file may need operator inspection before retrying.
 
 The second host should use a separately administered account, have a
 dedicated backup directory, and be in a genuinely independent power,
