@@ -23,7 +23,7 @@ class ProductionGateTests(unittest.TestCase):
             "soak": {"generated_at": stamp, "ok": True, "duration_seconds": 360, "bytes_received": 100000},
             "listeners": {"generated_at": stamp, "ok": True, "attempted_listeners": 5, "successful_listeners": 5},
             "media": {"generated_at": stamp, "total": 12, "passed": 12, "failed": 0},
-            "rights": {"generated_at": stamp, "territory": "IN", "ok": True,
+            "rights": {"schema_version": 1, "generated_at": stamp, "territory": "IN", "ok": True,
                        "summary": {"enabled_assets": 12, "assets_with_rights_records": 12, "errors": 0, "warnings": 0},
                        "checked_assets": [{"id": str(i)} for i in range(12)], "findings": []},
             "audio": {"ok": True, "checked_at": stamp, "audio_decoded": True,
