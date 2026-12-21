@@ -34,6 +34,23 @@ class LaunchAcceptanceTests(unittest.TestCase):
         self.media = Path("/srv/rf983/media")
         self.output = Path("/var/lib/rf983/acceptance")
 
+    def test_launch_thresholds_reject_short_or_invalid_live_checks_before_site_audit(self):
+        site_audit = Mock(return_value=site_report(True))
+        operational = Mock(return_value=operational_report(True))
+        invalid = (
+            {"soak_seconds": 299}, {"listeners": 4}, {"audio_seconds": 29},
+            {"soak_seconds": True}, {"listeners": 5.0}, {"audio_seconds": "30"},
+        )
+        for override in invalid:
+            with self.subTest(override=override):
+                with self.assertRaises(ValueError):
+                    run_launch_acceptance(
+                        site_root=self.site, media_root=self.media, output_dir=self.output,
+                        site_audit_fn=site_audit, operational_fn=operational, **override,
+                    )
+        site_audit.assert_not_called()
+        operational.assert_not_called()
+
     def test_site_no_go_skips_all_live_operational_work(self):
         operational = Mock()
         report = run_launch_acceptance(
