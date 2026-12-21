@@ -118,6 +118,32 @@ class WebsiteDeploymentAuditTests(unittest.TestCase):
         )
         self.assertFalse(audit_site(self.root)["ok"])
 
+    def test_external_responsive_image_source_is_rejected(self):
+        index = (self.root / "index.html").read_text(encoding="utf-8")
+        index = index.replace(
+            '<img src="media/texture.svg">',
+            '<img src="media/texture.svg" srcset="https://images.example.net/photo.webp 2x">',
+        )
+        (self.root / "index.html").write_text(index, encoding="utf-8")
+        self.assertFalse(audit_site(self.root)["ok"])
+
+    def test_local_responsive_image_sources_are_followed(self):
+        index = (self.root / "index.html").read_text(encoding="utf-8")
+        index = index.replace(
+            '<img src="media/texture.svg">',
+            '<img src="media/texture.svg" srcset="media/texture.svg 1x, media/texture.svg 2x">',
+        )
+        (self.root / "index.html").write_text(index, encoding="utf-8")
+        self.assertTrue(audit_site(self.root)["ok"])
+
+    def test_nested_css_import_cannot_hide_external_dependency(self):
+        (self.root / "styles.css").write_text('@import "nested.css";', encoding="utf-8")
+        (self.root / "nested.css").write_text(
+            'body { background: url("https://assets.example.net/bg.png"); }',
+            encoding="utf-8",
+        )
+        self.assertFalse(audit_site(self.root)["ok"])
+
     def test_css_data_uri_is_allowed_without_external_dependency(self):
         (self.root / "styles.css").write_text(
             'body { background: url("data:image/svg+xml,%3Csvg/%3E"); }',
