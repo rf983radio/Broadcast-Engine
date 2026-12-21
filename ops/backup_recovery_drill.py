@@ -1,25 +1,51 @@
 #!/usr/bin/env python3
-"""Rehearse an RF983 backup restore in isolated temporary storage."""
+"""Rehearse an RF983 state, database and optional media restore in isolated storage."""
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import sqlite3
 import stat
+import tarfile
 import tempfile
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+from media_backup import restore_media_backup, verify_media_backup
 from restore_bundle import restore_bundle
 
 
-def run_recovery_drill(bundle: Path) -> dict:
-    """Restore a bundle to a private temporary directory and verify the result.
+def _verify_restored_media(root: Path, manifest: dict) -> tuple[bool, str]:
+    entries = manifest["files"]
+    total = 0
+    for item in entries:
+        relative = Path(*item["path"].split("/")[1:])
+        restored = root / relative
+        if restored.is_symlink() or not restored.is_file():
+            return False, f"restored media file is missing or unsafe: {relative.as_posix()}"
+        digest = hashlib.sha256()
+        size = 0
+        with restored.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+                size += len(chunk)
+        if size != item["bytes"] or digest.hexdigest() != item["sha256"]:
+            return False, f"restored media integrity mismatch: {relative.as_posix()}"
+        total += size
+    if len(entries) != manifest["file_count"] or total != manifest["total_bytes"]:
+        return False, "restored media totals do not match the verified manifest"
+    return True, f"restored and re-hashed {len(entries)} media files ({total} bytes)"
 
-    No production paths are accepted: both restore targets are created inside a
-    fresh TemporaryDirectory and removed automatically when the drill finishes.
+
+def run_recovery_drill(bundle: Path, media_bundle: Path | None = None) -> dict:
+    """Restore backup artifacts beneath a private temporary directory only.
+
+    The state/database ZIP is always tested. When supplied, the separate media
+    TAR is also verified, restored into a new temporary directory, and hashed
+    again after extraction. No production path is accepted by this interface.
     """
     checks: list[dict] = []
 
@@ -34,7 +60,7 @@ def run_recovery_drill(bundle: Path) -> dict:
 
             restore_bundle(Path(bundle), state_target, database_target)
             add("isolated_restore", state_target.is_file() and database_target.is_file(),
-                "both backup stores restored into temporary storage")
+                "state and database restored into temporary storage")
 
             state = json.loads(state_target.read_text(encoding="utf-8"))
             state_ok = isinstance(state, dict)
@@ -63,17 +89,26 @@ def run_recovery_drill(bundle: Path) -> dict:
                 add("restored_file_permissions", True,
                     "POSIX permission check is not applicable on this platform")
 
+            if media_bundle is not None:
+                media_target = work / "restored-media"
+                manifest = verify_media_backup(Path(media_bundle))
+                restore_media_backup(Path(media_bundle), media_target)
+                media_ok, detail = _verify_restored_media(media_target, manifest)
+                add("isolated_media_restore", media_ok, detail)
+
     except (OSError, ValueError, KeyError, json.JSONDecodeError,
-            zipfile.BadZipFile, sqlite3.Error):
-        add("isolated_restore", False,
+            zipfile.BadZipFile, sqlite3.Error, tarfile.TarError):
+        failed_name = "isolated_media_restore" if media_bundle is not None else "isolated_restore"
+        add(failed_name, False,
             "backup verification or isolated restore failed; no production target was used")
 
     failures = sum(not item["ok"] for item in checks)
+    scope = "isolated_state_database_media_restore" if media_bundle is not None else "isolated_temporary_restore"
     return {
-        "schema_version": 1,
+        "schema_version": 2 if media_bundle is not None else 1,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "ok": failures == 0,
-        "scope": "isolated_temporary_restore",
+        "scope": scope,
         "checks": checks,
         "summary": {"passed": len(checks) - failures, "failed": failures},
     }
@@ -81,18 +116,19 @@ def run_recovery_drill(bundle: Path) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("bundle", help="path to an RF983 backup ZIP bundle")
+    parser.add_argument("bundle", help="path to the RF983 state/database backup ZIP")
+    parser.add_argument("--media-bundle", help="optional RF983 media backup TAR to restore and verify too")
     parser.add_argument("--json", action="store_true", help="print a JSON report")
     args = parser.parse_args()
 
-    report = run_recovery_drill(Path(args.bundle))
+    report = run_recovery_drill(Path(args.bundle), Path(args.media_bundle) if args.media_bundle else None)
     if args.json:
         print(json.dumps(report, indent=2))
     else:
         for item in report["checks"]:
             print(f"[{'PASS' if item['ok'] else 'FAIL'}] {item['name']}: {item['detail']}")
         print(f"Summary: {report['summary']['passed']} passed, {report['summary']['failed']} failed")
-        print("Scope: isolated temporary restore; production files were not targeted.")
+        print(f"Scope: {report['scope']}; production files were not targeted.")
     return 0 if report["ok"] else 1
 
 
