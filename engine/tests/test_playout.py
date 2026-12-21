@@ -119,6 +119,64 @@ class PlayoutCommandTests(unittest.TestCase):
             with self.subTest(timeout=timeout), self.assertRaises(ValueError):
                 read_decoder_chunk(Decoder(), stall_timeout=timeout)
 
+
+    def test_encoder_pipe_handles_partial_nonblocking_writes(self):
+        from playout import write_encoder_chunk
+        class Stream:
+            def fileno(self): return 42
+        class Encoder:
+            stdin = Stream()
+            def poll(self): return None
+        writes = []
+        def write(fd, data):
+            writes.append(bytes(data))
+            return min(2, len(data))
+        with (patch("playout.os.set_blocking") as nonblocking,
+              patch("playout.select.select", return_value=([], [42], [])),
+              patch("playout.os.write", side_effect=write)):
+            write_encoder_chunk(Encoder(), b"abcdef")
+        nonblocking.assert_called_once_with(42, False)
+        self.assertEqual(writes, [b"abcdef", b"cdef", b"ef"])
+
+    def test_encoder_pipe_stall_is_bounded_and_keeps_heartbeat_alive(self):
+        from playout import write_encoder_chunk, EncoderStallError
+        class Stream:
+            def fileno(self): return 43
+        class Encoder:
+            stdin = Stream()
+            def poll(self): return None
+        heartbeat = unittest.mock.Mock()
+        with (patch("playout.os.set_blocking"),
+              patch("playout.select.select", return_value=([], [], [])),
+              patch("playout.time.monotonic", side_effect=[0.0, 0.5, 1.0])):
+            with self.assertRaises(EncoderStallError):
+                write_encoder_chunk(Encoder(), b"pcm", stall_timeout=0.75,
+                                    poll_interval=0.5, on_wait=heartbeat)
+        self.assertEqual(heartbeat.call_count, 2)
+
+    def test_encoder_exit_is_reported_without_waiting_for_timeout(self):
+        from playout import write_encoder_chunk
+        class Stream:
+            def fileno(self): return 44
+        class Encoder:
+            stdin = Stream()
+            def poll(self): return 1
+        with patch("playout.os.set_blocking"):
+            with self.assertRaises(BrokenPipeError):
+                write_encoder_chunk(Encoder(), b"pcm")
+
+    def test_encoder_stall_configuration_bounds_are_validated(self):
+        from playout import write_encoder_chunk
+        class Stream:
+            def fileno(self): return 45
+        class Encoder:
+            stdin = Stream()
+            def poll(self): return None
+        for timeout in (0, -1, 3601, float("inf")):
+            with self.subTest(timeout=timeout), patch("playout.os.set_blocking"):
+                with self.assertRaises(ValueError):
+                    write_encoder_chunk(Encoder(), b"pcm", stall_timeout=timeout)
+
     def test_due_news_preempts_music(self):
         from types import SimpleNamespace
         from playout import should_preempt_for_news

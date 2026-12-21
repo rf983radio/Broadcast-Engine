@@ -106,6 +106,55 @@ def read_decoder_chunk(decoder, *, stall_timeout: float = 30.0,
             return b""
 
 
+class EncoderStallError(RuntimeError):
+    """Raised when the persistent encoder stops accepting PCM before the deadline."""
+
+
+def write_encoder_chunk(encoder, chunk: bytes, *, stall_timeout: float = 30.0,
+                        poll_interval: float = 1.0, on_wait=None) -> None:
+    """Write a complete PCM chunk without blocking the playout supervisor forever.
+
+    The encoder pipe is switched to nonblocking mode. Partial writes are handled
+    explicitly, and bounded writable waits keep systemd watchdog heartbeats alive.
+    """
+    import math
+
+    if (not math.isfinite(stall_timeout) or stall_timeout <= 0
+            or stall_timeout > 3600):
+        raise ValueError("stall_timeout must be greater than zero and at most 3600 seconds")
+    if (not math.isfinite(poll_interval) or poll_interval <= 0
+            or poll_interval > 10):
+        raise ValueError("poll_interval must be greater than zero and at most 10 seconds")
+    stream = getattr(encoder, "stdin", None)
+    if stream is None:
+        raise BrokenPipeError("persistent encoder stdin is unavailable")
+    fd = stream.fileno()
+    os.set_blocking(fd, False)
+    view = memoryview(chunk)
+    deadline = time.monotonic() + stall_timeout
+    while view:
+        if encoder.poll() is not None:
+            raise BrokenPipeError("persistent stream publisher exited")
+        if on_wait is not None:
+            on_wait()
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise EncoderStallError("persistent encoder stopped accepting audio")
+        try:
+            _, writable, _ = select.select([], [fd], [], min(poll_interval, remaining))
+        except InterruptedError:
+            continue
+        if not writable:
+            continue
+        try:
+            written = os.write(fd, view)
+        except BlockingIOError:
+            continue
+        if written <= 0:
+            raise BrokenPipeError("persistent encoder pipe accepted no data")
+        view = view[written:]
+
+
 class ProcessLock:
     """Linux advisory lock: refuse a second publisher on the same host."""
     def __init__(self, path: Path):
@@ -355,8 +404,13 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                         print(f"Skipping current item {decision.item_id} on operator command", file=sys.stderr)
                         _terminate(decoder)
                         break
-                    encoder.stdin.write(chunk)
-                    encoder.stdin.flush()
+                    encoder_timeout = float(os.environ.get(
+                        "RF983_ENCODER_STALL_TIMEOUT_SECONDS", "30"
+                    ))
+                    write_encoder_chunk(
+                        encoder, chunk, stall_timeout=encoder_timeout,
+                        on_wait=watchdog.ping,
+                    )
                     audio_metrics = silence_monitor.observe(chunk)
                     audio_metrics.update(audio_quality.observe(chunk))
                     if status and time.monotonic() - last_status_update >= 5:
