@@ -87,7 +87,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
     def test_rejects_missing_media_root(self):
         with tempfile.TemporaryDirectory() as root:
             with self.assertRaises(ValueError):
-                run_release_checks(stream_url="https://radio.example/live", media_root=Path(root) / "missing", output_dir=Path(root) / "out")
+                run_release_checks(stream_url="https://radio.example/live", media_root=Path(root) / "missing", output_dir=Path(root) / "out", env=_release_env(root))
 
     def test_rejects_insecure_existing_evidence_directory(self):
         if os.name != "posix": self.skipTest("POSIX permissions")
@@ -108,7 +108,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             with patch("release_evidence_runner._run", return_value=1):
                 with self.assertRaisesRegex(ValueError, "86365"):
                     run_release_checks(stream_url="https://radio.example/live", media_root=media,
-                        output_dir=Path(root) / "out", audio_seconds=86366)
+                        output_dir=Path(root) / "out", audio_seconds=86366, env=_release_env(root))
 
     def test_runs_all_six_producers_and_gate(self):
         with tempfile.TemporaryDirectory() as root:
