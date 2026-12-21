@@ -28,6 +28,7 @@ _PLACEHOLDER_HOSTS = {
     "your-domain", "your-host", "change-me", "changeme",
 }
 _PLACEHOLDER_LABELS = {"example", "invalid", "localhost", "test", "your-domain", "your-host", "changeme"}
+_HOST_LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 
 
 class _ResourceParser(HTMLParser):
@@ -101,7 +102,9 @@ def _configured_url(config_text: str, key: str) -> tuple[bool, str]:
             return False, "public endpoint must not contain a query string or fragment"
         if key == "apiBaseUrl" and parsed.path not in ("", "/"):
             return False, "public API base URL must be origin-only because the website appends /api routes"
-        _ = parsed.port  # Reject malformed ports without echoing the URL.
+        port = parsed.port  # Reject malformed ports without echoing the URL.
+        if port not in (None, 443):
+            return False, "public endpoint must use standard HTTPS port 443"
         host = parsed.hostname.rstrip(".").lower()
         if host in _PLACEHOLDER_HOSTS or any(
             label in _PLACEHOLDER_LABELS for label in host.split(".")
@@ -111,8 +114,13 @@ def _configured_url(config_text: str, key: str) -> tuple[bool, str]:
             address = ipaddress.ip_address(host)
         except ValueError:
             address = None
+            labels = host.split(".")
+            if len(labels) < 2 or any(not _HOST_LABEL.fullmatch(label) for label in labels):
+                return False, "public endpoint hostname is not valid public DNS syntax"
         if address is not None and not address.is_global:
             return False, "public endpoint must not use a private or non-global IP address"
+        if key == "streamUrl" and parsed.path != "/stream":
+            return False, "public stream endpoint path must be exactly /stream"
     except ValueError:
         return False, "public endpoint URL is malformed"
     return True, "configured HTTPS endpoint has no embedded credentials"
