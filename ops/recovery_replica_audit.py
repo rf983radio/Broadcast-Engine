@@ -14,9 +14,15 @@ import os
 import re
 import stat
 import sys
+import tarfile
+import tempfile
+import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
+
+from media_backup import verify_media_backup
+from restore_bundle import verify_bundle
 
 STATE_NAME = re.compile(r"^rf983-backup-\d{8}T\d{12}Z\.zip$")
 MEDIA_NAME = re.compile(r"^rf983-media-\d{8}T\d{12}Z\.tar$")
@@ -56,6 +62,30 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: stream.read(CHUNK_SIZE), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _verified_manifest_time(path: Path, role: str) -> datetime:
+    """Verify internal archive checksums and return the manifest creation time."""
+    if role == "state":
+        with tempfile.TemporaryDirectory(prefix="rf983-replica-state-") as work:
+            verify_bundle(path, Path(work))
+        with zipfile.ZipFile(path) as archive:
+            manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
+    else:
+        manifest = verify_media_backup(path)
+    if not isinstance(manifest, dict):
+        raise ValueError("backup manifest is not an object")
+    value = manifest.get("created_at")
+    if not isinstance(value, str) or not value:
+        raise ValueError("backup manifest creation timestamp is missing")
+    normalized = value[:-1] + "+00:00" if value.endswith("Z") else value
+    try:
+        created = datetime.fromisoformat(normalized)
+    except ValueError as exc:
+        raise ValueError("backup manifest creation timestamp is invalid") from exc
+    if created.tzinfo is None or created.utcoffset() is None:
+        raise ValueError("backup manifest creation timestamp has no timezone")
+    return created.astimezone(timezone.utc)
 
 
 def audit_recovery_replica(
