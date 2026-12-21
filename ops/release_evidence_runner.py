@@ -98,8 +98,8 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
         raise ValueError("runtime rights registry path must not contain symbolic-link components")
     if not registry_path.is_file():
         raise ValueError("runtime rights registry must be an existing regular file")
-    if os.name=="posix" and stat.S_IMODE(registry_path.stat().st_mode)&0o022:
-        raise PermissionError("runtime rights registry must not be group/world writable")
+    if os.name=="posix" and stat.S_IMODE(registry_path.stat().st_mode)&0o077:
+        raise PermissionError("runtime rights registry must not have group/world permissions")
     rights_territory=child_env.get("RF983_MEDIA_RIGHTS_TERRITORY","IN").strip()
     if len(rights_territory)!=2 or not rights_territory.isalpha() or rights_territory.upper()!=rights_territory:
         raise ValueError("RF983_MEDIA_RIGHTS_TERRITORY must be a two-letter uppercase country code")

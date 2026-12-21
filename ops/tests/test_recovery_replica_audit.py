@@ -3,9 +3,9 @@ import sqlite3
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backup_bundle import create_bundle
@@ -93,6 +93,39 @@ class RecoveryReplicaAuditTests(unittest.TestCase):
         self.assertFalse(report["ok"])
         self.assertFalse(self.check(report, "media_replica_match")["ok"])
 
+    @unittest.skipUnless(os.name == "posix", "POSIX permission semantics required")
+    def test_group_readable_replica_root_fails_closed(self):
+        self.replica.chmod(0o750)
+        report = self.audit()
+        self.assertFalse(report["ok"])
+        self.assertFalse(self.check(report, "replica_root_private")["ok"])
+
+    @unittest.skipUnless(os.name == "posix", "POSIX permission semantics required")
+    def test_group_readable_source_archive_fails_closed(self):
+        self.state_archive.chmod(0o640)
+        report = self.audit()
+        self.assertFalse(report["ok"])
+        self.assertFalse(self.check(report, "state_source_archive")["ok"])
+
+    def test_source_mutation_during_integrity_verification_fails_closed(self):
+        from recovery_replica_audit import _verified_manifest_time
+        def mutate_after_verify(path, role):
+            created = _verified_manifest_time(path, role)
+            if role == "state":
+                path.write_bytes(path.read_bytes() + b"changed during verification")
+            return created
+        with patch("recovery_replica_audit._verified_manifest_time", side_effect=mutate_after_verify):
+            report = self.audit()
+        self.assertFalse(report["ok"])
+        self.assertFalse(self.check(report, "state_source_archive")["ok"])
+        self.assertFalse(self.check(report, "state_replica_match")["ok"])
+
+    def test_sqlite_verifier_errors_fail_closed(self):
+        import sqlite3
+        with patch("recovery_replica_audit._verified_manifest_time", side_effect=sqlite3.DatabaseError("fixture")):
+            report = self.audit()
+        self.assertFalse(report["ok"])
+        self.assertFalse(self.check(report, "state_source_archive")["ok"])
     def test_corrupt_source_state_archive_fails_even_when_replica_matches(self):
         corrupt = b"not a valid RF983 state ZIP"
         self.state_archive.write_bytes(corrupt)
@@ -110,26 +143,6 @@ class RecoveryReplicaAuditTests(unittest.TestCase):
         self.assertFalse(report["ok"])
         self.assertFalse(self.check(report, "media_source_archive")["ok"])
         self.assertFalse(self.check(report, "media_replica_match")["ok"])
-
-    def test_source_mutation_during_integrity_verification_fails_closed(self):
-        from recovery_replica_audit import _verified_manifest_time
-        def mutate_after_verification(path, role):
-            created = _verified_manifest_time(path, role)
-            if role == "state":
-                path.write_bytes(path.read_bytes() + b"mutation")
-            return created
-        with patch("recovery_replica_audit._verified_manifest_time", side_effect=mutate_after_verification):
-            report = self.audit()
-        self.assertFalse(report["ok"])
-        self.assertFalse(self.check(report, "state_source_archive")["ok"])
-        self.assertFalse(self.check(report, "state_replica_match")["ok"])
-
-    def test_sqlite_verifier_error_fails_closed_instead_of_crashing(self):
-        import sqlite3
-        with patch("recovery_replica_audit._verified_manifest_time", side_effect=sqlite3.DatabaseError("invalid database")):
-            report = self.audit()
-        self.assertFalse(report["ok"])
-        self.assertFalse(self.check(report, "state_source_archive")["ok"])
 
     def test_stale_manifest_fails_freshness(self):
         report = self.audit(now=self.now + timedelta(hours=200))
@@ -151,6 +164,14 @@ class RecoveryReplicaAuditTests(unittest.TestCase):
         self.assertFalse(report["ok"])
         self.assertFalse(self.check(report, "state_replica_match")["ok"])
 
+    @unittest.skipUnless(os.name == "posix", "POSIX named pipes required")
+    def test_non_regular_replica_target_fails_closed(self):
+        target = self.replica / self.state_archive.name
+        target.unlink()
+        os.mkfifo(target)
+        report = self.audit()
+        self.assertFalse(report["ok"])
+        self.assertFalse(self.check(report, "state_replica_match")["ok"])
     def test_symlinked_replica_file_fails_closed(self):
         target = self.replica / self.state_archive.name
         target.unlink()

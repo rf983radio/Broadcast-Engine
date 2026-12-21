@@ -25,6 +25,7 @@ python3 ops/recovery_replica_audit.py --replica-root /mnt/rf983-recovery --max-a
 
 The gate requires:
 - Each source ZIP/TAR to pass its internal manifest, member inventory, size and SHA-256 integrity verifier before a matching replica can be accepted.
+- Source identity, size and timestamps are checked around verification so replacement or mutation during the audit fails closed.
 - Freshness to be measured from the verified archive manifest timestamp (timezone-aware), not merely a filesystem modification time.
 - Private owner-only source archives and a private owner-only replica directory.
 - A real mountpoint with no symlink components.

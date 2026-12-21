@@ -8,6 +8,7 @@ from release_evidence_runner import _private_directory, _write_json, _valid_go_r
 def _release_env(root):
     registry=Path(root)/"rights.json"
     registry.write_text("{}",encoding="utf-8")
+    if os.name=="posix": registry.chmod(0o600)
     return {"PATH":os.environ.get("PATH",""),"RF983_REQUIRE_MEDIA_RIGHTS":"1",
             "RF983_MEDIA_RIGHTS_REGISTRY":str(registry),"RF983_MEDIA_RIGHTS_TERRITORY":"IN"}
 
@@ -89,7 +90,29 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             media=Path(root)/"media"; media.mkdir()
             env=_release_env(root)
             Path(env["RF983_MEDIA_RIGHTS_REGISTRY"]).chmod(0o666)
-            with self.assertRaisesRegex(PermissionError,"group/world writable"):
+            with self.assertRaisesRegex(PermissionError,"group/world permissions"):
+                run_release_checks(stream_url="https://radio.example/stream",media_root=media,
+                    output_dir=Path(root)/"out",env=env)
+
+    def test_release_rejects_group_readable_rights_registry(self):
+        if os.name!="posix":
+            self.skipTest("POSIX permission bits")
+        with tempfile.TemporaryDirectory() as root:
+            media=Path(root)/"media"; media.mkdir()
+            env=_release_env(root)
+            Path(env["RF983_MEDIA_RIGHTS_REGISTRY"]).chmod(0o640)
+            with self.assertRaisesRegex(PermissionError,"group/world permissions"):
+                run_release_checks(stream_url="https://radio.example/stream",media_root=media,
+                    output_dir=Path(root)/"out",env=env)
+
+    def test_release_rejects_world_readable_rights_registry(self):
+        if os.name!="posix":
+            self.skipTest("POSIX permission bits")
+        with tempfile.TemporaryDirectory() as root:
+            media=Path(root)/"media"; media.mkdir()
+            env=_release_env(root)
+            Path(env["RF983_MEDIA_RIGHTS_REGISTRY"]).chmod(0o644)
+            with self.assertRaisesRegex(PermissionError,"group/world permissions"):
                 run_release_checks(stream_url="https://radio.example/stream",media_root=media,
                     output_dir=Path(root)/"out",env=env)
 

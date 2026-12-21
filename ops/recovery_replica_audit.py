@@ -171,7 +171,8 @@ def audit_recovery_replica(
                                source_info.st_mtime_ns, source_info.st_ctime_ns)
             identity_after = (verified_info.st_dev, verified_info.st_ino, verified_info.st_size,
                               verified_info.st_mtime_ns, verified_info.st_ctime_ns)
-            if identity_before != identity_after or source_digest != _sha256(source):
+            if (not stat.S_ISREG(verified_info.st_mode) or source.is_symlink()
+                    or identity_before != identity_after or source_digest != _sha256(source)):
                 raise ValueError("source archive changed during integrity verification")
             age = current - created
             fresh = timedelta(seconds=-60) <= age <= max_age
@@ -181,20 +182,40 @@ def audit_recovery_replica(
                 "archive manifest timestamp is within the configured freshness window"
                 if fresh else "archive manifest timestamp is future-dated or stale")
             target = replica / source.name
-            safe_target = _safe_path(target) and target.is_file() and not target.is_symlink()
+            safe_target = _safe_path(target)
             matches = False
             if safe_target:
                 target_info = target.lstat()
+                target_regular = stat.S_ISREG(target_info.st_mode)
                 private = (
-                    stat.S_ISREG(target_info.st_mode)
-                    and (stat.S_IMODE(target_info.st_mode) & 0o077) == 0
-                    if os.name == "posix" else stat.S_ISREG(target_info.st_mode)
+                    target_regular and (stat.S_IMODE(target_info.st_mode) & 0o077) == 0
+                    if os.name == "posix" else target_regular
                 )
-                matches = (
-                    source_info.st_size == target_info.st_size
-                    and source_digest == _sha256(source) == _sha256(target)
-                    and private
-                )
+                if target_regular:
+                    target_digest = _sha256(target)
+                    target_after = target.lstat()
+                    target_identity_before = (
+                        target_info.st_dev, target_info.st_ino, target_info.st_size,
+                        target_info.st_mtime_ns, target_info.st_ctime_ns,
+                    )
+                    target_identity_after = (
+                        target_after.st_dev, target_after.st_ino, target_after.st_size,
+                        target_after.st_mtime_ns, target_after.st_ctime_ns,
+                    )
+                    source_digest_after = _sha256(source)
+                    source_after = source.lstat()
+                    source_identity_after = (
+                        source_after.st_dev, source_after.st_ino, source_after.st_size,
+                        source_after.st_mtime_ns, source_after.st_ctime_ns,
+                    )
+                    matches = (
+                        stat.S_ISREG(source_after.st_mode) and not source.is_symlink()
+                        and identity_before == source_identity_after
+                        and target_identity_before == target_identity_after
+                        and source_info.st_size == target_info.st_size
+                        and source_digest == source_digest_after == target_digest
+                        and private
+                    )
             add(role + "_replica_match", matches,
                 "replica has identical bytes and owner-only permissions"
                 if matches else "matching replica is missing, changed, or has unsafe permissions")
