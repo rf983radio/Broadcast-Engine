@@ -5,14 +5,80 @@ from __future__ import annotations
 import argparse
 import ipaddress
 import os
+import re
 from pathlib import Path
 from typing import Mapping
 from urllib.parse import urlsplit
 
 
+def _valid_public_origin(value: str) -> bool:
+    """Accept one exact browser origin without credentials, paths or unsafe hosts."""
+    if not isinstance(value, str) or not value or value == "*":
+        return False
+    try:
+        parsed = urlsplit(value)
+        scheme = parsed.scheme.lower()
+        host = parsed.hostname
+        if (scheme not in {"http", "https"} or not host
+                or parsed.username is not None or parsed.password is not None
+                or parsed.path not in {"", "/"} or parsed.query or parsed.fragment):
+            return False
+        port = parsed.port
+        if port is not None and not (
+            (scheme == "https" and port == 443) or
+            (scheme == "http" and port == 80)
+        ):
+            return False
+        host = host.rstrip(".").lower()
+        local = host == "localhost"
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            address = None
+        if address is not None:
+            local = address.is_loopback
+            if not local and not address.is_global:
+                return False
+        else:
+            try:
+                ascii_host = host.encode("idna").decode("ascii")
+            except UnicodeError:
+                return False
+            if len(ascii_host) > 253 or "." not in ascii_host:
+                return False
+            labels = ascii_host.split(".")
+            if any(
+                not label or len(label) > 63 or
+                not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", label)
+                for label in labels
+            ):
+                return False
+        return scheme == "https" or local
+    except ValueError:
+        return False
+
+
+def _origin_configuration_problems(values: Mapping[str, str]) -> list[str]:
+    """Validate optional CORS origins using the API's exact-origin contract."""
+    raw = values.get("RF983_PUBLIC_WEB_ORIGINS")
+    if raw is None:
+        raw = values.get("RF983_CORS_ORIGIN", "")
+    if not isinstance(raw, str) or not raw.strip():
+        return []
+    entries = [entry.strip() for entry in raw.split(",")]
+    if len(entries) > 20 or any(not entry for entry in entries):
+        return ["RF983_PUBLIC_WEB_ORIGINS must contain 1–20 non-empty exact origins"]
+    if any(not _valid_public_origin(entry) for entry in entries):
+        return ["RF983_PUBLIC_WEB_ORIGINS must contain exact HTTPS public origins (or local HTTP origins), without credentials, paths, queries, fragments, wildcards or non-standard ports"]
+    if len(set(entry.lower().rstrip("/") for entry in entries)) != len(entries):
+        return ["RF983_PUBLIC_WEB_ORIGINS must not contain duplicate origins"]
+    return []
+
+
 def validate_environment(env: Mapping[str, str] | None = None, check_filesystem: bool = True) -> list[str]:
     values = os.environ if env is None else env
     problems: list[str] = []
+    problems.extend(_origin_configuration_problems(values))
     host = values.get("RF983_HOST", "127.0.0.1").strip()
     try:
         if host.lower() != "localhost" and not ipaddress.ip_address(host).is_loopback:
