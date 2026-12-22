@@ -109,12 +109,12 @@ def _validate_feed(payload: object, expected_kind: str,
         if (item_start.astimezone(item_zone).utcoffset() != item_start.utcoffset()
                 or item_end.astimezone(item_zone).utcoffset() != item_end.utcoffset()):
             return False, "public feed timestamp offsets do not match the declared IANA timezone"
-        if item_start < start or item_end > end:
-            return False, "public feed item falls outside the declared feed range"
-        if requested_start is not None and item_start < requested_start:
-            return False, "public feed item falls before the requested seven-day window"
+        if item_end <= start or item_start >= end:
+            return False, "public feed item does not overlap the declared feed range"
+        if requested_start is not None and item_end <= requested_start:
+            return False, "public feed item ends before the requested seven-day window"
         if requested_end is not None and item_start >= requested_end:
-            return False, "public feed item falls after the requested seven-day window"
+            return False, "public feed item starts after the requested seven-day window"
         if expected_kind == "news" and item.get("language") != "ml":
             return False, "public news feed contains a non-Malayalam item"
         if expected_kind == "programme" and "language" in item:
