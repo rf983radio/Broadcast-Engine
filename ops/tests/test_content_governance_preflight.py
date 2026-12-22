@@ -33,7 +33,7 @@ class ContentGovernancePreflightTests(unittest.TestCase):
     def test_unavailable_database_fails_closed(self):
         result = run_preflight(self.root / "missing" / "db.sqlite3", self.media)
         self.assertFalse(result["ok"])
-        self.assertEqual(result["error"], "content_governance_preflight_unavailable")
+        self.assertEqual(result["error"], "automation_database_missing")
 
 
 if __name__ == "__main__":
