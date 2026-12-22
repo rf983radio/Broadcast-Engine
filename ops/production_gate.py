@@ -33,7 +33,23 @@ def _load(path: str | Path) -> dict[str, Any]:
             raise
         except OSError as exc:
             raise PermissionError("evidence report path components could not be inspected") from exc
-    descriptor = os.open(source, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    directory_flag = getattr(os, "O_DIRECTORY", 0)
+    nofollow_flag = getattr(os, "O_NOFOLLOW", 0)
+    if not directory_flag or not nofollow_flag or os.open not in os.supports_dir_fd:
+        raise OSError("race-resistant evidence file opening is unavailable on this platform")
+    parent_fd = os.open("/", os.O_RDONLY | directory_flag)
+    try:
+        for component in source.parts[1:-1]:
+            next_fd = os.open(component, os.O_RDONLY | directory_flag | nofollow_flag, dir_fd=parent_fd)
+            os.close(parent_fd)
+            parent_fd = next_fd
+        descriptor = os.open(
+            source.name,
+            os.O_RDONLY | nofollow_flag | getattr(os, "O_NONBLOCK", 0),
+            dir_fd=parent_fd,
+        )
+    finally:
+        os.close(parent_fd)
     try:
         info = os.fstat(descriptor)
         if not stat.S_ISREG(info.st_mode):
