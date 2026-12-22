@@ -263,7 +263,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             self.assertEqual(gate_call[gate_call.index("--max-age-hours") + 1], "24")
             self.assertEqual(audio_call[audio_call.index("--duration") + 1], "3600")
 
-    def test_near_24_hour_decode_uses_25_hour_evidence_window(self):
+    def test_long_sequential_evidence_run_uses_bounded_freshness_window(self):
         with tempfile.TemporaryDirectory() as root:
             media = Path(root) / "media"; media.mkdir(); output = Path(root) / "evidence"
             def fake(command, env, timeout, stdout=None):
@@ -286,7 +286,9 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                     env=_release_env(root))
             gate_call = next(call.args[0] for call in call.call_args_list
                              if Path(call.args[0][1]).name == "production_gate.py")
-            self.assertEqual(gate_call[gate_call.index("--max-age-hours") + 1], "194")
+            # The longest sequential producers can take just under 49 hours;
+            # the gate allows 50 hours so the earliest evidence remains fresh.
+            self.assertEqual(gate_call[gate_call.index("--max-age-hours") + 1], "50")
             audio_call = next(call.args[0] for call in call.call_args_list
                               if Path(call.args[0][1]).name == "audio_stream_probe.py")
             self.assertEqual(audio_call[audio_call.index("--timeout") + 1], "86380")
