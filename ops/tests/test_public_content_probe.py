@@ -122,6 +122,34 @@ class PublicContentProbeTests(unittest.TestCase):
             datetime(2026, 12, 29, tzinfo=timezone.utc),
         )[0])
 
+    def test_accepts_schedule_items_overlapping_both_window_boundaries(self):
+        payload = feed("programme")
+        payload["items"][0]["start_at"] = "2026-12-22T05:00:00+05:30"
+        payload["items"][0]["end_at"] = "2026-12-22T06:30:00+05:30"
+        self.assertTrue(_validate_feed(
+            payload, "programme",
+            datetime(2026, 12, 22, tzinfo=timezone.utc),
+            datetime(2026, 12, 29, tzinfo=timezone.utc),
+        )[0])
+        payload = feed("programme")
+        payload["items"][0]["start_at"] = "2026-12-29T05:00:00+05:30"
+        payload["items"][0]["end_at"] = "2026-12-29T06:30:00+05:30"
+        self.assertTrue(_validate_feed(
+            payload, "programme",
+            datetime(2026, 12, 22, tzinfo=timezone.utc),
+            datetime(2026, 12, 29, tzinfo=timezone.utc),
+        )[0])
+
+    def test_rejects_schedule_items_that_do_not_overlap_the_window(self):
+        payload = feed("programme")
+        payload["items"][0]["start_at"] = "2026-12-21T04:00:00+05:30"
+        payload["items"][0]["end_at"] = "2026-12-21T05:00:00+05:30"
+        self.assertFalse(_validate_feed(
+            payload, "programme",
+            datetime(2026, 12, 22, tzinfo=timezone.utc),
+            datetime(2026, 12, 29, tzinfo=timezone.utc),
+        )[0])
+
     def test_rejects_items_outside_declared_range_and_invalid_iana_zone(self):
         payload = feed("programme")
         payload["items"][0]["start_at"] = "2026-12-30T09:00:00+05:30"
