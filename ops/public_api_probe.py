@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from datetime import datetime
 import ssl
 import sys
 from typing import Callable
@@ -48,6 +49,14 @@ def _valid_base_url(value: str) -> bool:
         return False
 
 
+def _is_iso8601_timestamp(value: str) -> bool:
+    try:
+        parsed = datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value)
+        return parsed.tzinfo is not None and parsed.utcoffset() is not None
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
 def _validate_payload(payload: object) -> tuple[bool, str]:
     if not isinstance(payload, dict):
         return False, "public live API response must be a JSON object"
@@ -60,8 +69,11 @@ def _validate_payload(payload: object) -> tuple[bool, str]:
         return False, "public live API response is missing required contract fields"
     if not isinstance(payload["status"], str) or not payload["status"].strip():
         return False, "public live API status must be a non-empty string"
-    if payload["updated_at"] is not None and not isinstance(payload["updated_at"], str):
-        return False, "public live API update timestamp has an invalid type"
+    if payload["updated_at"] is not None and (
+            not isinstance(payload["updated_at"], str)
+            or not _is_iso8601_timestamp(payload["updated_at"])
+    ):
+        return False, "public live API update timestamp must be ISO-8601 with an explicit timezone or null"
     if not isinstance(payload["stale"], bool):
         return False, "public live API stale flag must be boolean"
     if payload["listener_status"] not in _LISTENER_STATES:
