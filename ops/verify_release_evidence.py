@@ -5,13 +5,19 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
+import stat
 import sys
 from pathlib import Path
 
-EXPECTED = {"host", "monitor", "soak", "listeners", "media", "rights", "audio", "decision"}
+EXPECTED = {
+    "host", "monitor", "soak", "listeners", "media", "rights",
+    "audio", "content_governance", "decision",
+}
 EXPECTED_STEPS = {
-    "host_acceptance", "broadcast_rights_clearance", "monitor", "soak", "listeners", "media", "audio"
+    "host_acceptance", "broadcast_rights_clearance", "content_governance_clearance",
+    "monitor", "soak", "listeners", "media", "audio",
 }
 REQUIRED_GO_CHECKS = {
     "host_acceptance",
@@ -21,39 +27,96 @@ REQUIRED_GO_CHECKS = {
     "media_decode_audit",
     "broadcast_rights_clearance",
     "public_audio_decode",
+    "content_governance_clearance",
 }
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+MAX_MANIFEST_BYTES = 1_000_000
+MAX_REPORT_BYTES = 16 * 1024 * 1024
 
 
 class EvidenceError(ValueError):
     """The evidence bundle is malformed or cannot be verified."""
 
 
-def _read_object(path: Path) -> dict:
+def _reject_symlink_components(path: Path, label: str) -> None:
+    """Reject symlinks in the selected path and every parent component."""
+    for component in (path, *path.parents):
+        try:
+            if component.is_symlink():
+                raise EvidenceError(f"{label} path contains an unsafe symbolic link")
+        except OSError as exc:
+            raise EvidenceError(f"{label} path could not be inspected") from exc
+
+
+def _read_regular_bytes(path: Path, *, maximum: int, label: str) -> bytes:
+    """Open a regular file without following its final symlink and enforce a size cap."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
     try:
-        with path.open("r", encoding="utf-8") as handle:
-            value = json.load(handle)
-    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-        raise EvidenceError(f"cannot read valid JSON: {path.name}") from exc
+        fd = os.open(path, flags)
+    except OSError as exc:
+        raise EvidenceError(f"cannot safely open {label}: {path.name}") from exc
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise EvidenceError(f"{label} is not a regular file: {path.name}")
+        if info.st_size > maximum:
+            raise EvidenceError(f"{label} exceeds the safe size limit: {path.name}")
+        chunks = []
+        remaining = maximum + 1
+        while remaining:
+            chunk = os.read(fd, min(1024 * 1024, remaining))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        raw = b"".join(chunks)
+        if len(raw) > maximum:
+            raise EvidenceError(f"{label} exceeds the safe size limit: {path.name}")
+        return raw
+    except OSError as exc:
+        raise EvidenceError(f"cannot read {label}: {path.name}") from exc
+    finally:
+        os.close(fd)
+
+
+def _decode_object(raw: bytes, name: str) -> dict:
+    try:
+        value = json.loads(raw.decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise EvidenceError(f"cannot read valid JSON: {name}") from exc
     if not isinstance(value, dict):
-        raise EvidenceError(f"expected a JSON object: {path.name}")
+        raise EvidenceError(f"expected a JSON object: {name}")
     return value
 
 
+def _read_object(path: Path, *, maximum: int = MAX_REPORT_BYTES) -> dict:
+    return _decode_object(
+        _read_regular_bytes(path, maximum=maximum, label="JSON report"),
+        path.name,
+    )
+
+
 def verify_bundle(directory: Path) -> dict:
-    """Verify every report and independently enforce the production GO schema."""
-    if directory.is_symlink() or not directory.is_dir():
+    """Verify all nine runner artifacts and enforce the exact production GO schema."""
+    directory = Path(directory).absolute()
+    _reject_symlink_components(directory, "evidence directory")
+    if not directory.is_dir():
         raise EvidenceError("evidence path must be a real directory, not a symlink")
+
     manifest_path = directory / "integrity-manifest.json"
-    if manifest_path.is_symlink() or not manifest_path.is_file():
-        raise EvidenceError("integrity manifest is missing or unsafe")
-    manifest = _read_object(manifest_path)
+    manifest = _read_object(
+        manifest_path, maximum=MAX_MANIFEST_BYTES,
+    )
     schema = manifest.get("schema_version")
     if isinstance(schema, bool) or schema != 1:
         raise EvidenceError("unsupported integrity manifest schema")
     artifacts = manifest.get("artifacts")
     if not isinstance(artifacts, list) or len(artifacts) != len(EXPECTED):
-        raise EvidenceError("manifest must describe exactly eight artifacts (seven evidence reports plus the decision report)")
+        raise EvidenceError(
+            "manifest must describe exactly nine artifacts "
+            "(eight evidence reports plus the decision report)"
+        )
+
     names = []
     for item in artifacts:
         if not isinstance(item, dict):
@@ -72,26 +135,17 @@ def verify_bundle(directory: Path) -> dict:
         raise EvidenceError("manifest has missing or duplicate artifact names")
 
     verified = []
+    reports = {}
     for item in artifacts:
         name = item["name"]
         path = directory / f"{name}.json"
-        if path.is_symlink() or not path.is_file():
-            raise EvidenceError(f"evidence file is missing or unsafe: {name}")
-        digest = hashlib.sha256()
-        size = 0
-        try:
-            with path.open("rb") as handle:
-                for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-                    digest.update(chunk)
-                    size += len(chunk)
-        except OSError as exc:
-            raise EvidenceError(f"cannot read evidence file: {name}") from exc
-        if size != item["bytes"] or digest.hexdigest() != item["sha256"]:
+        raw = _read_regular_bytes(path, maximum=MAX_REPORT_BYTES, label="evidence report")
+        if len(raw) != item["bytes"] or hashlib.sha256(raw).hexdigest() != item["sha256"]:
             raise EvidenceError(f"integrity mismatch: {name}")
-        _read_object(path)
+        reports[name] = _decode_object(raw, path.name)
         verified.append(name)
 
-    decision = _read_object(directory / "decision.json")
+    decision = reports["decision"]
     decision_name = decision.get("decision", "INVALID")
     if manifest.get("decision") != decision_name:
         raise EvidenceError("manifest decision does not match decision report")
@@ -101,7 +155,7 @@ def verify_bundle(directory: Path) -> dict:
 
     steps = manifest.get("steps")
     if not isinstance(steps, list) or len(steps) != len(EXPECTED_STEPS):
-        raise EvidenceError("manifest must contain seven producer exit statuses")
+        raise EvidenceError("manifest must contain eight producer exit statuses")
     step_names = []
     step_codes = {}
     for step in steps:
@@ -117,19 +171,25 @@ def verify_bundle(directory: Path) -> dict:
 
     if decision_name == "GO":
         checks = decision.get("checks")
-        if (gate_code != 0 or decision.get("ok") is not True
-                or decision.get("schema_version") != 3
-                or not isinstance(checks, list) or len(checks) != len(REQUIRED_GO_CHECKS)
-                or any(not isinstance(check, dict)
-                       or not isinstance(check.get("name"), str)
-                       or check.get("ok") is not True
-                       for check in checks)
-                or {check["name"] for check in checks} != REQUIRED_GO_CHECKS
-                or len({check["name"] for check in checks}) != len(checks)
-                or any(code != 0 for code in step_codes.values())):
+        if (
+            gate_code != 0
+            or decision.get("ok") is not True
+            or decision.get("schema_version") != 3
+            or not isinstance(checks, list)
+            or len(checks) != len(REQUIRED_GO_CHECKS)
+            or any(
+                not isinstance(check, dict)
+                or not isinstance(check.get("name"), str)
+                or check.get("ok") is not True
+                for check in checks
+            )
+            or {check["name"] for check in checks} != REQUIRED_GO_CHECKS
+            or len({check["name"] for check in checks}) != len(checks)
+            or any(code != 0 for code in step_codes.values())
+        ):
             raise EvidenceError(
-                "GO decision must contain exactly seven passing release checks, "
-                "a zero gate exit code, and seven successful producer exit statuses"
+                "GO decision must contain exactly eight passing release checks, "
+                "a zero gate exit code, and eight successful producer exit statuses"
             )
     elif gate_code == 0:
         raise EvidenceError("non-GO decision cannot have a successful gate exit code")
@@ -139,7 +199,10 @@ def verify_bundle(directory: Path) -> dict:
         "decision": decision_name,
         "gate_exit_code": gate_code,
         "verified_files": sorted(verified),
-        "note": "Hashes verify file integrity against this manifest, not authenticity or live service health.",
+        "note": (
+            "Hashes verify file integrity against this manifest, not authenticity "
+            "or live service health."
+        ),
     }
 
 
