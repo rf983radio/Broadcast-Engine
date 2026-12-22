@@ -2,6 +2,7 @@ import json
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -350,6 +351,21 @@ class ProductionGateTests(unittest.TestCase):
             path.write_text("{broken", encoding="utf-8")
             with self.assertRaises(json.JSONDecodeError):
                 _load(path)
+
+    def test_load_open_is_race_resistant_if_symlink_appears_after_precheck(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            real = root / "real"
+            real.mkdir()
+            (real / "evidence.json").write_text("{}", encoding="utf-8")
+            link = root / "linked"
+            try:
+                link.symlink_to(real, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks are unavailable")
+            with patch.object(Path, "is_symlink", return_value=False):
+                with self.assertRaises(OSError):
+                    _load(link / "evidence.json")
 
 if __name__ == "__main__":
     unittest.main()
