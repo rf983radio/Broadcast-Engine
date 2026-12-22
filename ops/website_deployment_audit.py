@@ -110,7 +110,7 @@ def _resolve_local_resource(root: Path, raw: str) -> Path:
 
 def _configured_url(config_text: str, key: str) -> tuple[bool, str]:
     matches = list(re.finditer(
-        rf"\\b{re.escape(key)}\\s*:\\s*(['\\"])(.*?)\\1", config_text, re.DOTALL
+        rf"\b{re.escape(key)}\s*:\s*(['"])(.*?)\1", config_text, re.DOTALL
     ))
     if not matches:
         return False, "required public endpoint setting is missing"
