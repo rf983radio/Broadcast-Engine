@@ -30,6 +30,8 @@ UNIT_NAMES = (
     "rf983-media-backup.timer",
     "rf983-egress.service",
     "rf983-egress.timer",
+    "rf983-recovery.service",
+    "rf983-recovery.timer",
 )
 DIRECTORIES = (
     ("/var/lib/rf983", "0750"),
