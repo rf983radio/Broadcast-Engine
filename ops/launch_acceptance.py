@@ -129,22 +129,49 @@ def run_launch_acceptance(
     environment = dict(os.environ if env is None else env)
     checks: list[dict] = []
 
-    try:
-        website = _website_summary(site_audit_fn(site_root, expected_stream_url=environment.get("STREAM_URL", "")))
-        website_ok = website["ok"]
-    except Exception as exc:
+    # Use the same canonical listener variable as public_endpoint_audit.py.
+    # The legacy STREAM_URL alias is accepted only when it exactly agrees.
+    public_stream_url = environment.get("RF983_PUBLIC_STREAM_URL", "")
+    legacy_stream_url = environment.get("STREAM_URL", "")
+    stream_config_error = (
+        not isinstance(public_stream_url, str) or not public_stream_url.strip()
+        or (legacy_stream_url and (
+            not isinstance(legacy_stream_url, str)
+            or legacy_stream_url.strip() != public_stream_url.strip()
+        ))
+    )
+    if stream_config_error:
         website = {
             "ok": False,
             "decision": "NO_GO",
             "summary": {"passed": 0, "failed": 1, "total": 1},
             "checks": [{
-                "name": "website_deployment_audit",
+                "name": "public_stream_environment_alignment",
                 "ok": False,
-                "detail": "website audit could not complete (" + type(exc).__name__ + ")",
+                "detail": "RF983_PUBLIC_STREAM_URL is required and any legacy STREAM_URL must match it exactly",
             }],
-            "scope": "static website deployment audit",
+            "scope": "public endpoint environment consistency gate",
         }
         website_ok = False
+    else:
+        try:
+            website = _website_summary(site_audit_fn(
+                site_root, expected_stream_url=public_stream_url.strip()
+            ))
+            website_ok = website["ok"]
+        except Exception as exc:
+            website = {
+                "ok": False,
+                "decision": "NO_GO",
+                "summary": {"passed": 0, "failed": 1, "total": 1},
+                "checks": [{
+                    "name": "website_deployment_audit",
+                    "ok": False,
+                    "detail": "website audit could not complete (" + type(exc).__name__ + ")",
+                }],
+                "scope": "static website deployment audit",
+            }
+            website_ok = False
 
     checks.append({
         "name": "deployed_website",
@@ -205,7 +232,7 @@ def run_launch_acceptance(
     if website_ok and live_website["ok"]:
         try:
             operational = _summary(operational_fn(
-                stream_url=environment.get("STREAM_URL", ""),
+                stream_url=public_stream_url.strip(),
                 media_root=media_root,
                 output_dir=output_dir,
                 env=environment,
