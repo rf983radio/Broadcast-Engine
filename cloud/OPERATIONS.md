@@ -24,7 +24,7 @@ docker compose --env-file cloud/.env -f cloud/compose.yaml ps
 docker compose --env-file cloud/.env -f cloud/compose.yaml logs --tail=100 nextcloud
 ```
 
-Complete the Nextcloud setup wizard on the local instance. Configure trusted domains, reverse proxy, cron jobs and Redis locking before any public exposure.
+Complete the Nextcloud setup wizard on the local instance. The Compose stack includes a dedicated background cron service. After configuring the real HTTPS reverse proxy, apply the hostname and Redis locking baseline with `bash cloud/ops/configure-nextcloud.sh cloud.example.invalid https://cloud.example.invalid`. Review trusted proxy IPs separately before public exposure.
 
 ## Backup
 
