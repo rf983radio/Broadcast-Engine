@@ -9,7 +9,10 @@ command.
 ## Run on the RF983-controlled host
 
 Run as the dedicated `rf983` account with the protected runtime environment
-loaded. Set `STREAM_URL` to the actual public listener URL; do not put source
+loaded. Set `RF983_PUBLIC_STREAM_URL` to the actual public listener URL and
+`RF983_PUBLIC_WEBSITE_URL` to the deployed public website URL. The launch
+runner and endpoint audit share `RF983_PUBLIC_STREAM_URL`; if the legacy
+`STREAM_URL` alias is also present, it must match exactly. Do not put source
 credentials or operator tokens in browser configuration.
 
 ```sh
@@ -17,7 +20,7 @@ sudo -u rf983 -H bash -lc '
   set -a
   . /etc/rf983/rf983.env
   set +a
-  test -n "${STREAM_URL:-}" || { echo "STREAM_URL is required" >&2; exit 2; }
+  test -n "${RF983_PUBLIC_STREAM_URL:-}" || { echo "RF983_PUBLIC_STREAM_URL is required" >&2; exit 2; }
   test -n "${RF983_PUBLIC_WEBSITE_URL:-}" || { echo "RF983_PUBLIC_WEBSITE_URL is required" >&2; exit 2; }
   python3 /opt/rf983/Broadcast-Engine/ops/launch_acceptance.py \
     --site-root /var/www/rf983 \
@@ -27,8 +30,9 @@ sudo -u rf983 -H bash -lc '
 '
 ```
 
-Replace the website document root and stream URL with the real values for the
-RF983-controlled deployment. The protected environment must enable
+Replace the website document root and the two public URLs with the real values
+for the RF983-controlled deployment. The stream URL must be identical in the
+website's `config.js` and `RF983_PUBLIC_STREAM_URL`. The protected environment must enable
 `RF983_REQUIRE_MEDIA_RIGHTS=1` and point to the private, owner-only rights
 registry for India (`IN`).
 
