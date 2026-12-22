@@ -7,9 +7,11 @@ and reports schema failures without echoing URLs or feed content.
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import ssl
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPSHandler, HTTPRedirectHandler, Request, build_opener
@@ -27,12 +29,20 @@ class _NoRedirect(HTTPRedirectHandler):
 def _valid_base_url(value: str) -> bool:
     try:
         parsed = urlsplit(value)
-        return (
-            parsed.scheme == "https" and bool(parsed.hostname)
+        host = (parsed.hostname or "").rstrip(".").lower()
+        if not (
+            parsed.scheme == "https" and bool(host)
             and parsed.username is None and parsed.password is None
             and parsed.port in (None, 443) and parsed.path in ("", "/")
             and not parsed.query and not parsed.fragment
-        )
+        ):
+            return False
+        if host == "localhost" or host.endswith((".localhost", ".local", ".internal", ".test", ".invalid")):
+            return False
+        try:
+            return ipaddress.ip_address(host).is_global
+        except ValueError:
+            return len(host.split(".")) >= 2
     except (TypeError, ValueError):
         return False
 
@@ -49,7 +59,7 @@ def _aware_timestamp(value: object) -> datetime | None:
         return None
 
 
-def _validate_feed(payload: object, expected_kind: str) -> tuple[bool, str]:
+def _validate_feed(payload: object, expected_kind: str,\n                   requested_start: datetime | None = None,\n                   requested_end: datetime | None = None) -> tuple[bool, str]:
     if not isinstance(payload, dict) or set(payload) != {"items", "range"}:
         return False, "public feed must contain only items and range fields"
     items, date_range = payload.get("items"), payload.get("range")
@@ -60,6 +70,10 @@ def _validate_feed(payload: object, expected_kind: str) -> tuple[bool, str]:
     start, end = _aware_timestamp(date_range.get("from")), _aware_timestamp(date_range.get("to"))
     if start is None or end is None or end <= start:
         return False, "public feed range must contain ordered timezone-aware timestamps"
+    if requested_start is not None and start > requested_start:
+        return False, "public feed range starts after the requested seven-day window"
+    if requested_end is not None and end < requested_end:
+        return False, "public feed range ends before the requested seven-day window"
 
     seen_occurrences: set[tuple[str, str]] = set()
     for item in items:
@@ -84,8 +98,19 @@ def _validate_feed(payload: object, expected_kind: str) -> tuple[bool, str]:
             return False, "public feed contains a duplicate scheduled occurrence"
         seen_occurrences.add(occurrence_key)
         zone = item["timezone"]
-        if zone is not None and (not isinstance(zone, str) or not zone.strip() or len(zone) > 64):
-            return False, "public feed item timezone is invalid"
+        if zone is not None:
+            if not isinstance(zone, str) or not zone.strip() or len(zone) > 64:
+                return False, "public feed item timezone is invalid"
+            try:
+                ZoneInfo(zone)
+            except (ZoneInfoNotFoundError, ValueError):
+                return False, "public feed item timezone is not a valid IANA zone"
+        if item_start < start or item_end > end:
+            return False, "public feed item falls outside the declared feed range"
+        if requested_start is not None and item_start < requested_start:
+            return False, "public feed item falls before the requested seven-day window"
+        if requested_end is not None and item_start >= requested_end:
+            return False, "public feed item falls after the requested seven-day window"
         if expected_kind == "news" and item.get("language") != "ml":
             return False, "public news feed contains a non-Malayalam item"
         if expected_kind == "programme" and "language" in item:
@@ -154,7 +179,7 @@ def probe_public_content(
                 except (UnicodeDecodeError, json.JSONDecodeError):
                     add(prefix + "_json", False, "public content endpoint did not return valid UTF-8 JSON")
                     continue
-                valid, detail = _validate_feed(payload, expected_kind)
+                valid, detail = _validate_feed(payload, expected_kind, start, end)
                 add(prefix + "_contract", valid, detail)
         except HTTPError:
             add(prefix + "_http_status", False, "public content endpoint returned a non-success HTTP response")
