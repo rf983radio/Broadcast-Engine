@@ -1,6 +1,6 @@
-# RF983 RADIO — Public audio stream decode probe
+# RF983 RADIO — Public audio stream validation
 
-## Purpose
+## FFmpeg audio decode probe
 
 `audio_stream_probe.py` makes a short, independent listener connection to the
 public HTTP(S) stream and asks FFmpeg to decode the received audio. This is a
@@ -28,20 +28,47 @@ ready for 24/7 operation.
 ## Run a decode probe
 
 ```sh
-STREAM_URL='https://YOUR-PUBLIC-LISTENER/mount' \
+RF983_PUBLIC_STREAM_URL='https://YOUR-PUBLIC-LISTENER/mount' \
   python3 ops/audio_stream_probe.py --duration 30 --timeout 50 \
   --report /var/tmp/rf983-audio-probe.json
 ```
 
-The duration is bounded to 1–86400 seconds (up to 24 hours). Timeout must exceed the duration and may be up to 90000 seconds. Long runs should be launched inside a persistent terminal session (for example, `tmux`) on the RF983-controlled host. A 24-hour run is a sustained single-connection decode test, not a guarantee of future uptime.
+The duration is bounded to 1–86400 seconds (up to 24 hours). Timeout must
+exceed the duration and may be up to 90000 seconds. Long runs should be
+launched inside a persistent terminal session (for example, `tmux`) on the
+RF983-controlled host. A 24-hour run is a sustained single-connection decode
+test, not a guarantee of future uptime.
+
 The report contains the requested and decoded duration, elapsed time, decoder
 name, a single-connection count and silence metrics. It never records the
 stream URL. Report files are created with mode 0600 and atomically replaced.
 
-Exit codes:
-- `0`: FFmpeg decoded the required sample window and continuous silence stayed within the configured limit.
-- `1`: invalid configuration, connection/decode failure, excessive continuous silence, timeout or report error.
-- `2`: no URL supplied.
+## Continuous connection soak test
+
+`stream_soak_test.py` holds one public HTTPS listener connection open for a
+bounded duration and measures received bytes and average transfer rate. It
+rejects redirects that downgrade HTTPS, use a non-standard port, add embedded
+credentials, or introduce query/fragment data. It also rejects non-audio
+content types, early stream termination, and average throughput below the
+configured floor.
+
+The default minimum is 16 kbit/s. This is a conservative transport-continuity
+floor, not a statement of the station's configured encoder bitrate. Set a
+different threshold with `--min-kbit-s` or
+`RF983_STREAM_SOAK_MIN_KBIT_S` after checking the actual encoder and stream
+format. The report is atomically written with owner-only mode 0600 and omits
+the listener URL.
+
+```sh
+RF983_PUBLIC_STREAM_URL='https://YOUR-PUBLIC-LISTENER/mount' \
+  python3 ops/stream_soak_test.py --duration 3600 --timeout 15 \
+  --min-kbit-s 16 --report /var/tmp/rf983-stream-soak.json
+```
+
+The soak test verifies transport continuity and byte throughput only. It does
+not decode audio; run the FFmpeg decode probe separately. A successful
+single-connection soak also does not prove concurrent-listener capacity or
+24/7 reliability.
 
 ## Acceptance sequence
 
@@ -52,5 +79,5 @@ Exit codes:
 5. Run `listener_load_test.py` conservatively for a bounded connection smoke test.
 6. Preserve timestamped reports and investigate any gaps or failures.
 
-A decode probe is a point-in-time sample. A successful sample is not a capacity
-test, a monitoring service, or evidence of long-duration reliability.
+A decode probe is a point-in-time sample. A successful sample is not a
+capacity test, a monitoring service, or evidence of long-duration reliability.
