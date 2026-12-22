@@ -78,7 +78,8 @@ def read_status(
         return _safe_failure()
     current = current.astimezone(timezone.utc)
     age = (current - updated).total_seconds()
-    if age < -30:
+    checked_age = (current - checked).total_seconds()
+    if age < -30 or checked_age < -30:
         return _safe_failure()
     if max_age_seconds is None:
         raw_age = os.environ.get("RF983_WATCHDOG_STATUS_MAX_AGE", str(DEFAULT_MAX_AGE))
@@ -107,7 +108,7 @@ def read_status(
         and not isinstance(probe.get("decoded_seconds"), bool)
         and 0 < probe.get("decoded_seconds") <= 120 else 0,
     }
-    stale = age > max_age_seconds or (current - checked).total_seconds() > max_age_seconds
+    stale = age > max_age_seconds or checked_age > max_age_seconds
     return {
         "available": True,
         "stale": stale,
