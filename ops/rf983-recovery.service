@@ -1,0 +1,22 @@
+[Unit]
+Description=RF983 RADIO bounded playout recovery controller
+Documentation=https://github.com/rf983radio/Broadcast-Engine/blob/main/ops/BOUNDED-RECOVERY-CONTROLLER.md
+After=rf983-playout.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+WorkingDirectory=/opt/rf983/Broadcast-Engine
+EnvironmentFile=/etc/rf983/rf983.env
+ExecStart=/usr/bin/python3 /usr/local/libexec/rf983-recovery-controller.py --apply --automatic
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/rf983
+ReadOnlyPaths=/usr/local/libexec/rf983-recovery-controller.py
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictAddressFamilies=AF_UNIX

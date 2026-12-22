@@ -132,12 +132,20 @@ def recovery_decision(state: dict, active_state: str, now: float) -> dict:
     return {"eligible": True, "reason": "local_service_inactive", "retry_after": 0}
 
 
-def run_controller(*, apply: bool = False, unit: str = ALLOWED_UNIT,
+def run_controller(*, apply: bool = False, automatic: bool = False,
+                   auto_recovery_enabled: bool = False, unit: str = ALLOWED_UNIT,
                    state_path: Path = DEFAULT_STATE, lock_path: Path = DEFAULT_LOCK,
                    now_fn: Callable[[], float] = time.time,
                    runner: Callable = subprocess.run) -> dict:
     if unit != ALLOWED_UNIT:
         raise ValueError("only the RF983 playout service is allowlisted")
+    if automatic and not auto_recovery_enabled:
+        return {
+            "ok": True, "mode": "automatic_disabled", "unit": unit,
+            "active_state": "not_checked", "action": "none",
+            "reason": "automatic_recovery_disabled",
+            "retry_after_seconds": 0, "attempts_in_window": 0,
+        }
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
     try:
@@ -150,9 +158,17 @@ def run_controller(*, apply: bool = False, unit: str = ALLOWED_UNIT,
         active_state = _systemd_active_state(unit, runner=runner)
         now = now_fn()
         decision = recovery_decision(state, active_state, now)
+        # An inactive unit may have been deliberately stopped by an operator.
+        # Scheduled recovery may only recover a failed unit, never undo a stop.
+        if automatic and active_state == "inactive":
+            decision = {
+                "eligible": False,
+                "reason": "inactive_service_not_auto_restarted",
+                "retry_after": 0,
+            }
         result = {
             "ok": not decision["eligible"] or not apply,
-            "mode": "apply" if apply else "dry_run",
+            "mode": "automatic_apply" if automatic and apply else "apply" if apply else "dry_run",
             "unit": unit,
             "active_state": active_state,
             "action": "restart" if decision["eligible"] and apply else
@@ -193,14 +209,20 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true",
                         help="actually request systemd restart; default is dry-run")
+    parser.add_argument("--automatic", action="store_true",
+                        help="mark this as scheduled recovery; requires RF983_AUTO_RECOVERY_ENABLED=1")
     parser.add_argument("--unit", default=ALLOWED_UNIT)
     parser.add_argument("--state", type=Path, default=DEFAULT_STATE)
     parser.add_argument("--lock", type=Path, default=DEFAULT_LOCK)
     args = parser.parse_args()
     if args.unit != ALLOWED_UNIT:
         parser.error(f"only {ALLOWED_UNIT} is permitted")
+    if args.automatic and not args.apply:
+        parser.error("--automatic requires --apply")
     try:
-        report = run_controller(apply=args.apply, unit=args.unit,
+        automatic_enabled = os.environ.get("RF983_AUTO_RECOVERY_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}
+        report = run_controller(apply=args.apply, automatic=args.automatic,
+                                auto_recovery_enabled=automatic_enabled, unit=args.unit,
                                 state_path=args.state, lock_path=args.lock)
     except (OSError, ValueError, RuntimeError) as exc:
         print(json.dumps({"ok": False, "action": "none",

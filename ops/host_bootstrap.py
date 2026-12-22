@@ -30,6 +30,8 @@ UNIT_NAMES = (
     "rf983-media-backup.timer",
     "rf983-egress.service",
     "rf983-egress.timer",
+    "rf983-recovery.service",
+    "rf983-recovery.timer",
 )
 DIRECTORIES = (
     ("/var/lib/rf983", "0750"),
@@ -54,7 +56,7 @@ def build_plan(repo_root: str | Path, *, install_packages: bool = False) -> list
     if root != REPO_PATH:
         raise ValueError(f"Repository must be installed at {REPO_PATH}; got {root}")
     required = [root / "engine" / "server.py", root / "engine" / "playout.py",
-                root / "ops" / "rf983.env.example"]
+                root / "ops" / "rf983.env.example", root / "ops" / "recovery_controller.py"]
     required.extend(root / "ops" / name for name in UNIT_NAMES)
     missing = [str(path) for path in required if not path.is_file()]
     if missing:
@@ -76,6 +78,9 @@ def build_plan(repo_root: str | Path, *, install_packages: bool = False) -> list
         ["install", "-o", "root", "-g", "rf983", "-m", "0640",
          str(root / "ops" / "rf983.env.example"), str(ENV_PATH)],
     ])
+    commands.append(["install", "-o", "root", "-g", "root", "-m", "0755",
+                     str(root / "ops" / "recovery_controller.py"),
+                     "/usr/local/libexec/rf983-recovery-controller.py"])
     for name in UNIT_NAMES:
         commands.append(["install", "-o", "root", "-g", "root", "-m", "0644",
                          str(root / "ops" / name), f"/etc/systemd/system/{name}"])

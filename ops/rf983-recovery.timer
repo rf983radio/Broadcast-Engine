@@ -1,0 +1,11 @@
+[Unit]
+Description=RF983 RADIO periodic bounded playout recovery check
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=30s
+AccuracySec=5s
+Unit=rf983-recovery.service
+
+[Install]
+WantedBy=timers.target
