@@ -10,6 +10,7 @@ class PublicEndpointAuditTests(unittest.TestCase):
     def setUp(self):
         self.env = {
             "RF983_PUBLIC_STREAM_URL": "https://radio.example.org/stream",
+            "RF983_PUBLIC_API_BASE_URL": "https://radio.example.org",
             "RF983_PUBLIC_WEB_ORIGINS": "https://radio.example.org,https://www.example.org",
         }
 
@@ -20,6 +21,14 @@ class PublicEndpointAuditTests(unittest.TestCase):
         report = self.audit()
         self.assertTrue(report["ready"])
         self.assertEqual(report["failed"], 0)
+
+    def test_missing_api_base_url_fails(self):
+        self.env["RF983_PUBLIC_API_BASE_URL"] = ""
+        self.assertFalse(self.audit()["ready"])
+
+    def test_api_origin_must_be_allowlisted(self):
+        self.env["RF983_PUBLIC_API_BASE_URL"] = "https://api.example.org"
+        self.assertFalse(self.audit()["ready"])
 
     def test_missing_stream_url_fails(self):
         self.env["RF983_PUBLIC_STREAM_URL"] = ""
