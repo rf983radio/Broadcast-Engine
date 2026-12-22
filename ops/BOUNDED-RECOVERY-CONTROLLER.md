@@ -28,9 +28,22 @@ signal could make a healthy local publisher worse.
 - The controller never reads or prints the RF983 environment file, source URL,
   source password, operator token, webhook URL, or systemd command output.
 
-The controller does not install a timer, daemon, or automatic restart loop.
-It is an operator-invoked tool; normal playout retry and systemd watchdog
-policies remain separate.
+The optional scheduled recovery timer is installed as a unit file by
+host bootstrap but is never enabled by bootstrap. It is disabled by default
+through `RF983_AUTO_RECOVERY_ENABLED=0`. The timer's service invokes the
+same allowlisted controller in automatic mode; it does not create a separate
+restart implementation. Automatic mode returns without querying systemd or
+changing state unless the environment explicitly sets
+`RF983_AUTO_RECOVERY_ENABLED=1`.
+
+After production approval, an operator may opt in by setting the flag to 1 in
+`/etc/rf983/rf983.env`, then explicitly enabling
+`rf983-recovery.timer`. The timer checks every 30 seconds after boot and
+can request a restart only when systemd reports the local playout unit as
+`inactive` or `failed`, subject to the existing three-attempt/15-minute
+circuit breaker and cooldown. It never restarts an active service based only
+on a public-listener failure. Bootstrap does not enable the timer and the
+default flag prevents accidental automatic launch/recovery.
 
 ## Dry-run
 
