@@ -137,6 +137,16 @@ and byte totals. It removes the temporary restore on exit. It does not restore
 host configuration/secrets, test off-host copies or certify live broadcast
 recovery. See [Backup and recovery](BACKUP_RECOVERY.md).
 
+## Host clock synchronization
+
+Before the full operational acceptance run, inspect the host clock with
+`python3 ops/host_clock_sync_audit.py --max-offset-seconds 0.5`. The audit is
+read-only, checks systemd's synchronized-clock status or chrony tracking, and
+fails closed if neither can verify synchronization. Full operational
+acceptance now includes this as a mandatory gate and writes a redacted
+`host-clock-sync.json` evidence artifact. See
+[Host clock synchronization](HOST-CLOCK-SYNCHRONIZATION.md).
+
 ## Host and recovery checks
 
 See [Part 3 Operations Runbook](PART3-OPERATIONS.md) for deployment preflight,
