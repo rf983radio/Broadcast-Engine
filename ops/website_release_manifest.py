@@ -186,7 +186,12 @@ def verify_manifest(site_root: Path) -> dict:
             previous = path
             if len(declared) > _MAX_FILES or total_declared > _MAX_TOTAL_BYTES:
                 raise ValueError("release manifest exceeds supported limits")
-        if manifest.get("file_count") != len(declared) or manifest.get("total_bytes") != total_declared:
+        file_count = manifest.get("file_count")
+        total_bytes = manifest.get("total_bytes")
+        if (isinstance(file_count, bool) or not isinstance(file_count, int)
+                or file_count != len(declared)
+                or isinstance(total_bytes, bool) or not isinstance(total_bytes, int)
+                or total_bytes != total_declared):
             raise ValueError("release manifest totals do not match its entries")
         actual = _files(root)
         actual_names = {name for name, _ in actual}

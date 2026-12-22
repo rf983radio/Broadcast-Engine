@@ -58,9 +58,9 @@ controlled RF983-Radio checkout used for that deployment:
 
 ~~~sh
 SOURCE_REVISION=$(git -C /opt/rf983/RF983-Radio rev-parse HEAD)
-python3 /opt/rf983/Broadcast-Engine/ops/website_release_manifest.py \\
+python3 /opt/rf983/Broadcast-Engine/ops/website_release_manifest.py \
   --site-root /var/www/rf983 --write --source-revision "$SOURCE_REVISION"
-python3 /opt/rf983/Broadcast-Engine/ops/website_release_manifest.py \\
+python3 /opt/rf983/Broadcast-Engine/ops/website_release_manifest.py \
   --site-root /var/www/rf983 --verify
 ~~~
 
