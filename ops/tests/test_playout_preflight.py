@@ -34,6 +34,7 @@ class PlayoutPreflightTests(unittest.TestCase):
         self.status_dir.mkdir()
         self.env = {
             "RF983_ICECAST_SOURCE_URL":"icecast://source:secret@example.test:8000/rf983",
+            "RF983_PRODUCTION_APPROVED": "1",
             "RF983_DEFAULT_PLAYLIST_ID":"p1",
             "RF983_AUTOMATION_DB":str(self.db),
             "RF983_MEDIA_ROOT":str(self.media),
@@ -68,6 +69,13 @@ class PlayoutPreflightTests(unittest.TestCase):
     def test_traversal_media_fails(self):
         with sqlite3.connect(self.db) as db: db.execute("UPDATE tracks SET path='../outside.mp3'")
         self.assertFalse(self.run_check()["ok"])
+    def test_missing_production_approval_fails(self):
+        env = dict(self.env); env.pop("RF983_PRODUCTION_APPROVED")
+        report = self.run_check(env)
+        self.assertFalse(report["ok"])
+        check = next(x for x in report["checks"] if x["name"] == "production_approval")
+        self.assertFalse(check["ok"])
+
     def test_disabled_rights_enforcement_fails(self):
         env = dict(self.env); env["RF983_REQUIRE_MEDIA_RIGHTS"] = "0"
         report = self.run_check(env)
