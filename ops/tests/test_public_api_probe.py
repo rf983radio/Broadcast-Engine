@@ -112,6 +112,25 @@ class PublicApiProbeTests(unittest.TestCase):
         payload["listener_status"] = "connected-ish"
         self.assertFalse(_validate_payload(payload)[0])
 
+    def test_listener_timestamp_must_be_timezone_aware_or_null(self):
+        for value in ("2026-12-22T10:00:00", "not-a-date", True):
+            with self.subTest(value=value):
+                payload = good_payload()
+                payload["listener_checked_at"] = value
+                self.assertFalse(_validate_payload(payload)[0])
+        payload = good_payload()
+        payload["listener_checked_at"] = None
+        self.assertTrue(_validate_payload(payload)[0])
+
+    def test_listener_verified_must_match_healthy_status(self):
+        payload = good_payload()
+        payload["listener_status"] = "offline"
+        payload["listener_verified"] = True
+        self.assertFalse(_validate_payload(payload)[0])
+        payload["listener_status"] = "healthy"
+        payload["listener_verified"] = False
+        self.assertFalse(_validate_payload(payload)[0])
+
     def test_invalid_json_fails(self):
         opener = FakeOpener(FakeResponse(b"{not-json"))
         report = probe_public_api("https://radio.rf983.in", opener_factory=lambda: opener)

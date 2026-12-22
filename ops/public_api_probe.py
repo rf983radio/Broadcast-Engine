@@ -80,8 +80,13 @@ def _validate_payload(payload: object) -> tuple[bool, str]:
         return False, "public live API listener status is not recognised"
     if not isinstance(payload["listener_verified"], bool):
         return False, "public live API listener verification flag must be boolean"
-    if payload["listener_checked_at"] is not None and not isinstance(payload["listener_checked_at"], str):
-        return False, "public live API listener timestamp has an invalid type"
+    if payload["listener_verified"] != (payload["listener_status"] == "healthy"):
+        return False, "public live API listener verification flag contradicts listener status"
+    if payload["listener_checked_at"] is not None and (
+            not isinstance(payload["listener_checked_at"], str)
+            or not _is_iso8601_timestamp(payload["listener_checked_at"])
+    ):
+        return False, "public live API listener timestamp must be ISO-8601 with an explicit timezone or null"
     for key in ("title", "kind"):
         if key in payload and payload[key] is not None and not isinstance(payload[key], str):
             return False, "public live API content metadata has an invalid type"
