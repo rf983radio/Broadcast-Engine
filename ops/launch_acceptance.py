@@ -359,7 +359,7 @@ def run_launch_acceptance(
             "ok": False,
             "decision": "NO_GO",
             "skipped": True,
-            "reason": "static or live public website acceptance did not pass",
+            "reason": "one or more public website, live API or public content acceptance gates did not pass",
             "summary": {"passed": 0, "failed": 1, "total": 1},
             "checks": [{
                 "name": "operational_acceptance",
