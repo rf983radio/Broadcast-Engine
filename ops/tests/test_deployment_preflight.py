@@ -65,5 +65,59 @@ class DeploymentPreflightTests(unittest.TestCase):
             self.assertNotIn(secret, errors)
 
 
+    def test_public_https_origins_pass(self):
+        with tempfile.TemporaryDirectory() as temp:
+            env = self.valid_environment(Path(temp))
+            env["RF983_PUBLIC_WEB_ORIGINS"] = "https://radio.example.org,https://www.radio.example.org"
+            env.pop("RF983_CORS_ORIGIN")
+            self.assertEqual(validate_environment(env), [])
+
+    def test_legacy_single_origin_setting_remains_supported(self):
+        with tempfile.TemporaryDirectory() as temp:
+            env = self.valid_environment(Path(temp))
+            self.assertEqual(validate_environment(env), [])
+
+    def test_wildcard_origin_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temp:
+            env = self.valid_environment(Path(temp))
+            env["RF983_PUBLIC_WEB_ORIGINS"] = "*"
+            self.assertTrue(any("PUBLIC_WEB_ORIGINS" in x for x in validate_environment(env)))
+
+    def test_origin_credentials_and_paths_are_rejected(self):
+        for origin in ("https://user:pass@radio.example.org", "https://radio.example.org/operator",
+                       "https://radio.example.org/?x=1", "https://radio.example.org/#fragment"):
+            with self.subTest(origin=origin), tempfile.TemporaryDirectory() as temp:
+                env = self.valid_environment(Path(temp))
+                env["RF983_PUBLIC_WEB_ORIGINS"] = origin
+                self.assertTrue(any("PUBLIC_WEB_ORIGINS" in x for x in validate_environment(env)))
+
+    def test_nonstandard_port_and_non_https_public_origin_are_rejected(self):
+        for origin in ("https://radio.example.org:8443", "http://radio.example.org"):
+            with self.subTest(origin=origin), tempfile.TemporaryDirectory() as temp:
+                env = self.valid_environment(Path(temp))
+                env["RF983_PUBLIC_WEB_ORIGINS"] = origin
+                self.assertTrue(any("PUBLIC_WEB_ORIGINS" in x for x in validate_environment(env)))
+
+    def test_private_ip_origin_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temp:
+            env = self.valid_environment(Path(temp))
+            env["RF983_PUBLIC_WEB_ORIGINS"] = "https://192.168.1.20"
+            self.assertTrue(any("PUBLIC_WEB_ORIGINS" in x for x in validate_environment(env)))
+
+    def test_local_http_origin_is_allowed_for_development(self):
+        with tempfile.TemporaryDirectory() as temp:
+            env = self.valid_environment(Path(temp))
+            env["RF983_PUBLIC_WEB_ORIGINS"] = "http://localhost"
+            self.assertEqual(validate_environment(env), [])
+
+    def test_empty_and_duplicate_origin_entries_are_rejected(self):
+        for origins in ("https://radio.example.org,,https://www.radio.example.org",
+                        "https://radio.example.org,https://radio.example.org/"):
+            with self.subTest(origins=origins), tempfile.TemporaryDirectory() as temp:
+                env = self.valid_environment(Path(temp))
+                env["RF983_PUBLIC_WEB_ORIGINS"] = origins
+                self.assertTrue(any("PUBLIC_WEB_ORIGINS" in x for x in validate_environment(env)))
+
+
 if __name__ == "__main__":
     unittest.main()
