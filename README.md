@@ -12,7 +12,7 @@ The local content governance domain layer and its unit tests are available in [P
 
 **Integration gate:** Part 4 now exposes an optional per-decision gate controlled by `RF983_REQUIRE_CONTENT_GOVERNANCE=1`, immediately before decoder handoff. Production must enable this together with the existing station-wide `RF983_REQUIRE_MEDIA_RIGHTS=1` audit and register every eligible asset. Existing catalogue entries are not automatically grandfathered or approved. Target-host configuration and end-to-end validation remain outstanding. This module does not itself verify the authenticity or legal sufficiency of licences, establish factual truth, recognise spoken language, or approve any real content.
 
-## Part 2 development status
+See [Malayalam news candidate source register](docs/part5-news-source-register.md) for official source channels and the explicit permission/verification restrictions.\n\n## Part 2 development status
 
 The repository contains a dependency-free operator control API, SQLite automation domain and an FFmpeg/Icecast continuous playout runtime. The runtime can publish when a real Icecast source and valid media library are configured; this repository does not provision the Icecast server, credentials, cloud host or public listener endpoint.
 
