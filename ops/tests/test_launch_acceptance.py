@@ -32,6 +32,7 @@ class LaunchAcceptanceTests(unittest.TestCase):
     def setUp(self):
         self.env_patch = patch.dict("os.environ", {
             "RF983_PUBLIC_STREAM_URL": "https://radio.rf983.in/stream",
+            "RF983_PUBLIC_API_BASE_URL": "https://radio.rf983.in",
             "RF983_PUBLIC_WEBSITE_URL": "https://radio.rf983.in/",
         })
         self.env_patch.start()
@@ -73,7 +74,7 @@ class LaunchAcceptanceTests(unittest.TestCase):
         operational = Mock(return_value=operational_report(True))
         report = run_launch_acceptance(
             site_root=self.site, media_root=self.media, output_dir=self.output,
-            env={"RF983_PUBLIC_STREAM_URL": "https://public.example/stream", "RF983_PUBLIC_WEBSITE_URL": "https://radio.rf983.in/"},
+            env={"RF983_PUBLIC_STREAM_URL": "https://public.example/stream", "RF983_PUBLIC_API_BASE_URL": "https://radio.rf983.in", "RF983_PUBLIC_WEBSITE_URL": "https://radio.rf983.in/"},
             site_audit_fn=lambda root, **_kwargs: site_report(root == self.site),
             website_probe_fn=lambda _url: site_report(True),
             operational_fn=operational,
@@ -91,6 +92,7 @@ class LaunchAcceptanceTests(unittest.TestCase):
             site_root=self.site, media_root=self.media, output_dir=self.output,
             env={
                 "RF983_PUBLIC_STREAM_URL": "https://wrong.rf983.in/stream",
+                "RF983_PUBLIC_API_BASE_URL": "https://radio.rf983.in",
                 "RF983_PUBLIC_WEBSITE_URL": "https://radio.rf983.in/",
             },
             site_audit_fn=lambda _root, expected_stream_url: site_report(
@@ -121,6 +123,7 @@ class LaunchAcceptanceTests(unittest.TestCase):
         report = run_launch_acceptance(
             site_root=self.site, media_root=self.media, output_dir=self.output,
             env={"RF983_PUBLIC_STREAM_URL": "https://radio.rf983.in/stream",
+                 "RF983_PUBLIC_API_BASE_URL": "https://radio.rf983.in",
                  "RF983_PUBLIC_WEBSITE_URL": "https://radio.rf983.in/"},
             site_audit_fn=lambda _root: site_report(True),
             website_probe_fn=lambda _url: site_report(False),
@@ -136,7 +139,9 @@ class LaunchAcceptanceTests(unittest.TestCase):
             raise RuntimeError("private host and secret")
         report = run_launch_acceptance(
             site_root=self.site, media_root=self.media, output_dir=self.output,
-            env={"RF983_PUBLIC_WEBSITE_URL": "https://radio.rf983.in/"},
+            env={"RF983_PUBLIC_STREAM_URL": "https://radio.rf983.in/stream",
+                 "RF983_PUBLIC_API_BASE_URL": "https://radio.rf983.in",
+                 "RF983_PUBLIC_WEBSITE_URL": "https://radio.rf983.in/"},
             site_audit_fn=lambda _root: site_report(True),
             website_probe_fn=broken,
             operational_fn=operational,
@@ -238,6 +243,7 @@ class LaunchAcceptanceTests(unittest.TestCase):
             site_root=self.site, media_root=self.media, output_dir=self.output,
             env={
                 "RF983_PUBLIC_STREAM_URL": "https://radio.rf983.in/stream",
+                "RF983_PUBLIC_API_BASE_URL": "https://radio.rf983.in",
                 "STREAM_URL": "https://other.rf983.in/stream",
                 "RF983_PUBLIC_WEBSITE_URL": "https://radio.rf983.in/",
             },
