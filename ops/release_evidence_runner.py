@@ -164,6 +164,13 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
     if len(rights_territory)!=2 or not rights_territory.isalpha() or rights_territory.upper()!=rights_territory:
         raise ValueError("RF983_MEDIA_RIGHTS_TERRITORY must be a two-letter uppercase country code")
     _reject_symlink_components(media_root,"media root")
+    configured_media_root=child_env.get("RF983_MEDIA_ROOT",str(media_root)).strip()
+    if not configured_media_root:
+        raise ValueError("RF983_MEDIA_ROOT must match the media root used for release evidence")
+    runtime_media_root=Path(configured_media_root)
+    _reject_symlink_components(runtime_media_root,"runtime media root")
+    if runtime_media_root.resolve() != media_root.resolve():
+        raise ValueError("release media_root must exactly match RF983_MEDIA_ROOT used by playout")
     if not media_root.is_dir(): raise ValueError("media root must be an existing directory")
     if not 1<=soak_seconds<=86400 or not 2<=listeners<=100:
         raise ValueError("soak/listener thresholds are outside supported bounds")
