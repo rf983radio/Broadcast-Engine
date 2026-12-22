@@ -8,7 +8,8 @@ from urllib.parse import urlsplit
 ROOT=Path(__file__).resolve().parents[1]
 OPS=ROOT/"ops"
 _REQUIRED_GO_CHECKS={"host_acceptance","independent_monitor","continuous_stream_soak",
-    "concurrent_listener_smoke","media_decode_audit","broadcast_rights_clearance","public_audio_decode"}
+    "concurrent_listener_smoke","media_decode_audit","broadcast_rights_clearance","public_audio_decode",
+    "content_governance_clearance"}
 
 def _reject_symlink_components(path:Path,label:str)->None:
     """Require an absolute path and reject symlinks in every existing component."""
@@ -83,7 +84,7 @@ def _valid_go_report(report:dict)->bool:
 
 def _artifact_manifest(files:dict,*,gate_code:int,decision:dict,steps:list)->dict:
     artifacts=[]
-    for name in ("host","monitor","soak","listeners","media","rights","audio","decision"):
+    for name in ("host","monitor","soak","listeners","media","rights","audio","content_governance","decision"):
         path=files[name]
         _reject_symlink_components(path,"release evidence artifact")
         if not path.is_file():
@@ -144,6 +145,9 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
     rights_required=child_env.get("RF983_REQUIRE_MEDIA_RIGHTS","").strip().lower()
     if rights_required not in {"1","true","yes","on"}:
         raise ValueError("production release requires RF983_REQUIRE_MEDIA_RIGHTS=1 in the runtime environment")
+    governance_required=child_env.get("RF983_REQUIRE_CONTENT_GOVERNANCE","").strip().lower()
+    if governance_required not in {"1","true","yes","on"}:
+        raise ValueError("production release requires RF983_REQUIRE_CONTENT_GOVERNANCE=1 in the runtime environment")
     registry_value=child_env.get("RF983_MEDIA_RIGHTS_REGISTRY","/etc/rf983/media-rights.json").strip()
     if not registry_value:
         raise ValueError("RF983_MEDIA_RIGHTS_REGISTRY must identify the runtime rights registry")
@@ -171,7 +175,7 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
     _private_directory(run_dir)
     child_env["STREAM_URL"]=stream_url; child_env["RF983_PUBLIC_STREAM_URL"]=stream_url
     py=sys.executable
-    files={k:run_dir/(k+".json") for k in ("host","monitor","soak","listeners","media","rights","audio","decision")}
+    files={k:run_dir/(k+".json") for k in ("host","monitor","soak","listeners","media","rights","audio","content_governance","decision")}
     steps=[]
     host_tmp=run_dir/"host.stdout.tmp"
     with host_tmp.open("x",encoding="utf-8") as handle:
@@ -199,6 +203,24 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
     except (OSError,ValueError,json.JSONDecodeError):
         _write_json(files["rights"],_failed_report("broadcast_rights_clearance",rights_code))
     steps.append({"name":"broadcast_rights_clearance","exit_code":rights_code})
+    governance_tmp=run_dir/"content-governance.stdout.tmp"
+    with governance_tmp.open("x",encoding="utf-8") as handle:
+        try:
+            governance_code=_run([py,str(OPS/"content_governance_preflight.py"),
+                "--database",rights_database,"--media-root",str(media_root),
+                "--territory",rights_territory],child_env,60,stdout=handle)
+        except subprocess.TimeoutExpired:
+            governance_code=124
+    try:
+        governance_report=_load_json(governance_tmp)
+        if governance_code!=0:
+            governance_report["ok"]=False
+        _write_json(files["content_governance"],governance_report)
+    except (OSError,ValueError,json.JSONDecodeError):
+        _write_json(files["content_governance"],_failed_report("content_governance_clearance",governance_code))
+    finally:
+        governance_tmp.unlink(missing_ok=True)
+    steps.append({"name":"content_governance_clearance","exit_code":governance_code})
     commands=[
       ("monitor",[py,str(OPS/"continuous_monitor.py"),"--once","--report",str(files["monitor"])],120),
       ("soak",[py,str(OPS/"stream_soak_test.py"),"--duration",str(soak_seconds),"--report",str(files["soak"])],min(command_timeout,soak_seconds+45)),
@@ -222,15 +244,16 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
             _write_json(files[name],report)
         except (OSError,ValueError,json.JSONDecodeError): _write_json(files[name],_failed_report(name,code))
         steps.append({"name":name,"exit_code":code})
-    # Six evidence producers run sequentially. Keep the earliest reports fresh
+    # Eight evidence producers run sequentially. Keep the earliest reports fresh
     # across their worst-case bounded timeouts plus a one-hour safety cushion.
-    estimated_run_seconds = (6 * command_timeout) + 180
+    estimated_run_seconds = (8 * command_timeout) + 180
     max_age_hours = min(720, max(24, (estimated_run_seconds + 3599) // 3600 + 1))
     gate=[py,str(OPS/"production_gate.py"),
       "--host-report",str(files["host"]),"--monitor-report",str(files["monitor"]),
       "--soak-report",str(files["soak"]),"--listener-report",str(files["listeners"]),
       "--media-report",str(files["media"]),"--rights-report",str(files["rights"]),
       "--rights-territory",rights_territory,"--audio-report",str(files["audio"]),
+      "--content-governance-report",str(files["content_governance"]),
       "--min-soak-seconds",str(soak_seconds),"--min-listeners",str(listeners),
       "--min-audio-seconds",str(audio_seconds),"--max-age-hours",str(max_age_hours),"--max-silence-seconds",child_env.get("RF983_WATCHDOG_MAX_SILENCE_SECONDS","3"),"--report",str(files["decision"])]
     try: gate_code=_run(gate,child_env,120)

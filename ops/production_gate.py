@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 MAX_REPORT_BYTES = 2 * 1024 * 1024
-_REQUIRED_EVIDENCE = ("host", "monitor", "soak", "listeners", "media", "rights", "audio")
+_REQUIRED_EVIDENCE = ("host", "monitor", "soak", "listeners", "media", "rights", "audio", "content_governance")
 
 
 def _load(path: str | Path) -> dict[str, Any]:
@@ -129,7 +129,7 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
                       required_territory: str = "IN") -> dict:
     """Return a redacted go/no-go report; no source payloads or URLs are copied."""
     if not isinstance(evidence, dict) or any(key not in evidence for key in _REQUIRED_EVIDENCE):
-        raise ValueError("all seven evidence reports (host, monitor, soak, listeners, media, rights, audio) are required")
+        raise ValueError("all eight evidence reports (host, monitor, soak, listeners, media, rights, audio, content governance) are required")
     for key in _REQUIRED_EVIDENCE:
         if not isinstance(evidence[key], dict):
             raise ValueError(f"{key} evidence must be a JSON object")
@@ -307,6 +307,27 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
     except (TypeError, ValueError, OverflowError):
         add("public_audio_decode", False, "public audio decode evidence is invalid")
 
+    governance = evidence["content_governance"]
+    try:
+        _fresh(governance.get("checked_at"), "content governance audit", current, max_age)
+        checked = _count(governance.get("checked"), "content governance checked")
+        failures = governance.get("failures")
+        checked_assets = governance.get("checked_assets")
+        governance_ok = (
+            governance.get("ok") is True
+            and governance.get("territory") == required_territory
+            and checked > 0
+            and failures == []
+            and isinstance(checked_assets, list)
+            and len(checked_assets) == checked
+        )
+        add("content_governance_clearance", governance_ok,
+            f"{checked} enabled catalogue assets passed content governance"
+            if governance_ok else
+            "content governance audit is incomplete, stale, for the wrong territory, or contains unresolved approvals")
+    except (TypeError, ValueError, OverflowError):
+        add("content_governance_clearance", False, "content governance evidence or summary is invalid")
+
     ok = all(item["ok"] for item in results)
     return {
         "schema_version": 3,
@@ -337,6 +358,7 @@ def main() -> int:
     parser.add_argument("--rights-report", required=True, help="fresh report from ops/media_rights.py")
     parser.add_argument("--rights-territory", default="IN", help="required broadcast territory (ISO 3166-1 alpha-2)")
     parser.add_argument("--audio-report", required=True, help="fresh report from ops/audio_stream_probe.py")
+    parser.add_argument("--content-governance-report", required=True, help="fresh full-catalogue report from ops/content_governance_preflight.py")
     parser.add_argument("--min-audio-seconds", type=float, default=20)
     parser.add_argument("--max-silence-seconds", type=float,
                         default=float(os.environ.get("RF983_WATCHDOG_MAX_SILENCE_SECONDS", "3")))
@@ -354,6 +376,7 @@ def main() -> int:
             "media": _load(args.media_report),
             "rights": _load(args.rights_report),
             "audio": _load(args.audio_report),
+            "content_governance": _load(args.content_governance_report),
         }
         result = evaluate_evidence(evidence, max_age_hours=args.max_age_hours,
                                    min_soak_seconds=args.min_soak_seconds,

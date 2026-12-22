@@ -36,6 +36,9 @@ class ProductionGateTests(unittest.TestCase):
                       "silence_checked": True, "silence_seconds": 0,
                       "max_silence_seconds": 0, "silence_intervals": 0,
                       "silence_limit_seconds": 3},
+            "content_governance": {"ok": True, "checked_at": stamp, "territory": "IN",
+                                   "checked": 12, "failures": [],
+                                   "checked_assets": [{"asset_id": str(i), "reason_codes": []} for i in range(12)]},
         }
 
     def evaluate(self, **kwargs):
@@ -45,7 +48,7 @@ class ProductionGateTests(unittest.TestCase):
         result = self.evaluate()
         self.assertEqual(result["decision"], "GO")
         self.assertTrue(result["ok"])
-        self.assertEqual(len(result["checks"]), 7)
+        self.assertEqual(len(result["checks"]), 8)
         self.assertEqual(result["checks"][6]["name"], "public_audio_decode")
 
     def test_missing_public_listener_evidence_fails_closed(self):
@@ -124,6 +127,26 @@ class ProductionGateTests(unittest.TestCase):
             "generated_at": self.now.isoformat(), "total": 10, "passed": 11, "failed": 0,
         }
         self.assertFalse(self.evaluate()["checks"][4]["ok"])
+
+    def test_missing_content_governance_evidence_fails_closed(self):
+        missing = dict(self.evidence)
+        del missing["content_governance"]
+        with self.assertRaisesRegex(ValueError, "all eight evidence reports"):
+            evaluate_evidence(missing, now=self.now)
+
+    def test_content_governance_requires_fresh_complete_matching_catalogue(self):
+        report = self.evidence["content_governance"]
+        report["territory"] = "US"
+        self.assertFalse(self.evaluate()["checks"][7]["ok"])
+        report["territory"] = "IN"
+        report["checked_at"] = "2026-12-18T12:00:00+00:00"
+        self.assertFalse(self.evaluate()["checks"][7]["ok"])
+        report["checked_at"] = self.now.isoformat()
+        report["failures"] = [{"asset_id": "unapproved", "reason_codes": ["no_rights"]}]
+        self.assertFalse(self.evaluate()["checks"][7]["ok"])
+        report["failures"] = []
+        report["checked_assets"].pop()
+        self.assertFalse(self.evaluate()["checks"][7]["ok"])
 
     def test_missing_rights_evidence_fails_closed(self):
         missing = dict(self.evidence)
