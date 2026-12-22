@@ -31,6 +31,19 @@ Register music using the same ID as its Part 4 track ID. Register each news audi
 
 The runtime calls the decision check immediately before decoder/handoff and does not spawn a second encoder. When `RF983_REQUIRE_CONTENT_GOVERNANCE` is unset, the adapter remains disabled for backward-compatible development; production acceptance must prove the setting is enabled and every enabled/selected item has been migrated and approved.
 
+## Release preflight
+
+Before launch, run the Part 5 catalogue audit against the same persistent database and media root used by Part 4:
+
+```sh
+python3 ops/content_governance_preflight.py \
+  --database /var/lib/rf983/automation.sqlite3 \
+  --media-root /var/lib/rf983/media \
+  --territory IN
+```
+
+Exit code 0 means every enabled catalogue item passed the recorded Part 5 checks. Exit code 1 means the catalogue is not cleared or the audit could not run. The preflight is a release check; the runtime per-decision gate remains the final protection at actual decoder handoff. Run the existing `ops/media_rights.py` audit and `ops/runtime_rights_acceptance.py` as separate required checks too.
+
 ## Trust and legal boundaries
 
 - A recorded permission reference and SHA-256 prove only that an operator recorded a reference and digest; they do not independently prove that a licence is authentic, legally sufficient or grants the recorded rights.
