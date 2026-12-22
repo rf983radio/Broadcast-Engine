@@ -18,10 +18,15 @@ from content_governance import ContentGovernanceStore
 
 def run_preflight(database: str | Path, media_root: str | Path,
                   territory: str = "IN", at: str | None = None) -> dict:
+    database_path, media_path = Path(database), Path(media_root)
+    if not database_path.is_file():
+        return {"ok": False, "error": "automation_database_missing"}
+    if not media_path.is_dir():
+        return {"ok": False, "error": "media_root_unavailable"}
     try:
-        report = ContentGovernanceStore(database, media_root).audit_catalogue(
-            territory=territory, at=at
-        )
+        report = ContentGovernanceStore(
+            database_path, media_path, initialize_schema=False
+        ).audit_catalogue(territory=territory, at=at)
     except Exception as exc:
         return {"ok": False, "error": "content_governance_preflight_unavailable",
                 "exception_type": type(exc).__name__}
