@@ -48,9 +48,20 @@ registry for India (`IN`).
 5. Return one combined GO/NO_GO JSON result. The output omits private evidence
    directory paths and does not echo stream URLs or credentials.
 
-Exit status: `0` means both gates returned GO; `1` means a gate returned
-NO_GO or the operational sequence failed; `2` means the command could not
-start because its invocation or filesystem prerequisites were invalid.
+## Public stream soak contract
+
+The continuous stream soak now requires an absolute HTTPS listener URL on the
+standard HTTPS port, rejects embedded credentials/query strings/fragments and
+refuses redirects that downgrade to HTTP or introduce URL credentials. It
+accepts only audio media types (`audio/*`, `application/ogg`,
+`application/x-ogg`, or `application/octet-stream`), then measures byte
+delivery on one connection for the requested interval. HTML and JSON responses
+cannot satisfy the soak gate merely by returning bytes.
+
+The soak remains a transport-continuity check, not an audio decoder. The
+separate FFmpeg audio probe must still decode the public stream and enforce the
+configured continuous-silence threshold. The soak report deliberately records
+the normalized media type, not the full response header or listener URL.
 
 ## Safety and limits
 
