@@ -47,7 +47,7 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
         )
         self.release = Mock(return_value={"ok": True, "gate_exit_code": 0})
         self.runtime_rights = lambda **kwargs: {"schema_version": 1, "ok": True, "summary": {"passed": 8, "failed": 0, "total": 8}, "checks": []}
-        self.watchdog_status = lambda **kwargs: {"available": True, "stale": False, "state": "healthy", "age_seconds": 12, "last_probe": {"ok": True, "audio_decoded": True, "silence_checked": True}}
+        self.watchdog_status = lambda **kwargs: {"available": True, "stale": False, "state": "healthy", "service": "rf983-stream-watchdog", "checks": 4, "age_seconds": 12, "last_probe": {"ok": True, "audio_decoded": True, "silence_checked": True, "decoded_seconds": 8}}
 
     def tearDown(self):
         self.temp.cleanup()
@@ -230,7 +230,7 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
         self.watchdog_status = lambda **kwargs: {
             "available": True, "stale": True, "state": "healthy",
             "age_seconds": 900,
-            "last_probe": {"ok": True, "audio_decoded": True, "silence_checked": True},
+            "service": "rf983-stream-watchdog", "checks": 4, "last_probe": {"ok": True, "audio_decoded": True, "silence_checked": True, "decoded_seconds": 8},
         }
         result = self.run_gate()
         self.assertEqual(result["decision"], "NO_GO")
@@ -240,12 +240,19 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
     def test_unhealthy_or_non_decoding_watchdog_blocks_public_release(self):
         invalid = [
             {"available": True, "stale": False, "state": "offline",
-             "last_probe": {"ok": False, "audio_decoded": False, "silence_checked": False}},
+             "service": "rf983-stream-watchdog", "checks": 4, "last_probe": {"ok": False, "audio_decoded": False, "silence_checked": False, "decoded_seconds": 0}},
             {"available": True, "stale": False, "state": "healthy",
-             "last_probe": {"ok": True, "audio_decoded": False, "silence_checked": True}},
+             "service": "rf983-stream-watchdog", "checks": 4, "last_probe": {"ok": True, "audio_decoded": False, "silence_checked": True, "decoded_seconds": 8}},
             {"available": True, "stale": False, "state": "healthy",
-             "last_probe": {"ok": True, "audio_decoded": True, "silence_checked": False}},
+             "service": "rf983-stream-watchdog", "checks": 4, "last_probe": {"ok": True, "audio_decoded": True, "silence_checked": False, "decoded_seconds": 8}},
             {"available": False, "stale": True, "state": "unknown", "last_probe": {}},
+
+            {"available": True, "stale": False, "state": "healthy",
+             "service": "unexpected-service", "checks": 4,
+             "last_probe": {"ok": True, "audio_decoded": True, "silence_checked": True, "decoded_seconds": 8}},
+            {"available": True, "stale": False, "state": "healthy",
+             "service": "rf983-stream-watchdog", "checks": 0,
+             "last_probe": {"ok": True, "audio_decoded": True, "silence_checked": True, "decoded_seconds": 8}},
         ]
         for report in invalid:
             with self.subTest(report=report):
