@@ -9,8 +9,10 @@ command.
 ## Run on the RF983-controlled host
 
 Run as the dedicated `rf983` account with the protected runtime environment
-loaded. Set `RF983_PUBLIC_STREAM_URL` to the actual public listener URL and
-`RF983_PUBLIC_WEBSITE_URL` to the deployed public website URL. The launch
+loaded. Set `RF983_PUBLIC_STREAM_URL` to the actual public listener URL,
+`RF983_PUBLIC_API_BASE_URL` to the public API origin, and
+`RF983_PUBLIC_WEBSITE_URL` to the deployed public website URL. The API URL must
+match the deployed website's `apiBaseUrl` exactly. The launch
 runner and endpoint audit share `RF983_PUBLIC_STREAM_URL`; if the legacy
 `STREAM_URL` alias is also present, it must match exactly. Do not put source
 credentials or operator tokens in browser configuration.

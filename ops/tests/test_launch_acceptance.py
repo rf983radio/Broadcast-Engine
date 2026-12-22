@@ -32,6 +32,7 @@ class LaunchAcceptanceTests(unittest.TestCase):
     def setUp(self):
         self.env_patch = patch.dict("os.environ", {
             "RF983_PUBLIC_STREAM_URL": "https://radio.rf983.in/stream",
+            "RF983_PUBLIC_API_BASE_URL": "https://radio.rf983.in",
             "RF983_PUBLIC_WEBSITE_URL": "https://radio.rf983.in/",
         })
         self.env_patch.start()
@@ -73,7 +74,7 @@ class LaunchAcceptanceTests(unittest.TestCase):
         operational = Mock(return_value=operational_report(True))
         report = run_launch_acceptance(
             site_root=self.site, media_root=self.media, output_dir=self.output,
-            env={"RF983_PUBLIC_STREAM_URL": "https://public.example/stream", "RF983_PUBLIC_WEBSITE_URL": "https://radio.rf983.in/"},
+            env={"RF983_PUBLIC_STREAM_URL": "https://public.example/stream", "RF983_PUBLIC_API_BASE_URL": "https://radio.rf983.in", "RF983_PUBLIC_WEBSITE_URL": "https://radio.rf983.in/"},
             site_audit_fn=lambda root, **_kwargs: site_report(root == self.site),
             website_probe_fn=lambda _url: site_report(True),
             operational_fn=operational,
@@ -91,10 +92,12 @@ class LaunchAcceptanceTests(unittest.TestCase):
             site_root=self.site, media_root=self.media, output_dir=self.output,
             env={
                 "RF983_PUBLIC_STREAM_URL": "https://wrong.rf983.in/stream",
+                "RF983_PUBLIC_API_BASE_URL": "https://radio.rf983.in",
                 "RF983_PUBLIC_WEBSITE_URL": "https://radio.rf983.in/",
             },
-            site_audit_fn=lambda _root, expected_stream_url: site_report(
+            site_audit_fn=lambda _root, expected_stream_url, expected_api_base_url: site_report(
                 expected_stream_url == "https://radio.rf983.in/stream"
+                and expected_api_base_url == "https://radio.rf983.in"
             ),
             website_probe_fn=live_probe,
             operational_fn=operational,
@@ -107,7 +110,8 @@ class LaunchAcceptanceTests(unittest.TestCase):
         operational = Mock()
         report = run_launch_acceptance(
             site_root=self.site, media_root=self.media, output_dir=self.output,
-            env={"RF983_PUBLIC_STREAM_URL": "https://public.example/stream"},
+            env={"RF983_PUBLIC_STREAM_URL": "https://public.example/stream",
+                 "RF983_PUBLIC_API_BASE_URL": "https://radio.rf983.in"},
             site_audit_fn=lambda _root: site_report(True),
             operational_fn=operational,
         )
@@ -121,6 +125,7 @@ class LaunchAcceptanceTests(unittest.TestCase):
         report = run_launch_acceptance(
             site_root=self.site, media_root=self.media, output_dir=self.output,
             env={"RF983_PUBLIC_STREAM_URL": "https://radio.rf983.in/stream",
+                 "RF983_PUBLIC_API_BASE_URL": "https://radio.rf983.in",
                  "RF983_PUBLIC_WEBSITE_URL": "https://radio.rf983.in/"},
             site_audit_fn=lambda _root: site_report(True),
             website_probe_fn=lambda _url: site_report(False),
@@ -136,7 +141,9 @@ class LaunchAcceptanceTests(unittest.TestCase):
             raise RuntimeError("private host and secret")
         report = run_launch_acceptance(
             site_root=self.site, media_root=self.media, output_dir=self.output,
-            env={"RF983_PUBLIC_WEBSITE_URL": "https://radio.rf983.in/"},
+            env={"RF983_PUBLIC_STREAM_URL": "https://radio.rf983.in/stream",
+                 "RF983_PUBLIC_API_BASE_URL": "https://radio.rf983.in",
+                 "RF983_PUBLIC_WEBSITE_URL": "https://radio.rf983.in/"},
             site_audit_fn=lambda _root: site_report(True),
             website_probe_fn=broken,
             operational_fn=operational,
@@ -232,12 +239,31 @@ class LaunchAcceptanceTests(unittest.TestCase):
         live_probe.assert_not_called()
         operational.assert_not_called()
 
+    def test_missing_public_api_base_url_blocks_all_probes(self):
+        site_audit = Mock(return_value=site_report(True))
+        live_probe = Mock(return_value=site_report(True))
+        operational = Mock(return_value=operational_report(True))
+        report = run_launch_acceptance(
+            site_root=self.site, media_root=self.media, output_dir=self.output,
+            env={
+                "RF983_PUBLIC_STREAM_URL": "https://radio.rf983.in/stream",
+                "RF983_PUBLIC_WEBSITE_URL": "https://radio.rf983.in/",
+            },
+            site_audit_fn=site_audit, website_probe_fn=live_probe,
+            operational_fn=operational,
+        )
+        self.assertEqual(report["decision"], "NO_GO")
+        site_audit.assert_not_called()
+        live_probe.assert_not_called()
+        operational.assert_not_called()
+
     def test_legacy_stream_url_must_match_canonical_public_url(self):
         site_audit = Mock(return_value=site_report(True))
         report = run_launch_acceptance(
             site_root=self.site, media_root=self.media, output_dir=self.output,
             env={
                 "RF983_PUBLIC_STREAM_URL": "https://radio.rf983.in/stream",
+                "RF983_PUBLIC_API_BASE_URL": "https://radio.rf983.in",
                 "STREAM_URL": "https://other.rf983.in/stream",
                 "RF983_PUBLIC_WEBSITE_URL": "https://radio.rf983.in/",
             },

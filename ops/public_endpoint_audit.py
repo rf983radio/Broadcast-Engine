@@ -87,6 +87,13 @@ def audit_public_endpoints(env: Mapping[str, str] | None = None) -> dict:
             "RF983_PUBLIC_STREAM_URL is missing" if not stream else stream_detail
         ))
 
+    api_base = values.get("RF983_PUBLIC_API_BASE_URL", "").strip()
+    api_ok, api_detail, api_origin = _parse_public_https_url(api_base)
+    add("public_api_base_url", api_ok,
+        api_detail if api_ok else (
+            "RF983_PUBLIC_API_BASE_URL is missing" if not api_base else api_detail
+        ))
+
     raw_origins = values.get("RF983_PUBLIC_WEB_ORIGINS", "").strip()
     origins = [item.strip() for item in raw_origins.split(",") if item.strip()]
     origin_values: list[str] = []
@@ -111,6 +118,12 @@ def audit_public_endpoints(env: Mapping[str, str] | None = None) -> dict:
         "listener hostname is included in the explicit public-origin allowlist"
         if allowlist_ok else
         "listener hostname must exactly match one RF983_PUBLIC_WEB_ORIGINS origin")
+
+    api_allowlisted = bool(api_origin and api_origin in origin_values)
+    add("api_origin_allowlisted", api_allowlisted,
+        "public API hostname is included in the explicit public-origin allowlist"
+        if api_allowlisted else
+        "public API hostname must exactly match one RF983_PUBLIC_WEB_ORIGINS origin")
 
     failed = sum(not item["ok"] for item in checks)
     return {

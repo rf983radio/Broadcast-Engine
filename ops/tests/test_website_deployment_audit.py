@@ -62,6 +62,15 @@ class WebsiteDeploymentAuditTests(unittest.TestCase):
         self.assertFalse(check["ok"])
         self.assertNotIn("other.rf983.in", json.dumps(report))
 
+    def test_expected_api_base_url_must_match_website_config(self):
+        report = audit_site(
+            self.root, expected_api_base_url="https://api.rf983.in"
+        )
+        self.assertFalse(report["ok"])
+        check = next(x for x in report["checks"] if x["name"] == "public_api_endpoint_alignment")
+        self.assertFalse(check["ok"])
+        self.assertNotIn("api.rf983.in", json.dumps(report))
+
     def test_missing_server_stream_url_blocks_alignment(self):
         report = audit_site(self.root, expected_stream_url="")
         self.assertFalse(report["ok"])

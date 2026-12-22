@@ -132,9 +132,11 @@ def run_launch_acceptance(
     # Use the same canonical listener variable as public_endpoint_audit.py.
     # The legacy STREAM_URL alias is accepted only when it exactly agrees.
     public_stream_url = environment.get("RF983_PUBLIC_STREAM_URL", "")
+    public_api_base_url = environment.get("RF983_PUBLIC_API_BASE_URL", "")
     legacy_stream_url = environment.get("STREAM_URL", "")
     stream_config_error = (
         not isinstance(public_stream_url, str) or not public_stream_url.strip()
+        or not isinstance(public_api_base_url, str) or not public_api_base_url.strip()
         or (legacy_stream_url and (
             not isinstance(legacy_stream_url, str)
             or legacy_stream_url.strip() != public_stream_url.strip()
@@ -148,7 +150,7 @@ def run_launch_acceptance(
             "checks": [{
                 "name": "public_stream_environment_alignment",
                 "ok": False,
-                "detail": "RF983_PUBLIC_STREAM_URL is required and any legacy STREAM_URL must match it exactly",
+                "detail": "RF983_PUBLIC_STREAM_URL and RF983_PUBLIC_API_BASE_URL are required; any legacy STREAM_URL must match the canonical stream URL exactly",
             }],
             "scope": "public endpoint environment consistency gate",
         }
@@ -156,7 +158,9 @@ def run_launch_acceptance(
     else:
         try:
             website = _website_summary(site_audit_fn(
-                site_root, expected_stream_url=public_stream_url.strip()
+                site_root,
+                expected_stream_url=public_stream_url.strip(),
+                expected_api_base_url=public_api_base_url.strip(),
             ))
             website_ok = website["ok"]
         except Exception as exc:
