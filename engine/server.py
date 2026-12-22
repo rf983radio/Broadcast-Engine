@@ -297,6 +297,11 @@ class Handler(BaseHTTPRequestHandler):
                     from diagnostics import build_report
                     self._send(200, build_report(STORE))
                     return
+                if path == "/api/v2/infrastructure/inventory":
+                    from infrastructure_inventory import read_inventory
+                    inventory_path = os.environ.get("RF983_INFRASTRUCTURE_INVENTORY_FILE")
+                    self._send(200, read_inventory(inventory_path) if inventory_path else read_inventory())
+                    return
                 if path == "/api/v2/watchdog/status":
                     from watchdog_status import read_status
                     self._send(200, read_status())
