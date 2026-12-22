@@ -108,3 +108,16 @@ readiness, not that editorial content exists, is accurate, or is rights-cleared.
 Redirects, malformed timestamps, duplicate scheduled occurrences, private fields, and non-
 Malayalam news entries fail closed. The probe sends no operator token and does
 not echo URLs or feed content in its report.
+
+
+## Fresh public-audio watchdog requirement
+
+Full operational acceptance now requires a separate, fresh watchdog status
+snapshot in addition to the incident-source timeline. The watchdog must be
+available, not stale, in the `healthy` state, and its last probe must affirm
+successful audio decoding and silence analysis. A readable historical event
+log alone is not evidence that the listener stream is healthy now. The report
+stores only a small allowlisted status summary; it never copies listener URLs,
+FFmpeg command lines, credentials, or raw watchdog diagnostics. The watchdog
+must be running on the RF983-controlled host and its status file must be
+updated within the configured `RF983_WATCHDOG_STATUS_MAX_AGE` window.
