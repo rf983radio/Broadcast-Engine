@@ -263,7 +263,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             self.assertEqual(gate_call[gate_call.index("--max-age-hours") + 1], "24")
             self.assertEqual(audio_call[audio_call.index("--duration") + 1], "3600")
 
-    def test_long_sequential_evidence_run_uses_bounded_freshness_window(self):
+    def test_near_day_audio_decode_accounts_for_default_producer_timeouts(self):
         with tempfile.TemporaryDirectory() as root:
             media = Path(root) / "media"; media.mkdir(); output = Path(root) / "evidence"
             def fake(command, env, timeout, stdout=None):
@@ -286,12 +286,40 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                     env=_release_env(root))
             gate_call = next(call.args[0] for call in call.call_args_list
                              if Path(call.args[0][1]).name == "production_gate.py")
-            # The longest sequential producers can take just under 49 hours;
-            # the gate allows 50 hours so the earliest evidence remains fresh.
+            # With the default 300-second soak, the configured producers can
+            # take just over 48 hours; the gate allows 50 hours for the earliest report.
             self.assertEqual(gate_call[gate_call.index("--max-age-hours") + 1], "50")
             audio_call = next(call.args[0] for call in call.call_args_list
                               if Path(call.args[0][1]).name == "audio_stream_probe.py")
             self.assertEqual(audio_call[audio_call.index("--timeout") + 1], "86380")
+
+    def test_maximum_soak_and_audio_use_their_combined_freshness_window(self):
+        with tempfile.TemporaryDirectory() as root:
+            media = Path(root) / "media"; media.mkdir(); output = Path(root) / "evidence"
+            def fake(command, env, timeout, stdout=None):
+                name = Path(command[1]).name
+                if name == "host_acceptance.py":
+                    stdout.write(json.dumps({"ok": True, "checks": []})); return 0
+                if name == "content_governance_preflight.py":
+                    stdout.write(json.dumps({"ok": True, "checked": 1, "failures": []})); return 0
+                if name == "production_gate.py":
+                    decision = {"schema_version": 3, "decision": "GO", "ok": True,
+                                "checks": [{"name": item, "ok": True} for item in (
+                                    "host_acceptance", "independent_monitor", "continuous_stream_soak",
+                                    "concurrent_listener_smoke", "media_decode_audit", "broadcast_rights_clearance",
+                                    "public_audio_decode", "content_governance_clearance")]}
+                    _write_json(Path(command[command.index("--report") + 1]), decision); return 0
+                flag = "--json-out" if "--json-out" in command else "--report"
+                _write_json(Path(command[command.index(flag) + 1]), {"ok": True}); return 0
+            with patch("release_evidence_runner._run", side_effect=fake) as call:
+                run_release_checks(stream_url="https://radio.rf983.in/stream", media_root=media,
+                    output_dir=output, soak_seconds=86400, audio_seconds=86365,
+                    command_timeout=86400, env=_release_env(root))
+            gate_call = next(call.args[0] for call in call.call_args_list
+                             if Path(call.args[0][1]).name == "production_gate.py")
+            # Maximum supported soak and audio windows require a 74-hour
+            # freshness allowance after bounded sequential producer timeouts.
+            self.assertEqual(gate_call[gate_call.index("--max-age-hours") + 1], "74")
 
     def test_zero_exit_with_malformed_go_report_is_rejected(self):
         with tempfile.TemporaryDirectory() as root:
