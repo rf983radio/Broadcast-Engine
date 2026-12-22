@@ -1,4 +1,6 @@
+import hashlib
 import json
+import os
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -11,14 +13,23 @@ from cloud.ops.release_readiness import (
 
 class ReleaseReadinessTests(unittest.TestCase):
     def test_compose_json_lines_parse_all_services(self):
-        raw = "\n".join(json.dumps({"Service": name, "State": "running"})
+        raw = "\n".join(json.dumps({"Service": name, "State": "running", "Health": "healthy"})
                          for name in ("database", "redis", "nextcloud", "cron"))
         states = parse_compose_services(raw)
         self.assertEqual(set(states), {"database", "redis", "nextcloud", "cron"})
-        self.assertTrue(all(value == "running" for value in states.values()))
+        self.assertTrue(all(value["state"] == "running" for value in states.values()))
+
+    def test_compose_parser_retains_unhealthy_state(self):
+        states = parse_compose_services(json.dumps({"Service": "database", "State": "running", "Health": "unhealthy"}))
+        self.assertEqual(states["database"]["health"], "unhealthy")
 
     def test_compose_parser_ignores_empty_lines(self):
         self.assertEqual(parse_compose_services("\n"), {})
+
+    def _make_backup(self, root: Path, name: str = "database.sql", data: bytes = b"sample") -> None:
+        (root / name).write_bytes(data)
+        digest = hashlib.sha256(data).hexdigest()
+        (root / "SHA256SUMS").write_text(f"{digest}  {name}\n", encoding="utf-8")
 
     def test_backup_requires_manifest(self):
         with TemporaryDirectory() as folder:
@@ -27,16 +38,49 @@ class ReleaseReadinessTests(unittest.TestCase):
         self.assertIn("missing", message)
 
     def test_backup_rejects_tampered_file(self):
-        import hashlib
         with TemporaryDirectory() as folder:
             root = Path(folder)
-            (root / "database.sql").write_text("original", encoding="utf-8")
-            digest = hashlib.sha256(b"original").hexdigest()
-            (root / "SHA256SUMS").write_text(f"{digest}  database.sql\n", encoding="utf-8")
+            self._make_backup(root)
             (root / "database.sql").write_text("tampered", encoding="utf-8")
             passed, message = check_backup(root)
         self.assertFalse(passed)
         self.assertIn("checksum", message)
+
+    def test_backup_rejects_path_traversal(self):
+        with TemporaryDirectory() as folder, TemporaryDirectory() as outside:
+            root = Path(folder)
+            outside_file = Path(outside) / "secret"
+            outside_file.write_text("not a backup", encoding="utf-8")
+            digest = hashlib.sha256(b"not a backup").hexdigest()
+            (root / "SHA256SUMS").write_text(f"{digest}  ../secret\n", encoding="utf-8")
+            passed, message = check_backup(root)
+        self.assertFalse(passed)
+        self.assertIn("unsafe path", message)
+
+    def test_backup_rejects_symlink(self):
+        if not hasattr(os, "symlink"):
+            self.skipTest("symlinks are unavailable")
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            outside = root.parent / (root.name + "-outside")
+            outside.write_text("external", encoding="utf-8")
+            try:
+                (root / "linked.sql").symlink_to(outside)
+                digest = hashlib.sha256(b"external").hexdigest()
+                (root / "SHA256SUMS").write_text(f"{digest}  linked.sql\n", encoding="utf-8")
+                passed, message = check_backup(root)
+                self.assertFalse(passed)
+                self.assertIn("symbolic link", message)
+            finally:
+                outside.unlink(missing_ok=True)
+
+    def test_backup_rejects_empty_manifest(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "SHA256SUMS").write_text("", encoding="utf-8")
+            passed, message = check_backup(root)
+        self.assertFalse(passed)
+        self.assertIn("no files", message)
 
     def test_http_reports_unreachable_without_leaking_exception(self):
         with patch("cloud.ops.release_readiness.urlopen", side_effect=OSError("secret-host detail")):
