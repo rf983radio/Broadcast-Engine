@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101827"><meta name="description" content="RF983 CLOUD — private file workspace">
+<title>RF983 CLOUD</title><link rel="stylesheet" href="styles.css">
+<script defer src="config.js"></script><script defer src="app.js"></script>
+</head>
+<body>
+<header class="topbar"><a class="brand" href="./" aria-label="RF983 CLOUD home"><span class="brand-mark">RF</span><span>RF983 <b>CLOUD</b></span></a><span class="environment" id="environment-label">SELF-HOSTED PLATFORM</span></header>
+<main class="shell">
+<section class="hero"><div><p class="eyebrow">YOUR FILES. YOUR INFRASTRUCTURE.</p><h1>Welcome to <span>RF983 CLOUD</span></h1><p class="lede">A private workspace built around RF983-controlled infrastructure.</p></div><div class="status" id="platform-status" role="status"><span class="status-dot"></span><span>Not connected</span></div></section>
+<section class="grid" aria-label="Cloud services">
+<article class="panel primary"><div class="panel-icon" aria-hidden="true">▤</div><p class="eyebrow">FILE WORKSPACE</p><h2>Your files, organised.</h2><p>Open the Nextcloud workspace when an RF983 instance has been configured.</p><a class="action" id="workspace-link" href="#" aria-disabled="true">Workspace not configured</a></article>
+<article class="panel"><div class="panel-icon" aria-hidden="true">◉</div><p class="eyebrow">STORAGE</p><h2>Capacity overview</h2><p class="metric" id="storage-value">Not available</p><p class="muted">Metrics appear only after a trusted RF983 API is connected.</p></article>
+<article class="panel"><div class="panel-icon" aria-hidden="true">⛨</div><p class="eyebrow">PROTECTION</p><h2>Backup status</h2><p class="metric" id="backup-value">Not verified</p><p class="muted">A backup is not accepted until a restore has been tested.</p></article>
+<article class="panel"><div class="panel-icon" aria-hidden="true">⌘</div><p class="eyebrow">CONTROL PLANE</p><h2>RF983 services</h2><p class="metric" id="api-value">API not connected</p><p class="muted">No service health is inferred from this static page.</p></article>
+</section>
+<section class="notice" aria-labelledby="notice-title"><div class="notice-symbol" aria-hidden="true">i</div><div><h2 id="notice-title">Platform setup required</h2><p>This console is a user-interface foundation. It does not create a server, storage volume, account or public cloud. Configure an RF983-controlled Linux host and Nextcloud before enabling workspace access.</p></div></section>
+<footer><span>RF983 CLOUD</span><span>Self-hosted by design · <a href="../README.md">Operations guide</a></span></footer>
+</main></body></html>
