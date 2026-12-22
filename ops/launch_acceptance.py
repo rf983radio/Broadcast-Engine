@@ -127,6 +127,16 @@ def run_launch_acceptance(
         raise ValueError("launch audio_seconds must be between 30 and 86365")
 
     environment = dict(os.environ if env is None else env)
+    # The public listener must be identical for the browser/launch runner and
+    # the independent monitor/watchdog. Otherwise one subsystem could verify
+    # a different mount from the one listeners actually hear.
+    launch_stream_url = environment.get("STREAM_URL", "").strip()
+    monitored_stream_url = environment.get("RF983_PUBLIC_STREAM_URL", "").strip()
+    if monitored_stream_url and monitored_stream_url != launch_stream_url:
+        raise ValueError(
+            "RF983_PUBLIC_STREAM_URL must exactly match STREAM_URL for launch acceptance"
+        )
+
     checks: list[dict] = []
 
     try:
