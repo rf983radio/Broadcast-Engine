@@ -27,6 +27,37 @@ Checks include Python version, FFmpeg/ffprobe presence, writable data and media 
 
 The stream-source check is configuration-only. It does not connect to Icecast or prove that a mount can accept audio. `--require-stream` makes missing or invalid source configuration a hard failure.
 
+### Strict December 27 production configuration gate
+
+After the RF983-controlled website, stream endpoint, Icecast source and India
+media-rights registry have been configured, run this additional fail-closed
+check on the broadcast host:
+
+```sh
+sudo -u rf983 -H bash -lc '
+  set -a
+  . /etc/rf983/rf983.env
+  set +a
+  python3 /opt/rf983/Broadcast-Engine/ops/deployment_preflight.py --production
+'
+```
+
+The production profile requires:
+- Explicit public HTTPS website origins, including the configured website origin.
+- A real public HTTPS website URL and public `/stream` listener URL; any
+  legacy `STREAM_URL` value must match the canonical listener exactly.
+- India broadcast-rights enforcement enabled, territory `IN`, and an
+  existing rights registry that is not world-accessible or group-writable.
+- A configured RF983 Cloud network interface and a complete Icecast source
+  URL. Secret-bearing source URLs are never printed.
+- The operator API remains loopback-only.
+
+The check validates configuration and registry-file protection only. It does
+not validate the legal sufficiency of licences, connect to Icecast, resolve
+DNS, test TLS, inspect whether the named network interface is present, start
+services, or prove that the public stream carries audio. Continue with the
+ordered live launch acceptance after this preflight passes.
+
 ## Security and readiness limits
 
 - Keep source credentials and operator tokens in protected environment files; never commit them.
