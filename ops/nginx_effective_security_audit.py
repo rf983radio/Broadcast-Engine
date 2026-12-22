@@ -9,53 +9,73 @@ import sys
 from pathlib import Path
 
 
+def _block_end(source: str, opening: int) -> int:
+    """Return the matching closing-brace offset, ignoring comments and quoted strings."""
+    depth = 0
+    quote = None
+    escaped = False
+    comment = False
+    for pos in range(opening, len(source)):
+        ch = source[pos]
+        if comment:
+            if ch == "\n":
+                comment = False
+            continue
+        if quote:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == quote:
+                quote = None
+            continue
+        if ch == "#":
+            comment = True
+        elif ch in ("'", '"'):
+            quote = ch
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return pos
+    raise ValueError("unbalanced Nginx configuration block")
+
+
+def _block_pattern(keyword: str) -> re.Pattern:
+    if keyword == "location":
+        # Unlike server, a location directive includes a modifier/path before "{".
+        return re.compile(r"(?m)^\s*location\s+[^{};]*\{")
+    return re.compile(r"(?m)^\s*" + re.escape(keyword) + r"\s*\{")
+
+
 def _blocks(source: str, keyword: str) -> list[str]:
     """Extract balanced Nginx blocks while ignoring braces in strings and comments."""
-    found: list[str] = []
-    if keyword == "location":
-        # A location directive includes a modifier/path before its opening brace.
-        pattern = re.compile(r"(?m)^\s*location\s+[^{};]*\{")
-    else:
-        pattern = re.compile(r"(?m)^\s*" + re.escape(keyword) + r"\s*\{")
-    for match in pattern.finditer(source):
-        start = match.end() - 1
-        depth = 0
-        quote = None
-        escaped = False
-        comment = False
-        for pos in range(start, len(source)):
-            ch = source[pos]
-            if comment:
-                if ch == "\n":
-                    comment = False
-                continue
-            if quote:
-                if escaped:
-                    escaped = False
-                elif ch == "\\":
-                    escaped = True
-                elif ch == quote:
-                    quote = None
-                continue
-            if ch == "#":
-                comment = True
-            elif ch in ("'", '"'):
-                quote = ch
-            elif ch == "{":
-                depth += 1
-            elif ch == "}":
-                depth -= 1
-                if depth == 0:
-                    found.append(source[start + 1:pos])
-                    break
-        else:
-            raise ValueError("unbalanced Nginx configuration block")
+    found = []
+    for match in _block_pattern(keyword).finditer(source):
+        opening = match.end() - 1
+        closing = _block_end(source, opening)
+        found.append(source[opening + 1:closing])
     return found
+
+
+def _strip_location_blocks(block: str) -> str:
+    """Remove complete child location blocks before checking server-level directives."""
+    pieces = []
+    cursor = 0
+    for match in _block_pattern("location").finditer(block):
+        if match.start() < cursor:
+            continue
+        closing = _block_end(block, match.end() - 1)
+        pieces.append(block[cursor:match.start()])
+        cursor = closing + 1
+    pieces.append(block[cursor:])
+    return "".join(pieces)
 
 
 def _top_level_directive(block: str, name: str, value_pattern: str) -> bool:
     """Match a directive outside nested location blocks and comments."""
-    without_locations = re.sub(r"(?s)location\s+[^;{]+\{.*?\}", "", block)
+    without_locations = _strip_location_blocks(block)
     return re.search(
         r"(?m)^\s*" + re.escape(name) + r"\s+" + value_pattern + r"\s*;",
         without_locations,
@@ -102,8 +122,10 @@ def audit_effective_config(source: str) -> dict:
             ),
         }
         for name, (pattern, description) in required_headers.items():
-            ok = any(_top_level_directive(server, "add_header", pattern.removeprefix(r"add_header\s+"))
-                     for server in tls_servers)
+            ok = any(
+                _top_level_directive(server, "add_header", pattern.removeprefix(r"add_header\s+"))
+                for server in tls_servers
+            )
             add(name, ok, description + (" is present" if ok else " is missing from the TLS server"))
 
         tls_text = "\n".join(tls_servers)
@@ -121,7 +143,10 @@ def audit_effective_config(source: str) -> dict:
                 else "required public/private route boundary is missing from the TLS server")
 
         locations = _blocks(tls_text, "location")
-        overriding = [loc for loc in locations if re.search(r"(?m)^\s*add_header\s+", loc)]
+        overriding = [
+            loc for loc in locations
+            if re.search(r"(?m)(?:^|;)\s*add_header\s+", loc)
+        ]
         add(
             "location_header_inheritance",
             not overriding,
