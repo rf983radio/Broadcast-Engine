@@ -22,7 +22,9 @@ class ProductionGateTests(unittest.TestCase):
                 {"name": "control_api", "ok": True},
                 {"name": "public_stream", "ok": True},
             ]},
-            "soak": {"generated_at": stamp, "ok": True, "duration_seconds": 360, "bytes_received": 100000},
+            "soak": {"generated_at": stamp, "ok": True, "duration_seconds": 360, "bytes_received": 100000,
+                     "http_status": 200, "content_type": "audio/mpeg", "connections": 1,
+                     "read_operations": 25, "audio_decoded": False},
             "listeners": {"generated_at": stamp, "ok": True, "attempted_listeners": 5, "successful_listeners": 5},
             "media": {"generated_at": stamp, "total": 12, "passed": 12, "failed": 0},
             "rights": {"schema_version": 1, "generated_at": stamp, "territory": "IN", "ok": True,
@@ -76,6 +78,32 @@ class ProductionGateTests(unittest.TestCase):
         result = self.evaluate()
         self.assertFalse(result["checks"][2]["ok"])
         self.assertFalse(result["checks"][3]["ok"])
+
+    def test_soak_requires_audio_content_type_and_successful_http_status(self):
+        for content_type in ("text/html", "application/json", "", None):
+            with self.subTest(content_type=content_type):
+                self.evidence["soak"]["content_type"] = content_type
+                self.assertFalse(self.evaluate()["checks"][2]["ok"])
+        self.evidence["soak"]["content_type"] = "audio/mpeg"
+        for status in (0, 199, 300, 404, True):
+            with self.subTest(status=status):
+                self.evidence["soak"]["http_status"] = status
+                self.assertFalse(self.evaluate()["checks"][2]["ok"])
+
+    def test_soak_requires_exactly_one_connection_and_positive_reads(self):
+        for connections in (0, 2, True):
+            with self.subTest(connections=connections):
+                self.evidence["soak"]["connections"] = connections
+                self.assertFalse(self.evaluate()["checks"][2]["ok"])
+        self.evidence["soak"]["connections"] = 1
+        self.evidence["soak"]["read_operations"] = 0
+        self.assertFalse(self.evaluate()["checks"][2]["ok"])
+
+    def test_soak_media_type_must_be_normalized(self):
+        for content_type in ("Audio/MPEG", " audio/mpeg", "audio/mpeg "):
+            with self.subTest(content_type=content_type):
+                self.evidence["soak"]["content_type"] = content_type
+                self.assertFalse(self.evaluate()["checks"][2]["ok"])
 
     def test_empty_or_corrupt_media_library_fails(self):
         self.evidence["media"] = {"generated_at": self.now.isoformat(), "total": 0, "passed": 0, "failed": 0}
