@@ -450,3 +450,14 @@ The default two-hour freshness window and strict report consistency checks
 prevent a stale or contradictory GO report from being reused at cutover.
 This is a read-only final-decision guard, not a replacement for live
 acceptance. See [Launch-day evidence gate](LAUNCH-DAY-EVIDENCE-GATE.md).
+
+
+## Boot service activation audit
+
+After manually enabling the RF983 services on the actual Linux host, run
+`python3 ops/service_activation_audit.py --json`. This read-only, bounded
+check requires the four RF983 daemons plus local Icecast and Nginx to be
+enabled at boot and currently running. It never changes service state.
+A pass is point-in-time only; complete the separate public website/API/audio
+and sustained-stream acceptance checks before any broadcast. See
+[Host service activation audit](SERVICE-ACTIVATION-AUDIT.md).
