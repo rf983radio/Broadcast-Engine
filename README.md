@@ -6,6 +6,16 @@ RF983 RADIO's runtime must use only servers and infrastructure owned or directly
 
 See [Self-hosted infrastructure blueprint](docs/self-hosted-infrastructure.md), [Self-hosted deployment](ops/SELF-HOSTED-DEPLOYMENT.md), [Linux deployment guide](ops/DEPLOYMENT.md) and [Host bootstrap](ops/HOST-BOOTSTRAP.md). Nginx configuration is an example only and requires host-specific security review.
 
+## Part 5 content and broadcasting governance
+
+Part 5 documentation is now available on the `part5-content-governance` branch:
+- [Music, Malayalam news and broadcasting operations](docs/part5-content-governance.md)
+- [Part 5 ↔ Part 4 ↔ Part 6 integration contract](docs/part5-part4-part6-contract.md)
+- [Part 5 test plan and launch gates](docs/part5-test-plan.md)
+- [Daily broadcast operations record](docs/part5-daily-operations-template.md)
+
+These are proposed governance and integration specifications, not proof of rights approvals, news-source permissions, implemented tests or launch readiness. Live broadcasting remains prohibited until the release gates are approved and passed.
+
 ## Part 2 development status
 
 The repository contains a dependency-free operator control API, SQLite automation domain and an FFmpeg/Icecast continuous playout runtime. The runtime can publish when a real Icecast source and valid media library are configured; this repository does not provision the Icecast server, credentials, cloud host or public listener endpoint.
