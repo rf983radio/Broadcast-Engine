@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
 """Fail-closed readiness checks for the RF983 single-source playout service."""
 from __future__ import annotations
-import json, os, re, shutil, sqlite3, stat, subprocess
+import json, os, re, shutil, sqlite3, stat, subprocess, sys
 from pathlib import Path
+from datetime import datetime, timezone
 from urllib.parse import urlsplit
+
+ENGINE = Path(__file__).resolve().parents[1] / "engine"
+if str(ENGINE) not in sys.path:
+    sys.path.insert(0, str(ENGINE))
 
 AUDIO_EXTENSIONS = {".mp3", ".ogg", ".opus", ".flac", ".wav", ".m4a", ".aac"}
 
@@ -90,6 +95,53 @@ def _rights_preflight(env: dict[str, str], database: Path) -> list[dict]:
     ))
     return checks
 
+def _content_governance_preflight(env: dict[str, str], database: Path,
+                                   media_root: Path) -> list[dict]:
+    """Require Part 5 approval for every enabled music/news catalogue item."""
+    truthy = {"1", "true", "yes", "on"}
+    enabled = env.get("RF983_REQUIRE_CONTENT_GOVERNANCE", "").strip().lower() in truthy
+    checks = [_result(
+        "content_governance_enforcement_enabled", enabled,
+        "Runtime Part 5 content-governance enforcement is explicitly enabled"
+        if enabled else
+        "RF983_REQUIRE_CONTENT_GOVERNANCE must be explicitly enabled before playout",
+    )]
+    territory = env.get("RF983_MEDIA_RIGHTS_TERRITORY", "IN").strip().upper()
+    territory_ok = bool(re.fullmatch(r"[A-Z]{2}", territory))
+    checks.append(_result(
+        "content_governance_inputs", territory_ok and database.is_file() and media_root.is_dir(),
+        "Automation database, media root and two-letter territory are available"
+        if territory_ok and database.is_file() and media_root.is_dir()
+        else "Content governance requires the configured automation database, media root and two-letter territory",
+    ))
+    clearance = False
+    if enabled and territory_ok and database.is_file() and media_root.is_dir():
+        try:
+            from content_governance import ContentGovernanceStore
+            report = ContentGovernanceStore(
+                database, media_root, initialize_schema=False
+            ).audit_catalogue(territory=territory, at=datetime.now(timezone.utc).isoformat())
+            checked = report.get("checked") if isinstance(report, dict) else None
+            failures = report.get("failures") if isinstance(report, dict) else None
+            checked_assets = report.get("checked_assets") if isinstance(report, dict) else None
+            clearance = (
+                report.get("ok") is True
+                and report.get("territory") == territory
+                and isinstance(checked, int) and not isinstance(checked, bool) and checked > 0
+                and failures == []
+                and isinstance(checked_assets, list) and len(checked_assets) == checked
+            )
+        except Exception:
+            clearance = False
+    checks.append(_result(
+        "content_governance_clearance", clearance,
+        "Every enabled music and Malayalam news item has current Part 5 approval"
+        if clearance else
+        "Part 5 content audit failed, was unavailable, or did not clear every enabled catalogue item",
+    ))
+    return checks
+
+
 def run_preflight(env: dict[str, str] | None = None, *, which=shutil.which,
                   run=subprocess.run) -> dict:
     env = dict(os.environ if env is None else env)
@@ -142,6 +194,7 @@ def run_preflight(env: dict[str, str] | None = None, *, which=shutil.which,
         "Media root directory exists" if media_ok else "Configured media root directory does not exist"))
 
     checks.extend(_rights_preflight(env, database))
+    checks.extend(_content_governance_preflight(env, database, media_root))
 
     playlist_ok = False
     media_items_ok = False
