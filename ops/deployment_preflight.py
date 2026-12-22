@@ -39,7 +39,7 @@ def _valid_public_origin(value: str) -> bool:
             local = address.is_loopback
             if not local and not address.is_global:
                 return False
-        else:
+        elif not local:
             try:
                 ascii_host = host.encode("idna").decode("ascii")
             except UnicodeError:
