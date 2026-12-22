@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import stat
 import sys
 from datetime import datetime, timezone
@@ -148,13 +149,32 @@ def _read_report(path: Path) -> object:
     for part in (path, *path.parents):
         if part.is_symlink():
             raise ValueError("report path must not contain symbolic links")
-    info = path.stat()
-    if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_REPORT_BYTES:
-        raise ValueError("report must be a regular file no larger than 1 MiB")
-    with path.open("rb") as handle:
-        raw = handle.read(MAX_REPORT_BYTES + 1)
-    if len(raw) > MAX_REPORT_BYTES:
-        raise ValueError("report exceeds the 1 MiB safety limit")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    descriptor = os.open(path, flags)
+    try:
+        before = os.fstat(descriptor)
+        if not stat.S_ISREG(before.st_mode):
+            raise ValueError("report must be a regular file")
+        if before.st_size > MAX_REPORT_BYTES:
+            raise ValueError("report must be no larger than 1 MiB")
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            chunk = os.read(descriptor, min(65536, MAX_REPORT_BYTES + 1 - total))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+            if total > MAX_REPORT_BYTES:
+                raise ValueError("report exceeds the 1 MiB safety limit")
+        after = os.fstat(descriptor)
+        before_state = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns)
+        after_state = (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)
+        if before_state != after_state or total != before.st_size:
+            raise ValueError("report changed while it was being read")
+        raw = b"".join(chunks)
+    finally:
+        os.close(descriptor)
     value = json.loads(raw.decode("utf-8"))
     if not isinstance(value, dict):
         raise ValueError("report must contain a JSON object")
