@@ -93,6 +93,18 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
         evidence = Path(result["evidence_directory"]) / "host-clock-sync.json"
         self.assertFalse(json.loads(evidence.read_text())["ok"])
 
+
+    def test_clock_audit_exception_fails_closed_without_leaking_details(self):
+        def broken():
+            raise RuntimeError("private host details")
+        result = self.run_gate(clock_sync_fn=broken)
+        self.assertEqual(result["decision"], "NO_GO")
+        self.assertEqual(self.release.call_count, 0)
+        evidence = Path(result["evidence_directory"]) / "host-clock-sync.json"
+        report = json.loads(evidence.read_text())
+        self.assertFalse(report["ok"])
+        self.assertNotIn("private host details", str(report))
+
     def test_runtime_rights_failure_blocks_public_release_checks(self):
         self.runtime_rights = lambda **kwargs: {
             "schema_version": 1, "ok": False,
