@@ -110,7 +110,8 @@ class LaunchAcceptanceTests(unittest.TestCase):
         operational = Mock()
         report = run_launch_acceptance(
             site_root=self.site, media_root=self.media, output_dir=self.output,
-            env={"RF983_PUBLIC_STREAM_URL": "https://public.example/stream"},
+            env={"RF983_PUBLIC_STREAM_URL": "https://public.example/stream",
+                 "RF983_PUBLIC_API_BASE_URL": "https://radio.rf983.in"},
             site_audit_fn=lambda _root: site_report(True),
             operational_fn=operational,
         )
