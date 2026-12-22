@@ -16,9 +16,11 @@ Its JSON report is atomically replaced with mode 0600 and contains only check
 names, short status messages, configuration-presence booleans and a bounded
 transition history.
 
-The history opens one incident on a healthy-to-degraded transition, updates
-the occurrence count while the same degraded state continues, and records
-recovery when all checks pass again. It retains at most 100 transitions. This
+The history opens one incident when the monitor first observes a degraded
+state, updates the occurrence count while that incident continues, and records
+recovery after a previously observed degraded state becomes healthy. An
+initial healthy sample is only a baseline and is not falsely logged as a
+recovery. It retains at most 100 transitions. This
 is local state, not an external alerting or paging service.
 
 ## Configuration
