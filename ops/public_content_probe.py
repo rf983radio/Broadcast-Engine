@@ -95,7 +95,7 @@ def _validate_feed(payload: object, expected_kind: str,
         item_end = _aware_timestamp(item["end_at"])
         if item_start is None or item_end is None or item_end <= item_start:
             return False, "public feed item timestamps must be ordered and timezone-aware"
-        occurrence_key = (item_id, item_start.isoformat())
+        occurrence_key = (item_id, item_start.astimezone(timezone.utc).isoformat())
         if occurrence_key in seen_occurrences:
             return False, "public feed contains a duplicate scheduled occurrence"
         seen_occurrences.add(occurrence_key)
@@ -103,9 +103,12 @@ def _validate_feed(payload: object, expected_kind: str,
         if not isinstance(zone, str) or not zone.strip() or len(zone) > 64:
             return False, "public feed item timezone is invalid"
         try:
-            ZoneInfo(zone)
+            item_zone = ZoneInfo(zone)
         except (ZoneInfoNotFoundError, ValueError):
             return False, "public feed item timezone is not a valid IANA zone"
+        if (item_start.astimezone(item_zone).utcoffset() != item_start.utcoffset()
+                or item_end.astimezone(item_zone).utcoffset() != item_end.utcoffset()):
+            return False, "public feed timestamp offsets do not match the declared IANA timezone"
         if item_start < start or item_end > end:
             return False, "public feed item falls outside the declared feed range"
         if requested_start is not None and item_start < requested_start:
