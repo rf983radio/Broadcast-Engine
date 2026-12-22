@@ -17,6 +17,8 @@ from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
 
+from website_release_manifest import verify_manifest
+
 _URL_RE = re.compile(r"url\(\s*(['\"]?)(.*?)\1\s*\)", re.IGNORECASE)
 _IMPORT_RE = re.compile(r"@import\s+(?:url\(\s*)?(['\"])(.*?)\1", re.IGNORECASE)
 _SECRET_KEY_RE = re.compile(
@@ -173,6 +175,16 @@ def audit_site(site_root: Path, *, expected_stream_url: str | None = None) -> di
         add("website_resource_integrity", False, "resource graph cannot be fully checked until required files exist")
         add("public_endpoint_configuration", False, "configuration cannot be checked until config.js exists")
         return _report(checks)
+
+    manifest_report = verify_manifest(root)
+    manifest_checks = manifest_report.get("checks", [])
+    manifest_ok = bool(manifest_report.get("ok")) and isinstance(manifest_checks, list)
+    add(
+        "website_release_manifest_integrity",
+        manifest_ok,
+        "deployed website files match the recorded release snapshot"
+        if manifest_ok else "release manifest is missing, malformed, unsafe or does not match deployed files",
+    )
 
     index = (root / "index.html").read_text(encoding="utf-8")
     config = (root / "config.js").read_text(encoding="utf-8")

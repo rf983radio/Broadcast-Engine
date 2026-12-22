@@ -49,6 +49,30 @@ streamUrl and the HTTPS API origin for apiBaseUrl. Never put the Icecast
 source password, operator token, private API credentials or other secrets in
 config.js; browser-delivered files are public.
 
+## Release snapshot integrity
+
+The deployment audit now requires `rf983-release-manifest.json` in the document
+root. Create it after copying the website files and applying the host-specific
+public endpoint configuration. Supply the full source commit SHA from the
+controlled RF983-Radio checkout used for that deployment:
+
+~~~sh
+SOURCE_REVISION=$(git -C /opt/rf983/RF983-Radio rev-parse HEAD)
+python3 /opt/rf983/Broadcast-Engine/ops/website_release_manifest.py \\
+  --site-root /var/www/rf983 --write --source-revision "$SOURCE_REVISION"
+python3 /opt/rf983/Broadcast-Engine/ops/website_release_manifest.py \\
+  --site-root /var/www/rf983 --verify
+~~~
+
+The manifest records every regular file below the document root (except the
+manifest itself), its byte count and SHA-256 digest. Verification rejects
+missing, changed, extra, symlinked or unsafe files. Recreate the manifest only
+for an intentional deployment update, then rerun the static deployment audit.
+The source revision is operator-supplied metadata: the manifest detects drift
+from the recorded snapshot, but is not a digital signature and does not prove
+the original copy came from that Git commit. Keep the deployment directory
+write-protected from the web-server account.
+
 ## Limits
 
 This static audit does not resolve DNS, contact either endpoint, prove domain

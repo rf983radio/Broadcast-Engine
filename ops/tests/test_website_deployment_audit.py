@@ -7,6 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from website_deployment_audit import audit_site
+from website_release_manifest import write_manifest
 
 
 class WebsiteDeploymentAuditTests(unittest.TestCase):
@@ -29,6 +30,7 @@ class WebsiteDeploymentAuditTests(unittest.TestCase):
         (self.root / "manifest.webmanifest").write_text("{}", encoding="utf-8")
         (self.root / "app.js").write_text("void 0;", encoding="utf-8")
         self.write_config()
+        write_manifest(self.root, "a" * 40)
 
     def tearDown(self):
         self.temp.cleanup()
@@ -167,6 +169,7 @@ class WebsiteDeploymentAuditTests(unittest.TestCase):
             'body { background: url("data:image/svg+xml,%3Csvg/%3E"); }',
             encoding="utf-8",
         )
+        write_manifest(self.root, "a" * 40)
         self.assertTrue(audit_site(self.root)["ok"])
 
     def test_symlinked_asset_is_rejected(self):
