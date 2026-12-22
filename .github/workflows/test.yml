@@ -2,7 +2,7 @@ name: Broadcast Engine tests
 
 on:
   push:
-    branches: [main, feat/rf983-cloud-foundation]
+    branches: [main, 'feat/rf983-cloud-*']
   pull_request:
     branches: [main]
 
