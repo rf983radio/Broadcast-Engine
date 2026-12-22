@@ -96,6 +96,17 @@ class RecoveryControllerTests(unittest.TestCase):
         self.assertEqual(calls, [])
         self.assertFalse(self.state.exists())
 
+    def test_automatic_recovery_never_restarts_inactive_service(self):
+        runner, calls = self.runner_for(active="inactive")
+        report = run_controller(apply=True, automatic=True,
+                                auto_recovery_enabled=True,
+                                state_path=self.state, lock_path=self.lock,
+                                now_fn=lambda: 1000, runner=runner)
+        self.assertEqual(report["reason"], "inactive_service_not_auto_restarted")
+        self.assertEqual(report["action"], "none")
+        self.assertEqual(len(calls), 1)
+        self.assertFalse(self.state.exists())
+
     def test_opted_in_automatic_recovery_restarts_only_failed_playout(self):
         runner, calls = self.runner_for(active="failed")
         report = run_controller(apply=True, automatic=True,
