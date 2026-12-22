@@ -89,3 +89,17 @@ validity of agreements, domain ownership, long-term capacity or zero-cost
 hosting. Never fabricate evidence or reuse stale reports. Re-run against the
 actual deployed website, target host, cleared catalogue and public stream
 immediately before launch. A passing CI suite alone is not a production GO.
+
+
+## Public schedule and Malayalam-news feed contract gate
+
+The ordered launch runner now probes both public content endpoints after the
+`/api/live` contract and before expensive operational acceptance. It requests
+an HTTPS read-only seven-day window and requires HTTP 200, JSON content, bounded
+responses, a valid range, and well-formed schedule/news items. Programme items
+must be `programme`; news items must be Malayalam (`ml`). Empty feeds are valid
+before programmes or bulletins are published; the gate proves endpoint/schema
+readiness, not that editorial content exists, is accurate, or is rights-cleared.
+Redirects, malformed timestamps, duplicate IDs, private fields, and non-
+Malayalam news entries fail closed. The probe sends no operator token and does
+not echo URLs or feed content in its report.
