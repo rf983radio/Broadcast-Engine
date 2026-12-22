@@ -8,13 +8,24 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from playout import (decoder_command, encoder_command, validate_source_url,
+from playout import (decoder_command, encoder_command, validate_source_url, ProcessLock,
                      validate_media_for_playout, should_record_failed_music_attempt,
                      read_decoder_chunk, DecoderStallError,
                      record_failed_music_attempt, validate_media_rights_for_playout)
 
 
 class PlayoutCommandTests(unittest.TestCase):
+    def test_process_lock_prevents_two_local_publishers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            lock_path = Path(directory) / "playout.lock"
+            with ProcessLock(lock_path):
+                with self.assertRaises(RuntimeError):
+                    with ProcessLock(lock_path):
+                        self.fail("second publisher unexpectedly acquired the lock")
+            # A clean shutdown releases the lock for a controlled restart.
+            with ProcessLock(lock_path):
+                self.assertTrue(lock_path.is_file())
+
     def test_encoder_is_one_icecast_mp3_output(self):
         url = "icecast://source:secret@example.test:8000/live"
         command = encoder_command(url)
