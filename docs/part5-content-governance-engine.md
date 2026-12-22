@@ -34,7 +34,7 @@ if not eligibility.eligible:
 # Only now hand the single approved decision to the existing output pipeline.
 ```
 
-The caller must run this check immediately before decoder/handoff, not only when a playlist is created. It must not spawn a second encoder. Until this adapter is wired into Part 4 and exercised by integration tests, this module alone does not prevent the existing playout process from selecting legacy catalogue items.
+The runtime calls this check immediately before decoder/handoff, not only when a playlist is created. It does not spawn a second encoder. When `RF983_REQUIRE_CONTENT_GOVERNANCE` is unset, the adapter remains disabled for backward-compatible development; production acceptance must prove that the setting is enabled and that every enabled/selected item has been migrated and approved.
 
 ## Trust and legal boundaries
 
