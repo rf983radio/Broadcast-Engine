@@ -77,6 +77,20 @@ class DeploymentPreflightTests(unittest.TestCase):
             env = self.valid_environment(Path(temp))
             self.assertEqual(validate_environment(env), [])
 
+
+    def test_blank_preferred_origin_falls_back_to_legacy_setting(self):
+        with tempfile.TemporaryDirectory() as temp:
+            env = self.valid_environment(Path(temp))
+            env["RF983_PUBLIC_WEB_ORIGINS"] = "   "
+            self.assertEqual(validate_environment(env), [])
+
+    def test_blank_preferred_origin_cannot_bypass_legacy_placeholder_rejection(self):
+        with tempfile.TemporaryDirectory() as temp:
+            env = self.valid_environment(Path(temp))
+            env["RF983_PUBLIC_WEB_ORIGINS"] = ""
+            env["RF983_CORS_ORIGIN"] = "https://radio.example.org"
+            self.assertTrue(any("PUBLIC_WEB_ORIGINS" in x for x in validate_environment(env)))
+
     def test_wildcard_origin_is_rejected(self):
         with tempfile.TemporaryDirectory() as temp:
             env = self.valid_environment(Path(temp))
