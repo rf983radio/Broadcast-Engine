@@ -149,7 +149,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
     def test_public_listener_requires_exact_https_stream_contract(self):
         for value in (
             "http://radio.example/stream",
-            "https://radio.rf983.in/stream",
+            "https://radio.rf983.in/live",
             "https://radio.rf983.in/stream?token=secret",
             "https://radio.rf983.in/stream#fragment",
             "https://radio.example:8443/stream",
