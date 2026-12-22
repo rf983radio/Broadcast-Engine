@@ -16,25 +16,33 @@
 - Governance changes are recorded in a local append-only audit table.
 - `decision_eligibility()` offers a single-decision check for a Part 4 pre-playout adapter.
 
-## Critical integration boundary
+## Runtime integration and required configuration
 
-This module is implemented and unit-tested in isolation, but **the current Part 4 playout loop does not yet call it**. The integration contract is:
+The Part 4 playout loop now has an optional per-decision adapter. Enable it in the private systemd environment only after all intended production assets are registered and approved:
 
-```python
-from content_governance import ContentGovernanceStore
-
-governance = ContentGovernanceStore(database_path, media_root)
-eligibility = governance.decision_eligibility(
-    decision, territory="IN", at=current_aware_timestamp.isoformat()
-)
-if not eligibility.eligible:
-    # Do not hand this decision to the decoder.
-    # Log reason_codes and request the next eligible decision.
-    ...
-# Only now hand the single approved decision to the existing output pipeline.
+```sh
+RF983_REQUIRE_CONTENT_GOVERNANCE=1
+RF983_MEDIA_RIGHTS_TERRITORY=IN
 ```
 
-The caller must run this check immediately before decoder/handoff, not only when a playlist is created. It must not spawn a second encoder. Until this adapter is wired into Part 4 and exercised by integration tests, this module alone does not prevent the existing playout process from selecting legacy catalogue items.
+The adapter runs after the existing station-wide `RF983_REQUIRE_MEDIA_RIGHTS` audit and before media decoding. For strict production operation, keep both gates enabled: the existing JSON registry checks every enabled catalogue asset, while the Part 5 SQLite registry checks the selected asset's exact media path/hash, granular rights record, source/editorial approval and news schedule. This is intentionally fail-closed; a missing or unregistered asset is blocked.
+
+Register music using the same ID as its Part 4 track ID. Register each news audio asset, then link its news item to that asset. Register a fallback file with asset ID `fallback` if fallback-path playout is used. Existing catalogue records are not grandfathered or automatically approved.
+
+The runtime calls the decision check immediately before decoder/handoff and does not spawn a second encoder. When `RF983_REQUIRE_CONTENT_GOVERNANCE` is unset, the adapter remains disabled for backward-compatible development; production acceptance must prove the setting is enabled and every enabled/selected item has been migrated and approved.
+
+## Release preflight
+
+Before launch, run the Part 5 catalogue audit against the same persistent database and media root used by Part 4:
+
+```sh
+python3 ops/content_governance_preflight.py \
+  --database /var/lib/rf983/automation.sqlite3 \
+  --media-root /var/lib/rf983/media \
+  --territory IN
+```
+
+Exit code 0 means every enabled catalogue item passed the recorded Part 5 checks. Exit code 1 means the catalogue is not cleared or the audit could not run. The preflight is a release check; the runtime per-decision gate remains the final protection at actual decoder handoff. Run the existing `ops/media_rights.py` audit and `ops/runtime_rights_acceptance.py` as separate required checks too.
 
 ## Trust and legal boundaries
 

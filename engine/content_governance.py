@@ -85,12 +85,14 @@ class ContentGovernanceStore:
     ASSET_TYPES = {"music", "news", "continuity"}
     RIGHTS_USES = {"linear_radio", "online_simulcast", "on_demand", "promotion"}
 
-    def __init__(self, database: str | Path, media_root: str | Path):
+    def __init__(self, database: str | Path, media_root: str | Path,
+                 initialize_schema: bool = True):
         self.database = Path(database)
         self.media_root = Path(media_root).resolve()
-        self.database.parent.mkdir(parents=True, exist_ok=True)
-        self.media_root.mkdir(parents=True, exist_ok=True)
-        self._init_schema()
+        if initialize_schema:
+            self.database.parent.mkdir(parents=True, exist_ok=True)
+            self.media_root.mkdir(parents=True, exist_ok=True)
+            self._init_schema()
 
     def _connect(self):
         db = sqlite3.connect(self.database, timeout=10)
@@ -321,11 +323,20 @@ class ContentGovernanceStore:
             if candidate_host != source_host and not candidate_host.endswith("." + source_host):
                 raise GovernanceError("source_url host does not match the registered source domain")
             duplicate = db.execute(
-                "SELECT news_id FROM news_items WHERE source_url=? OR lower(headline_ml)=lower(?) LIMIT 1",
-                (url, headline),
+                "SELECT news_id FROM news_items WHERE source_url=? LIMIT 1", (url,)
             ).fetchone()
-            if duplicate:
+            if not duplicate:
+                normalized = _normalise_headline(headline)
+                for existing in db.execute("SELECT news_id,headline_ml FROM news_items"):
+                    if _normalise_headline(existing["headline_ml"]) == normalized:
+                        duplicate = existing
+                        break
+            if duplicate and (not correction_of or duplicate["news_id"] != correction_of):
                 raise GovernanceError("possible_duplicate:" + duplicate["news_id"])
+            if correction_of and not db.execute(
+                "SELECT 1 FROM news_items WHERE news_id=?", (correction_of,)
+            ).fetchone():
+                raise GovernanceError("correction_of must reference an existing news item")
             db.execute("""INSERT INTO news_items
                 (news_id,asset_id,headline_ml,script_ml,source_id,source_url,source_published_at,
                  retrieved_at,evidence_ref,evidence_sha256,correction_of,created_at)
@@ -362,6 +373,11 @@ class ContentGovernanceStore:
                 raise GovernanceError("news evidence is incomplete")
             if not _is_malayalam_script(row["headline_ml"]) or not _is_malayalam_script(row["script_ml"]):
                 raise GovernanceError("news is not Malayalam-script compliant")
+            if row["correction_of"]:
+                db.execute("UPDATE news_items SET editorial_status='corrected' WHERE news_id=?",
+                           (row["correction_of"],))
+                self._audit(db, "news.corrected", row["correction_of"], editor,
+                            {"replacement_news_id": news_id})
             db.execute("""UPDATE news_items SET editorial_status='approved',editor=?,editorially_verified_at=?,
                 audio_reviewed=1,audio_reviewer=?,scheduled_start=?,scheduled_end=?,expires_at=? WHERE news_id=?""",
                 (editor, _now(), listener, start.isoformat(), end.isoformat(), expiry.isoformat(), news_id))
@@ -369,8 +385,18 @@ class ContentGovernanceStore:
                         {"audio_reviewed": True, "audio_reviewer": listener,
                          "scheduled_start": start.isoformat(), "scheduled_end": end.isoformat()})
 
+    def withdraw_news(self, news_id: str, actor: str, reason: str) -> None:
+        reason = _text(reason, "reason", 1000)
+        with self._connect() as db:
+            row = db.execute("SELECT news_id FROM news_items WHERE news_id=?", (news_id,)).fetchone()
+            if not row:
+                raise GovernanceError("unknown news_id")
+            db.execute("UPDATE news_items SET editorial_status='withdrawn' WHERE news_id=?",
+                       (news_id,))
+            self._audit(db, "news.withdrawn", news_id, actor, {"reason": reason})
+
     def news_eligibility(self, news_id: str, territory: str = "IN",
-                         at: str | None = None) -> Eligibility:
+                         at: str | None = None, check_schedule: bool = True) -> Eligibility:
         checked = _aware(at, "at") if at else datetime.now(timezone.utc)
         with self._connect() as db:
             row = db.execute("""SELECT n.*,s.identity_verified,s.reuse_basis,s.review_expires_at,s.enabled
@@ -393,14 +419,72 @@ class ContentGovernanceStore:
             reasons.append("news_source_review_expired")
         if row["expires_at"] and checked >= _aware(row["expires_at"], "expires_at"):
             reasons.append("news_item_expired")
-        if row["scheduled_start"] and checked < _aware(row["scheduled_start"], "scheduled_start"):
-            reasons.append("news_not_yet_scheduled")
-        if row["scheduled_end"] and checked >= _aware(row["scheduled_end"], "scheduled_end"):
-            reasons.append("news_schedule_ended")
+        if check_schedule:
+            if row["scheduled_start"] and checked < _aware(row["scheduled_start"], "scheduled_start"):
+                reasons.append("news_not_yet_scheduled")
+            if row["scheduled_end"] and checked >= _aware(row["scheduled_end"], "scheduled_end"):
+                reasons.append("news_schedule_ended")
         asset_result = self.eligibility(row["asset_id"], territory, "linear_radio", checked.isoformat())
         reasons.extend(asset_result.reason_codes)
         return Eligibility(not reasons, news_id, tuple(dict.fromkeys(reasons)), checked.isoformat(),
                            asset_result.rights_record_id, asset_result.file_sha256)
+
+    def audit_catalogue(self, territory: str = "IN", at: str | None = None) -> dict:
+        """Audit every enabled Part 4 track/news item before a production release."""
+        checked_at = _aware(at, "at") if at else datetime.now(timezone.utc)
+        failures = []
+        checked = []
+        try:
+            with self._connect() as db:
+                tables = {row[0] for row in db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                )}
+                required = {"tracks", "news", "content_assets", "content_rights",
+                            "news_sources", "news_items"}
+                if not required.issubset(tables):
+                    return {"ok": False, "checked": 0, "failures": [
+                        {"asset_id": None, "reason_codes": ["content_governance_schema_unavailable"]}]}
+                tracks = db.execute("SELECT id,path FROM tracks WHERE enabled=1 ORDER BY id").fetchall()
+                news = db.execute("SELECT id,media_path FROM news WHERE enabled=1 ORDER BY id").fetchall()
+        except (sqlite3.Error, OSError):
+            return {"ok": False, "checked": 0, "failures": [
+                {"asset_id": None, "reason_codes": ["automation_catalogue_unavailable"]}]}
+        if not tracks and not news:
+            failures.append({"asset_id": None, "reason_codes": ["no_enabled_catalogue_assets"]})
+        for track in tracks:
+            result = self.eligibility(track["id"], territory, "linear_radio", checked_at.isoformat())
+            with self._connect() as db:
+                asset = db.execute("SELECT media_path FROM content_assets WHERE asset_id=?",
+                                   (track["id"],)).fetchone()
+            reasons = list(result.reason_codes)
+            if not asset:
+                reasons.append("asset_not_registered")
+            elif asset["media_path"] != track["path"]:
+                reasons.append("asset_path_mismatch")
+            item = {"asset_id": track["id"], "kind": "music", "reason_codes": list(dict.fromkeys(reasons))}
+            checked.append(item)
+            if item["reason_codes"]:
+                failures.append(item)
+        for item in news:
+            with self._connect() as db:
+                record = db.execute("""SELECT a.media_path FROM news_items n
+                    JOIN content_assets a ON a.asset_id=n.asset_id WHERE n.news_id=?""",
+                    (item["id"],)).fetchone()
+            result = self.news_eligibility(item["id"], territory, checked_at.isoformat(),
+                                           check_schedule=False)
+            reasons = list(result.reason_codes)
+            if not record:
+                reasons.append("news_editorial_record_missing")
+            elif record["media_path"] != item["media_path"]:
+                reasons.append("asset_path_mismatch")
+            checked_item = {"asset_id": item["id"], "kind": "news",
+                            "reason_codes": list(dict.fromkeys(reasons))}
+            checked.append(checked_item)
+            if checked_item["reason_codes"]:
+                failures.append(checked_item)
+        return {"ok": not failures, "checked": len(checked),
+                "failures": failures, "checked_assets": checked,
+                "territory": territory.upper(), "checked_at": checked_at.isoformat()}
 
     def decision_eligibility(self, decision, territory: str = "IN",
                              at: str | None = None) -> Eligibility:
@@ -415,11 +499,26 @@ class ContentGovernanceStore:
         item_id = getattr(decision, "item_id", None)
         if not isinstance(item_id, str) or not item_id:
             return Eligibility(False, "unknown", ("invalid_play_decision",), _now())
+        decision_path = getattr(decision, "media_path", None)
+        if not isinstance(decision_path, str) or not decision_path:
+            return Eligibility(False, item_id, ("invalid_decision_media_path",), _now())
+        with self._connect() as db:
+            if kind == "news":
+                row = db.execute("""SELECT a.asset_id,a.media_path FROM news_items n
+                    JOIN content_assets a ON a.asset_id=n.asset_id WHERE n.news_id=?""",
+                    (item_id,)).fetchone()
+            elif kind in {"music", "fallback", "continuity"}:
+                row = db.execute("SELECT asset_id,media_path FROM content_assets WHERE asset_id=?",
+                                 (item_id,)).fetchone()
+            else:
+                return Eligibility(False, item_id, ("unsupported_content_kind",), _now())
+        if not row:
+            return Eligibility(False, item_id, ("asset_not_registered",), _now())
+        if Path(decision_path).as_posix() != row["media_path"]:
+            return Eligibility(False, item_id, ("asset_path_mismatch",), _now())
         if kind == "news":
             return self.news_eligibility(item_id, territory, at)
-        if kind in {"music", "fallback", "continuity"}:
-            return self.eligibility(item_id, territory, "linear_radio", at)
-        return Eligibility(False, item_id, ("unsupported_content_kind",), _now())
+        return self.eligibility(item_id, territory, "linear_radio", at)
 
     def audit_events(self, limit: int = 100) -> list[dict]:
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:

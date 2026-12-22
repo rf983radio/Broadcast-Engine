@@ -244,6 +244,27 @@ def validate_media_rights_for_playout(database: str | Path, registry_path: str |
     }
 
 
+def validate_content_governance_for_playout(database: str | Path, media_root: str | Path,
+                                              decision, territory: str = "IN") -> dict:
+    """Validate the selected asset against Part 5 before decoder handoff."""
+    try:
+        from content_governance import ContentGovernanceStore
+        registry = ContentGovernanceStore(database, media_root, initialize_schema=False)
+        result = registry.decision_eligibility(
+            decision, territory=territory,
+            at=__import__("datetime").datetime.now().astimezone().isoformat(),
+        )
+    except Exception as exc:
+        return {"ok": False, "reason": "content_governance_unavailable",
+                "reason_codes": [type(exc).__name__]}
+    return {
+        "ok": result.eligible,
+        "reason": "content_governance_passed" if result.eligible else "content_governance_rejected",
+        "reason_codes": list(result.reason_codes),
+        "rights_record_id": result.rights_record_id,
+    }
+
+
 def should_preempt_for_news(current_decision, due_items) -> bool:
     """Return true when newly due Malayalam news should interrupt current media."""
     next_news = next((item for item in due_items if item.kind == "news"), None)
@@ -354,6 +375,24 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                                       rights_errors=rights_check["errors"],
                                       restart_count=restart_count)
                     print("Playout blocked by media-rights policy; no media will be broadcast until the registry passes.", file=sys.stderr)
+                    _watchdog_sleep(max(retry_seconds, 5.0), watchdog)
+                    continue
+            require_content_governance = os.environ.get("RF983_REQUIRE_CONTENT_GOVERNANCE", "").strip().lower() in {"1", "true", "yes", "on"}
+            if require_content_governance:
+                content_check = validate_content_governance_for_playout(
+                    store.database,
+                    os.environ.get("RF983_MEDIA_ROOT", str(store.media_root)),
+                    decision,
+                    os.environ.get("RF983_MEDIA_RIGHTS_TERRITORY", "IN").strip().upper(),
+                )
+                if not content_check["ok"]:
+                    if status:
+                        status.update("recovering", item_id=decision.item_id,
+                                      title=decision.title, kind=decision.kind,
+                                      error=content_check["reason"],
+                                      content_policy_reasons=content_check["reason_codes"],
+                                      restart_count=restart_count)
+                    print("Playout blocked by Part 5 content-governance policy; no media will be decoded until approval passes.", file=sys.stderr)
                     _watchdog_sleep(max(retry_seconds, 5.0), watchdog)
                     continue
             try:

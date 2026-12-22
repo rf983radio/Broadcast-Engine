@@ -97,6 +97,37 @@ class ContentGovernanceTests(unittest.TestCase):
         after = self.store.news_eligibility(news_id, at=self.now.isoformat())
         self.assertTrue(after.eligible)
 
+    def test_release_audit_checks_every_enabled_catalogue_track(self):
+        import sqlite3
+        with sqlite3.connect(self.store.database) as db:
+            db.execute("CREATE TABLE tracks(id TEXT,path TEXT,enabled INTEGER)")
+            db.execute("CREATE TABLE news(id TEXT,media_path TEXT,enabled INTEGER)")
+            db.execute("INSERT INTO tracks VALUES(?,?,1)", (self.song["asset_id"], "song.mp3"))
+        report = self.store.audit_catalogue(at=self.now.isoformat())
+        self.assertTrue(report["ok"])
+        self.assertEqual(report["checked"], 1)
+
+    def test_release_audit_rejects_unregistered_enabled_news(self):
+        import sqlite3
+        with sqlite3.connect(self.store.database) as db:
+            db.execute("CREATE TABLE tracks(id TEXT,path TEXT,enabled INTEGER)")
+            db.execute("CREATE TABLE news(id TEXT,media_path TEXT,enabled INTEGER)")
+            db.execute("INSERT INTO tracks VALUES(?,?,1)", (self.song["asset_id"], "song.mp3"))
+            db.execute("INSERT INTO news VALUES(?,?,1)", ("news-not-approved", "news.mp3"))
+        report = self.store.audit_catalogue(at=self.now.isoformat())
+        self.assertFalse(report["ok"])
+        self.assertTrue(any("news_not_registered" in x["reason_codes"] or
+                            "editorial_approval_missing" in x["reason_codes"]
+                            for x in report["failures"]))
+
+    def test_final_decision_gate_rejects_path_mismatch(self):
+        from types import SimpleNamespace
+        decision = SimpleNamespace(kind="music", item_id=self.song["asset_id"],
+                                   media_path="other-file.mp3")
+        result = self.store.decision_eligibility(decision)
+        self.assertFalse(result.eligible)
+        self.assertIn("asset_path_mismatch", result.reason_codes)
+
     def test_news_source_url_must_match_registered_domain(self):
         source = self.store.register_news_source("Publisher", "https://news.example.org", "primary",
             True, "permission ref", "editor", (self.now + timedelta(days=2)).isoformat())
@@ -108,9 +139,9 @@ class ContentGovernanceTests(unittest.TestCase):
 
     def test_final_decision_gate_requires_registered_rights(self):
         from types import SimpleNamespace
-        decision = SimpleNamespace(kind="music", item_id=self.song["asset_id"])
+        decision = SimpleNamespace(kind="music", item_id=self.song["asset_id"], media_path="song.mp3")
         self.assertTrue(self.store.decision_eligibility(decision).eligible)
-        unknown = SimpleNamespace(kind="music", item_id="not-registered")
+        unknown = SimpleNamespace(kind="music", item_id="not-registered", media_path="song.mp3")
         self.assertFalse(self.store.decision_eligibility(unknown).eligible)
 
     def test_duplicate_source_url_rejected(self):
@@ -120,6 +151,38 @@ class ContentGovernanceTests(unittest.TestCase):
                 "കേരളത്തിൽ പുതിയ അറിയിപ്പ് പ്രസിദ്ധീകരിച്ചു.", source,
                 "https://news.example.org/releases/item-1", self.now.isoformat(),
                 "evidence/duplicate", self.evidence_hash)
+
+    def test_normalized_malayalam_headline_duplicate_is_rejected(self):
+        source, _, _ = self._news_source_and_candidate()
+        with self.assertRaisesRegex(GovernanceError, "possible_duplicate"):
+            self.store.create_news_candidate(self.news_asset["asset_id"], "കേരളത്തിലെ പ്രധാന വാർത്ത!",
+                "കേരളത്തിൽ പുതിയ അറിയിപ്പ് പ്രസിദ്ധീകരിച്ചു.", source,
+                "https://news.example.org/releases/item-2", self.now.isoformat(),
+                "evidence/item-2", self.evidence_hash, self.now.isoformat())
+
+    def test_approved_correction_invalidates_original_bulletin(self):
+        source, original, _ = self._news_source_and_candidate()
+        self.store.approve_news(original, "Editor", "Audio reviewer", self.start, self.end)
+        replacement = self.store.create_news_candidate(
+            self.news_asset["asset_id"], "കേരളത്തിലെ പ്രധാന വാർത്ത തിരുത്തൽ",
+            "കേരളത്തിൽ തിരുത്തിയ ഔദ്യോഗിക അറിയിപ്പ് പ്രസിദ്ധീകരിച്ചു.",
+            source, "https://news.example.org/releases/item-1-correction",
+            self.now.isoformat(), "evidence/correction", self.evidence_hash,
+            self.now.isoformat(), correction_of=original)
+        self.store.approve_news(replacement, "Editor", "Audio reviewer", self.start, self.end)
+        old_result = self.store.news_eligibility(original, at=self.now.isoformat())
+        new_result = self.store.news_eligibility(replacement, at=self.now.isoformat())
+        self.assertFalse(old_result.eligible)
+        self.assertIn("editorial_approval_missing", old_result.reason_codes)
+        self.assertTrue(new_result.eligible)
+
+    def test_withdrawn_news_cannot_be_played(self):
+        _, news_id, _ = self._news_source_and_candidate()
+        self.store.approve_news(news_id, "Editor", "Audio reviewer", self.start, self.end)
+        self.store.withdraw_news(news_id, "Editor", "Source correction required")
+        result = self.store.news_eligibility(news_id, at=self.now.isoformat())
+        self.assertFalse(result.eligible)
+        self.assertIn("editorial_approval_missing", result.reason_codes)
 
     def test_rights_revocation_immediately_blocks_asset(self):
         self.store.set_rights_status(self.rights, "revoked", "rights-operator")

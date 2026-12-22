@@ -8,13 +8,26 @@ See [Self-hosted infrastructure blueprint](docs/self-hosted-infrastructure.md), 
 
 ## Part 5 content and broadcasting governance
 
-Part 5 documentation is now available on the `part5-content-governance` branch:
+Part 5 specifications:
 - [Music, Malayalam news and broadcasting operations](docs/part5-content-governance.md)
 - [Part 5 ↔ Part 4 ↔ Part 6 integration contract](docs/part5-part4-part6-contract.md)
 - [Part 5 test plan and launch gates](docs/part5-test-plan.md)
-- [Daily broadcast operations record](docs/part5-daily-operations-template.md)\n- [Content governance engine implementation and integration boundary](docs/part5-content-governance-engine.md)
+- [Daily broadcast operations record](docs/part5-daily-operations-template.md)
+- [Content governance engine and runtime integration](docs/part5-content-governance-engine.md)
+- [Malayalam news candidate source register](docs/part5-news-source-register.md)
 
-These are proposed governance and integration specifications, not proof of rights approvals, news-source permissions, implemented tests or launch readiness. Live broadcasting remains prohibited until the release gates are approved and passed.
+The Part 5 SQLite content registry supports quarantine, SHA-256 integrity, granular rights/use/territory checks, Malayalam script lint, source evidence, duplicate detection, editorial/audio review and correction/withdrawal. Part 4 has an optional per-decision gate controlled by `RF983_REQUIRE_CONTENT_GOVERNANCE=1`, checked before decoder handoff. For production, enable it alongside the existing station-wide `RF983_REQUIRE_MEDIA_RIGHTS=1` gate and independently review/populate both registries. Existing catalogue entries are not automatically approved.
+
+Run the release audit against the live automation database and media root:
+
+```sh
+python3 ops/content_governance_preflight.py \
+  --database /var/lib/rf983/automation.sqlite3 \
+  --media-root /var/lib/rf983/media \
+  --territory IN
+```
+
+Official news domains in the source register are candidate research channels only; no reuse or broadcast permission is claimed. Unicode checks do not prove Malayalam meaning or spoken language; human editorial and audio review remain mandatory. Documentation and tests do not constitute launch approval. Do not start live broadcasting until all Parts 1–6 release gates and target-host/listener checks pass.
 
 ## Part 2 development status
 
