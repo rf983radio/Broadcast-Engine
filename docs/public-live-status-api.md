@@ -5,8 +5,10 @@ The public website can query the broadcast engine without an operator token:
 `GET /api/live`
 
 The endpoint reads the existing atomic runtime status file written by
-`engine/playout.py` through `RuntimeStatus`. It returns a deliberately small
-allowlist: status, title, kind, item ID, `updated_at` and stale flag. The `updated_at` value is an ISO-8601 timestamp with an explicit timezone, or null when no runtime timestamp is available. It does
+`engine/playout.py` through `RuntimeStatus`. It returns only this public allowlist: `status`, `title`, `kind`, `item_id`,
+`updated_at`, `stale`, `listener_status`, `listener_verified` and
+`listener_checked_at`. The `updated_at` value is an ISO-8601 timestamp with an
+explicit timezone, or null when no runtime timestamp is available. It does not
 return PID, restart count, internal error fields, media paths or stream
 credentials.
 
