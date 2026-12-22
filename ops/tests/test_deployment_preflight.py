@@ -118,6 +118,18 @@ class DeploymentPreflightTests(unittest.TestCase):
                 env["RF983_PUBLIC_WEB_ORIGINS"] = origins
                 self.assertTrue(any("PUBLIC_WEB_ORIGINS" in x for x in validate_environment(env)))
 
+    def test_reserved_internal_domain_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temp:
+            env = self.valid_environment(Path(temp))
+            env["RF983_PUBLIC_WEB_ORIGINS"] = "https://radio.internal"
+            self.assertTrue(any("PUBLIC_WEB_ORIGINS" in x for x in validate_environment(env)))
+
+    def test_default_port_duplicate_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temp:
+            env = self.valid_environment(Path(temp))
+            env["RF983_PUBLIC_WEB_ORIGINS"] = "https://radio.example.org,https://radio.example.org:443"
+            self.assertTrue(any("PUBLIC_WEB_ORIGINS" in x for x in validate_environment(env)))
+
 
 if __name__ == "__main__":
     unittest.main()
