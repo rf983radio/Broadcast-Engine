@@ -86,6 +86,21 @@ class ContinuousMonitorTests(unittest.TestCase):
             self.assertFalse(result["ok"])
             self.assertFalse(result["configuration"]["public_stream_configured"])
 
+    def test_initial_healthy_sample_does_not_claim_a_recovery(self):
+        report = update_history(
+            {"ok": True, "status": "healthy", "checked_at": "2026-12-22T12:00:00+00:00"},
+            None,
+        )
+        self.assertEqual(report["history"], [])
+
+    def test_initial_degraded_sample_opens_an_incident(self):
+        report = update_history(
+            {"ok": False, "status": "degraded", "checked_at": "2026-12-22T12:00:00+00:00"},
+            None,
+        )
+        self.assertEqual(len(report["history"]), 1)
+        self.assertEqual(report["history"][0]["event"], "incident_opened")
+
     def test_incident_history_deduplicates_and_records_recovery(self):
         now = "2026-12-20T12:00:00+00:00"
         first = update_history({"ok": False, "status": "degraded", "checked_at": now}, None)
