@@ -12,7 +12,7 @@ Part 5 documentation is now available on the `part5-content-governance` branch:
 - [Music, Malayalam news and broadcasting operations](docs/part5-content-governance.md)
 - [Part 5 ↔ Part 4 ↔ Part 6 integration contract](docs/part5-part4-part6-contract.md)
 - [Part 5 test plan and launch gates](docs/part5-test-plan.md)
-- [Daily broadcast operations record](docs/part5-daily-operations-template.md)
+- [Daily broadcast operations record](docs/part5-daily-operations-template.md)\n- [Content governance engine implementation and integration boundary](docs/part5-content-governance-engine.md)
 
 These are proposed governance and integration specifications, not proof of rights approvals, news-source permissions, implemented tests or launch readiness. Live broadcasting remains prohibited until the release gates are approved and passed.
 
