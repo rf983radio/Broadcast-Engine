@@ -15,10 +15,20 @@ Part 5 specifications:
 - [Daily broadcast operations record](docs/part5-daily-operations-template.md)
 - [Content governance engine and runtime integration](docs/part5-content-governance-engine.md)
 - [Malayalam news candidate source register](docs/part5-news-source-register.md)
+- [Rights and news expiry watch](docs/part5-expiry-watch.md)
 
 The Part 5 SQLite content registry supports quarantine, SHA-256 integrity, granular rights/use/territory checks, Malayalam script lint, source evidence, duplicate detection, editorial/audio review and correction/withdrawal. Part 4 has an optional per-decision gate controlled by `RF983_REQUIRE_CONTENT_GOVERNANCE=1`, checked before decoder handoff. For production, enable it alongside the existing station-wide `RF983_REQUIRE_MEDIA_RIGHTS=1` gate and independently review/populate both registries. Existing catalogue entries are not automatically approved.
 
-Use `ops/content_governance_admin.py` for local asset, rights and Malayalam-news records. Run the release audit against the live automation database and media root:
+Use `ops/content_governance_admin.py` for local asset, rights and Malayalam-news records.
+
+Run the read-only rights/news expiry watch before daily schedule publication:
+
+```sh
+python3 ops/content_governance_expiry_report.py \\
+  --database /var/lib/rf983/automation.sqlite3 \\
+  --within-days 14
+```
+ Run the release audit against the live automation database and media root:
 
 ```sh
 python3 ops/content_governance_preflight.py \
