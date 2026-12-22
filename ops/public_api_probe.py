@@ -13,7 +13,7 @@ import sys
 from typing import Callable
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPSHandler, HTTPRedirectHandler, Request, build_opener
 
 _MAX_BODY = 64 * 1024
 _ALLOWED_FIELDS = {
@@ -102,7 +102,7 @@ def probe_public_api(
     }, method="GET")
     try:
         if opener_factory is None:
-            opener = build_opener(_NoRedirect(), __import__("urllib.request", fromlist=["HTTPSHandler"]).HTTPSHandler(context=ssl.create_default_context()))
+            opener = build_opener(_NoRedirect(), HTTPSHandler(context=ssl.create_default_context()))
         else:
             opener = opener_factory()
         with opener.open(request, timeout=timeout) as response:
