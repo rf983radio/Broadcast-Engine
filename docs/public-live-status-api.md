@@ -28,6 +28,13 @@ The response also includes three independent-listener fields:
 
 The launch probe validates `listener_checked_at` as a timezone-aware ISO-8601 timestamp or null. It also requires `listener_verified` to be true exactly when `listener_status` is `healthy`; contradictory combinations fail the public API contract gate.
 
+For the final launch gate, a structurally valid API response is not enough:
+the public probe also requires `status` to be `playing`, `stale` to be false,
+both playout and listener timestamps to be present, and the independent listener
+watchdog to report `healthy` with `listener_verified=true`. Offline or stale
+states remain valid API contract states for normal website display, but they
+cannot pass the final launch acceptance gate.
+
 The listener fields come from the credential-safe watchdog status reader. A
 missing, stale, malformed or non-decoding report fails closed to unverified.
 The public response never includes the listener URL, source credentials,
