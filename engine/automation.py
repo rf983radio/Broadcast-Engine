@@ -213,11 +213,17 @@ class AutomationStore:
                       programme_id: str | None = None,
                       audit_event: tuple | None = None) -> str:
         title = self._text(title, "programme title")
+        if not isinstance(description, str):
+            raise AutomationError("programme description must be text")
+        if playlist_id is not None:
+            playlist_id = self._text(playlist_id, "playlist_id", 128)
+        if programme_id is not None:
+            programme_id = self._text(programme_id, "programme_id", 128)
         try:
             zone = ZoneInfo(timezone_name)
             start = datetime.fromisoformat(start_at)
             end = datetime.fromisoformat(end_at)
-        except (ValueError, ZoneInfoNotFoundError) as exc:
+        except (TypeError, ValueError, ZoneInfoNotFoundError) as exc:
             raise AutomationError("programme requires valid ISO timestamps and IANA timezone") from exc
         if start.tzinfo is None or end.tzinfo is None:
             raise AutomationError("programme timestamps must include timezone offsets")
@@ -228,6 +234,9 @@ class AutomationStore:
         end.astimezone(zone)
         item_id = programme_id or str(uuid.uuid4())
         with self._connect() as db:
+            if playlist_id is not None and db.execute(
+                    "SELECT 1 FROM playlists WHERE id=?", (playlist_id,)).fetchone() is None:
+                raise AutomationError("programme references an unknown playlist")
             db.execute("""INSERT INTO programmes(id,title,description,start_at,end_at,timezone,playlist_id)
                           VALUES(?,?,?,?,?,?,?)""",
                        (item_id, title, description[:1000], start.isoformat(), end.isoformat(),
@@ -270,7 +279,7 @@ class AutomationStore:
         result: list[ScheduledItem] = []
         for row in programmes:
             start, end = datetime.fromisoformat(row["start_at"]), datetime.fromisoformat(row["end_at"])
-            if start <= now <= end:
+            if start <= now < end:
                 result.append(ScheduledItem(row["id"], "programme", row["title"],
                     start.isoformat(), end.isoformat(), row["timezone"],
                     playlist_id=row["playlist_id"]))
