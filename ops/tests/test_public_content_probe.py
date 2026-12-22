@@ -86,6 +86,15 @@ class PublicContentProbeTests(unittest.TestCase):
         payload["items"][0]["kind"] = "news"
         self.assertFalse(_validate_feed(payload, "programme")[0])
 
+
+    def test_recurring_programme_may_repeat_identifier_at_distinct_times(self):
+        payload = feed("programme")
+        second = dict(payload["items"][0])
+        second["start_at"] = "2026-12-24T09:00:00+05:30"
+        second["end_at"] = "2026-12-24T10:00:00+05:30"
+        payload["items"].append(second)
+        self.assertTrue(_validate_feed(payload, "programme")[0])
+
     def test_rejects_naive_or_reversed_timestamps(self):
         payload = feed("programme")
         payload["items"][0]["start_at"] = "2026-12-23T09:00:00"
