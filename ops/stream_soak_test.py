@@ -140,7 +140,7 @@ def main() -> int:
     if args.report:
         target = Path(args.report)
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(rendered + "\\n", encoding="utf-8")
+        target.write_text(rendered + "\n", encoding="utf-8")
     if not report["ok"]:
         return 1
     return 0
