@@ -23,6 +23,8 @@ class ContentGovernancePlayoutGateTests(unittest.TestCase):
             media = root / "media"
             media.mkdir()
             (media / "song.mp3").write_bytes(b"synthetic")
+            from content_governance import ContentGovernanceStore
+            ContentGovernanceStore(root / "state.sqlite3", media)
             result = validate_content_governance_for_playout(
                 root / "state.sqlite3", media,
                 SimpleNamespace(kind="music", item_id="missing", media_path="song.mp3"),
