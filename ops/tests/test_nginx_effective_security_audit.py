@@ -54,6 +54,16 @@ class EffectiveNginxSecurityAuditTests(unittest.TestCase):
         self.assertFalse(report["ok"])
         self.assertFalse(next(x for x in report["checks"] if x["name"] == "location_header_inheritance")["ok"])
 
+    def test_nested_add_header_same_line_as_location_is_detected(self):
+        source = GOOD.replace(
+            "location = /stream { proxy_pass",
+            "location = /stream { add_header Cache-Control no-cache; proxy_pass",
+        )
+        report = audit_effective_config(source)
+        self.assertFalse(report["ok"])
+        self.assertFalse(next(x for x in report["checks"]
+                              if x["name"] == "location_header_inheritance")["ok"])
+
     def test_unbalanced_config_fails_closed(self):
         report = audit_effective_config(GOOD + "server {")
         self.assertFalse(report["ok"])
