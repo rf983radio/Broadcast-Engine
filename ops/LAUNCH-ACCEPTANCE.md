@@ -58,10 +58,9 @@ registry for India (`IN`).
    news language. Empty feeds are allowed; endpoint failures or malformed data
    stop the sequence.
 6. Only after all four public-facing gates pass, run the existing full
-   operational acceptance: synchronized host clock, host/runtime readiness,
-   runtime rights enforcement, fresh decoded-audio watchdog health, fresh state
-   and media backups, isolated recovery drills, operator audit-chain integrity,
-   incident source availability, and the full production release gate.
+   operational acceptance: host/runtime readiness, runtime rights enforcement,
+   fresh state and media backups, isolated recovery drills, operator audit-chain
+   integrity, incident source availability, and the full production release gate.
 7. Return one combined GO/NO_GO JSON result. The output omits private evidence
    directory paths and does not echo stream URLs or credentials.
 
@@ -102,14 +101,18 @@ immediately before launch. A passing CI suite alone is not a production GO.
 The ordered launch runner now probes both public content endpoints after the
 `/api/live` contract and before expensive operational acceptance. It requests
 an HTTPS read-only seven-day window and requires HTTP 200, JSON content, bounded
-responses, a valid range, and well-formed schedule/news items. Programme items
+responses, a valid range, and well-formed schedule/news items. Items overlapping
+either edge of the requested window are valid even when their start or end falls
+just outside it; items wholly outside the window fail closed. Programme items
 must be `programme`; news items must be Malayalam (`ml`). Empty feeds are valid
 before programmes or bulletins are published; the gate proves endpoint/schema
 readiness, not that editorial content exists, is accurate, or is rights-cleared.
 Redirects, malformed timestamps, duplicate scheduled occurrences, private fields, and non-
-Malayalam news entries fail closed. The probe sends no operator token and does
-not echo URLs or feed content in its report.
-
+Malayalam news entries fail closed. Each item's explicit IANA timezone must
+agree with the UTC offsets on both its start and end timestamps; duplicate
+occurrences are compared as UTC instants so alternate offset spellings cannot
+bypass the duplicate check. The probe sends no operator token and does not echo
+URLs or feed content in its report.
 
 ## Fresh public-audio watchdog requirement
 
