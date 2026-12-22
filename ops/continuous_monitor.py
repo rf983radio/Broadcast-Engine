@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "engine"))
@@ -81,11 +81,21 @@ def _valid_http_url(value: str, *, loopback_only: bool = False) -> bool:
         return False
 
 
+class _RejectControlRedirects(HTTPRedirectHandler):
+    """Keep the loopback-only control probe on its originally validated host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def probe_control(url: str, timeout: float = 4.0) -> dict:
     """Check the local unauthenticated health endpoint without sending secrets."""
     request = Request(url, headers={"Accept": "application/json", "User-Agent": "RF983-Monitor/1.0"})
     try:
-        with urlopen(request, timeout=timeout) as response:
+        # urllib's default opener follows redirects. Do not allow a loopback
+        # health endpoint to redirect this monitor to a non-loopback host.
+        opener = build_opener(_RejectControlRedirects())
+        with opener.open(request, timeout=timeout) as response:
             if response.status != 200:
                 return {"ok": False, "detail": "control endpoint returned an unexpected status"}
             payload = json.loads(response.read(16384).decode("utf-8"))
