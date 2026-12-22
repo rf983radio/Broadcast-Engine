@@ -11,6 +11,59 @@ from typing import Mapping
 from urllib.parse import urlsplit
 
 
+def _is_placeholder_or_nonpublic_hostname(host: str) -> bool:
+    normalized = host.rstrip(".").lower()
+    placeholders = {
+        "example.com", "example.net", "example.org", "example",
+        "invalid", "localhost", "local", "internal", "test",
+        "your-domain", "your-host", "change-me", "changeme",
+    }
+    labels = normalized.split(".")
+    return (
+        normalized in placeholders
+        or any(label in placeholders for label in labels)
+        or normalized.endswith((".local", ".internal", ".invalid", ".example", ".test", ".localhost"))
+    )
+
+
+def _valid_public_dns_hostname(host: str) -> bool:
+    try:
+        ascii_host = host.encode("idna").decode("ascii").lower().rstrip(".")
+    except UnicodeError:
+        return False
+    if _is_placeholder_or_nonpublic_hostname(ascii_host) or len(ascii_host) > 253:
+        return False
+    labels = ascii_host.split(".")
+    return len(labels) >= 2 and all(
+        label and len(label) <= 63
+        and re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", label)
+        for label in labels
+    )
+
+
+def _valid_public_stream_url(value: str) -> bool:
+    """Require the exact public HTTPS listener URL used by production monitors."""
+    if not isinstance(value, str) or not value.strip():
+        return False
+    try:
+        parsed = urlsplit(value.strip())
+        host = parsed.hostname
+        if (
+            parsed.scheme.lower() != "https" or not host
+            or parsed.username is not None or parsed.password is not None
+            or parsed.path != "/stream" or parsed.query or parsed.fragment
+            or parsed.port not in (None, 443)
+        ):
+            return False
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            return _valid_public_dns_hostname(host)
+        return address.is_global
+    except ValueError:
+        return False
+
+
 def _valid_public_origin(value: str) -> bool:
     """Accept one exact browser origin without credentials, paths or unsafe hosts."""
     if not isinstance(value, str) or not value or value == "*":
@@ -39,23 +92,8 @@ def _valid_public_origin(value: str) -> bool:
             local = address.is_loopback
             if not local and not address.is_global:
                 return False
-        elif not local:
-            try:
-                ascii_host = host.encode("idna").decode("ascii")
-            except UnicodeError:
-                return False
-            if (len(ascii_host) > 253 or "." not in ascii_host
-                    or ascii_host.rsplit(".", 1)[-1] in {
-                        "example", "invalid", "localhost", "local", "internal", "test"
-                    }):
-                return False
-            labels = ascii_host.split(".")
-            if any(
-                not label or len(label) > 63 or
-                not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", label)
-                for label in labels
-            ):
-                return False
+        elif not local and not _valid_public_dns_hostname(host):
+            return False
         return scheme == "https" or local
     except ValueError:
         return False
@@ -92,6 +130,9 @@ def validate_environment(env: Mapping[str, str] | None = None, check_filesystem:
     values = os.environ if env is None else env
     problems: list[str] = []
     problems.extend(_origin_configuration_problems(values))
+    public_stream_url = values.get("RF983_PUBLIC_STREAM_URL", "").strip()
+    if public_stream_url and not _valid_public_stream_url(public_stream_url):
+        problems.append("RF983_PUBLIC_STREAM_URL must be an exact public HTTPS URL ending in /stream, without credentials, query, fragment, placeholder host or non-standard port")
     host = values.get("RF983_HOST", "127.0.0.1").strip()
     try:
         if host.lower() != "localhost" and not ipaddress.ip_address(host).is_loopback:
