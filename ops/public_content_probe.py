@@ -62,7 +62,7 @@ def _validate_feed(payload: object, expected_kind: str) -> tuple[bool, str]:
     if start is None or end is None or end <= start:
         return False, "public feed range must contain ordered timezone-aware timestamps"
 
-    seen_ids: set[str] = set()
+    seen_occurrences: set[tuple[str, str]] = set()
     for item in items:
         if not isinstance(item, dict) or set(item) - _ALLOWED_ITEM_FIELDS:
             return False, "public feed item contains an invalid schema or private fields"
@@ -72,9 +72,6 @@ def _validate_feed(payload: object, expected_kind: str) -> tuple[bool, str]:
         item_id, title = item["id"], item["title"]
         if not isinstance(item_id, str) or not item_id.strip() or len(item_id) > 128:
             return False, "public feed item identifier is invalid"
-        if item_id in seen_ids:
-            return False, "public feed contains duplicate item identifiers"
-        seen_ids.add(item_id)
         if item["kind"] != expected_kind:
             return False, "public feed item kind does not match its endpoint"
         if not isinstance(title, str) or not title.strip() or len(title) > 200:
@@ -83,6 +80,10 @@ def _validate_feed(payload: object, expected_kind: str) -> tuple[bool, str]:
         item_end = _aware_timestamp(item["end_at"])
         if item_start is None or item_end is None or item_end <= item_start:
             return False, "public feed item timestamps must be ordered and timezone-aware"
+        occurrence_key = (item_id, item_start.isoformat())
+        if occurrence_key in seen_occurrences:
+            return False, "public feed contains a duplicate scheduled occurrence"
+        seen_occurrences.add(occurrence_key)
         zone = item["timezone"]
         if zone is not None and (not isinstance(zone, str) or not zone.strip() or len(zone) > 64):
             return False, "public feed item timezone is invalid"
