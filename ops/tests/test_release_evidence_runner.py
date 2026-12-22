@@ -31,7 +31,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             media=Path(root)/"media"; media.mkdir()
             with self.assertRaisesRegex(ValueError,"RF983_REQUIRE_MEDIA_RIGHTS=1"):
-                run_release_checks(stream_url="https://radio.example/stream",media_root=media,
+                run_release_checks(stream_url="https://radio.rf983.in/stream",media_root=media,
                     output_dir=Path(root)/"out",env={"PATH":os.environ.get("PATH","")})
 
     def test_release_requires_existing_non_symlink_rights_registry(self):
@@ -40,7 +40,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             env={"PATH":os.environ.get("PATH",""),"RF983_REQUIRE_MEDIA_RIGHTS":"1",
                  "RF983_MEDIA_RIGHTS_REGISTRY":str(Path(root)/"missing.json")}
             with self.assertRaisesRegex(ValueError,"existing regular file"):
-                run_release_checks(stream_url="https://radio.example/stream",media_root=media,
+                run_release_checks(stream_url="https://radio.rf983.in/stream",media_root=media,
                     output_dir=Path(root)/"out",env=env)
 
     def test_release_rejects_symlinked_rights_registry(self):
@@ -54,7 +54,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                 self.skipTest("symlinks are unavailable")
             env["RF983_MEDIA_RIGHTS_REGISTRY"]=str(link)
             with self.assertRaisesRegex(ValueError,"symbolic-link components"):
-                run_release_checks(stream_url="https://radio.example/stream",media_root=media,
+                run_release_checks(stream_url="https://radio.rf983.in/stream",media_root=media,
                     output_dir=Path(root)/"out",env=env)
 
     def test_release_requires_absolute_rights_registry_path(self):
@@ -63,7 +63,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             env=_release_env(root)
             env["RF983_MEDIA_RIGHTS_REGISTRY"]="relative/rights.json"
             with self.assertRaisesRegex(ValueError,"absolute path"):
-                run_release_checks(stream_url="https://radio.example/stream",media_root=media,
+                run_release_checks(stream_url="https://radio.rf983.in/stream",media_root=media,
                     output_dir=Path(root)/"out",env=env)
 
     def test_release_rejects_symlinked_parent_of_rights_registry(self):
@@ -80,7 +80,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                 self.skipTest("directory symlinks are unavailable")
             env["RF983_MEDIA_RIGHTS_REGISTRY"]=str(link/"rights.json")
             with self.assertRaisesRegex(ValueError,"symbolic-link components"):
-                run_release_checks(stream_url="https://radio.example/stream",media_root=media,
+                run_release_checks(stream_url="https://radio.rf983.in/stream",media_root=media,
                     output_dir=Path(root)/"out",env=env)
 
     def test_release_rejects_group_or_world_writable_rights_registry(self):
@@ -91,7 +91,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             env=_release_env(root)
             Path(env["RF983_MEDIA_RIGHTS_REGISTRY"]).chmod(0o666)
             with self.assertRaisesRegex(PermissionError,"group/world permissions"):
-                run_release_checks(stream_url="https://radio.example/stream",media_root=media,
+                run_release_checks(stream_url="https://radio.rf983.in/stream",media_root=media,
                     output_dir=Path(root)/"out",env=env)
 
     def test_release_rejects_group_readable_rights_registry(self):
@@ -102,7 +102,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             env=_release_env(root)
             Path(env["RF983_MEDIA_RIGHTS_REGISTRY"]).chmod(0o640)
             with self.assertRaisesRegex(PermissionError,"group/world permissions"):
-                run_release_checks(stream_url="https://radio.example/stream",media_root=media,
+                run_release_checks(stream_url="https://radio.rf983.in/stream",media_root=media,
                     output_dir=Path(root)/"out",env=env)
 
     def test_release_rejects_world_readable_rights_registry(self):
@@ -113,7 +113,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             env=_release_env(root)
             Path(env["RF983_MEDIA_RIGHTS_REGISTRY"]).chmod(0o644)
             with self.assertRaisesRegex(PermissionError,"group/world permissions"):
-                run_release_checks(stream_url="https://radio.example/stream",media_root=media,
+                run_release_checks(stream_url="https://radio.rf983.in/stream",media_root=media,
                     output_dir=Path(root)/"out",env=env)
 
     def test_release_uses_the_same_territory_variable_as_runtime(self):
@@ -142,7 +142,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                 flag="--json-out" if "--json-out" in command else "--report"
                 _write_json(Path(command[command.index(flag)+1]),{"ok":True}); return 0
             with patch("release_evidence_runner._run",side_effect=fake):
-                result=run_release_checks(stream_url="https://radio.example/stream",
+                result=run_release_checks(stream_url="https://radio.rf983.in/stream",
                     media_root=media,output_dir=Path(root)/"out",env=env)
             self.assertFalse(result["ok"])
 
@@ -150,8 +150,8 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
         for value in (
             "http://radio.example/stream",
             "https://radio.example/live",
-            "https://radio.example/stream?token=secret",
-            "https://radio.example/stream#fragment",
+            "https://radio.rf983.in/stream?token=secret",
+            "https://radio.rf983.in/stream#fragment",
             "https://radio.example:8443/stream",
             "https://user:pass@radio.example/stream",
             "https://localhost/stream",
@@ -182,7 +182,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
     def test_rejects_missing_media_root(self):
         with tempfile.TemporaryDirectory() as root:
             with self.assertRaises(ValueError):
-                run_release_checks(stream_url="https://radio.example/stream", media_root=Path(root) / "missing", output_dir=Path(root) / "out", env=_release_env(root))
+                run_release_checks(stream_url="https://radio.rf983.in/stream", media_root=Path(root) / "missing", output_dir=Path(root) / "out", env=_release_env(root))
 
     def test_rejects_insecure_existing_evidence_directory(self):
         if os.name != "posix": self.skipTest("POSIX permissions")
@@ -233,7 +233,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                     _write_json(Path(command[command.index("--report") + 1]), decision); return 0
                 raise AssertionError(name)
             with patch("release_evidence_runner._run", side_effect=fake) as call:
-                result = run_release_checks(stream_url="https://radio.example/stream", media_root=media,
+                result = run_release_checks(stream_url="https://radio.rf983.in/stream", media_root=media,
                     output_dir=output, audio_seconds=3600, env=_release_env(root))
             self.assertTrue(result["ok"]); self.assertEqual(call.call_count, 8)
             self.assertEqual(len(result["steps"]), 7)
@@ -265,7 +265,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                 flag = "--json-out" if "--json-out" in command else "--report"
                 _write_json(Path(command[command.index(flag) + 1]), {"ok": True}); return 0
             with patch("release_evidence_runner._run", side_effect=fake) as call:
-                run_release_checks(stream_url="https://radio.example/stream", media_root=media,
+                run_release_checks(stream_url="https://radio.rf983.in/stream", media_root=media,
                     output_dir=output, audio_seconds=86365, command_timeout=86400,
                     env=_release_env(root))
             gate_call = next(call.args[0] for call in call.call_args_list
@@ -287,7 +287,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                     _write_json(Path(command[command.index("--report") + 1]), {"decision": "GO"}); return 0
                 _write_json(Path(command[command.index(flag) + 1]), {"ok": True}); return 0
             with patch("release_evidence_runner._run", side_effect=fake):
-                result = run_release_checks(stream_url="https://radio.example/stream", media_root=media,
+                result = run_release_checks(stream_url="https://radio.rf983.in/stream", media_root=media,
                     output_dir=output, env=_release_env(root))
             self.assertFalse(result["ok"]); self.assertEqual(result["gate_exit_code"], 2)
 
@@ -307,7 +307,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                 flag = "--json-out" if "--json-out" in command else "--report"
                 _write_json(Path(command[command.index(flag) + 1]), {"ok": True}); return 0
             with patch("release_evidence_runner._run", side_effect=fake):
-                result = run_release_checks(stream_url="https://radio.example/stream", media_root=media,
+                result = run_release_checks(stream_url="https://radio.rf983.in/stream", media_root=media,
                     output_dir=output, env=_release_env(root))
             self.assertFalse(result["ok"])
 
@@ -348,14 +348,14 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                 self.skipTest("directory symlinks are unavailable")
             env = _release_env(root)
             with self.assertRaisesRegex(PermissionError, "symbolic links"):
-                run_release_checks(stream_url="https://radio.example/stream",
+                run_release_checks(stream_url="https://radio.rf983.in/stream",
                     media_root=linked, output_dir=Path(root) / "out", env=env)
 
     def test_release_rejects_relative_output_directory(self):
         with tempfile.TemporaryDirectory() as root:
             media = Path(root) / "media"; media.mkdir()
             with self.assertRaisesRegex(ValueError, "absolute"):
-                run_release_checks(stream_url="https://radio.example/stream",
+                run_release_checks(stream_url="https://radio.rf983.in/stream",
                     media_root=media, output_dir=Path("relative/evidence"),
                     env=_release_env(root))
 
