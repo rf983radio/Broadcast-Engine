@@ -60,6 +60,20 @@ MYSQL_ROOT_PASSWORD=unique-root-secret
         self.assertIn("SHA256SUMS", script)
         self.assertIn("umask 077", script)
 
+    def test_compose_includes_private_background_cron_service(self):
+        compose = (CLOUD / "compose.yaml").read_text(encoding="utf-8")
+        cron = compose.split("  cron:", 1)[1].split("\\nnetworks:", 1)[0]
+        self.assertIn("entrypoint: /cron.sh", cron)
+        self.assertIn("networks: [private]", cron)
+        self.assertNotIn("ports:", cron)
+
+    def test_nextcloud_hardening_helper_requires_https_url(self):
+        script = (CLOUD / "ops" / "configure-nextcloud.sh").read_text(encoding="utf-8")
+        self.assertIn("https://", script)
+        self.assertIn("trusted_domains", script)
+        self.assertIn("memcache.locking", script)
+        self.assertIn("redis", script)
+
     def test_no_automatic_in_place_restore_is_documented(self):
         runbook = (CLOUD / "OPERATIONS.md").read_text(encoding="utf-8")
         self.assertIn("no automatic in-place restore", runbook)
