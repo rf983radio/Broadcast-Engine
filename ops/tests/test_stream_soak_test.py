@@ -13,6 +13,7 @@ class FakeResponse:
 
     def __init__(self, content_type=None, chunks=None, final_url="https://stream.example/live"):
         self.reads = 0
+        self.repeat = chunks is None
         self.chunks = list(chunks) if chunks is not None else [b"audio-bytes"]
         self.content_type = content_type
         self.final_url = final_url
@@ -30,7 +31,9 @@ class FakeResponse:
 
     def read(self, size):
         self.reads += 1
-        return self.chunks.pop(0) if self.chunks else b"audio-bytes"
+        if self.chunks:
+            return self.chunks.pop(0)
+        return b"audio-bytes" if self.repeat else b""
 
 
 class Clock:
