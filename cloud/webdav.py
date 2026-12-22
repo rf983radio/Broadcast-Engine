@@ -58,12 +58,14 @@ class NextcloudWebDAV:
     def _path(path: str) -> str:
         if not isinstance(path, str) or not path or "\x00" in path or "\\" in path:
             raise ValueError("WebDAV path must be a non-empty relative path.")
-        candidate = PurePosixPath(path)
-        if candidate.is_absolute() or any(part in ("", ".", "..") for part in candidate.parts):
-            raise ValueError("WebDAV path must not be absolute or traverse parent directories.")
-        if path.startswith("/") or path.endswith("/"):
-            raise ValueError("WebDAV path must not start or end with a slash.")
-        return "/".join(quote(part, safe="") for part in candidate.parts)
+        if any(ord(char) < 32 or ord(char) == 127 for char in path):
+            raise ValueError("WebDAV path must not contain control characters.")
+        # Validate raw segments before normalisation: path libraries can silently
+        # collapse dot segments and repeated separators.
+        segments = path.split("/")
+        if any(segment in ("", ".", "..") for segment in segments):
+            raise ValueError("WebDAV path must not contain empty, dot or parent segments.")
+        return "/".join(quote(segment, safe="") for segment in segments)
 
     def _request(
         self,
