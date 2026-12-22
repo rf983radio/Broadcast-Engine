@@ -101,7 +101,9 @@ immediately before launch. A passing CI suite alone is not a production GO.
 The ordered launch runner now probes both public content endpoints after the
 `/api/live` contract and before expensive operational acceptance. It requests
 an HTTPS read-only seven-day window and requires HTTP 200, JSON content, bounded
-responses, a valid range, and well-formed schedule/news items. Programme items
+responses, a valid range, and well-formed schedule/news items. Items overlapping
+either edge of the requested window are valid even when their start or end falls
+just outside it; items wholly outside the window fail closed. Programme items
 must be `programme`; news items must be Malayalam (`ml`). Empty feeds are valid
 before programmes or bulletins are published; the gate proves endpoint/schema
 readiness, not that editorial content exists, is accurate, or is rights-cleared.
