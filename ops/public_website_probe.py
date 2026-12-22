@@ -6,6 +6,7 @@ import argparse
 import ipaddress
 import json
 import re
+import socket
 import sys
 import urllib.error
 import urllib.request
@@ -36,7 +37,21 @@ class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(request, response, code, message, headers, new_url)
 
 
-def _validate_url(value: str):
+def _require_public_dns(host: str, port: int, resolver=socket.getaddrinfo) -> None:
+    """Reject hostnames with missing, malformed, or non-public DNS answers."""
+    try:
+        records = resolver(host, port, type=socket.SOCK_STREAM)
+        addresses = {
+            ipaddress.ip_address(record[4][0])
+            for record in records
+        }
+    except (OSError, IndexError, KeyError, TypeError, ValueError) as exc:
+        raise ValueError("public website hostname did not resolve to valid public addresses") from exc
+    if not addresses or any(not address.is_global for address in addresses):
+        raise ValueError("public website hostname must resolve only to globally routable addresses")
+
+
+def _validate_url(value: str, *, resolver=socket.getaddrinfo):
     if not isinstance(value, str) or not value.strip():
         raise ValueError("public website URL is missing")
     parsed = urlsplit(value.strip())
@@ -55,10 +70,13 @@ def _validate_url(value: str):
         address = ipaddress.ip_address(host)
     except ValueError:
         address = None
-    if address is not None and not address.is_global:
-        raise ValueError("public website URL must not use a private or non-global IP address")
-    if host in _PLACEHOLDERS or host.endswith((".local", ".internal", ".invalid", ".example", ".test", ".localhost")):
-        raise ValueError("public website URL uses a placeholder or non-public hostname")
+    if address is not None:
+        if not address.is_global:
+            raise ValueError("public website URL must not use a private or non-global IP address")
+    else:
+        if host in _PLACEHOLDERS or host.endswith((".local", ".internal", ".invalid", ".example", ".test", ".localhost")):
+            raise ValueError("public website URL uses a placeholder or non-public hostname")
+        _require_public_dns(host, port or 443, resolver)
     return value.strip()
 
 
@@ -73,7 +91,8 @@ def _open_https(url: str, timeout: int):
     return opener.open(request, timeout=timeout)
 
 
-def probe_website(url: str, *, timeout: int = _TIMEOUT_SECONDS, opener=_open_https) -> dict:
+def probe_website(url: str, *, timeout: int = _TIMEOUT_SECONDS, opener=_open_https,
+                  resolver=socket.getaddrinfo) -> dict:
     """Require a successful HTTPS response containing a bounded HTML document."""
     checks = []
 
@@ -81,8 +100,9 @@ def probe_website(url: str, *, timeout: int = _TIMEOUT_SECONDS, opener=_open_htt
         checks.append({"name": name, "ok": bool(ok), "detail": detail})
 
     try:
-        safe_url = _validate_url(url)
+        safe_url = _validate_url(url, resolver=resolver)
         add("https_url_configuration", True, "public website URL is HTTPS and contains no embedded credentials")
+        add("public_dns_addresses", True, "website hostname resolves only to globally routable addresses")
     except ValueError as exc:
         add("https_url_configuration", False, str(exc))
         return _report(checks)
@@ -96,10 +116,11 @@ def probe_website(url: str, *, timeout: int = _TIMEOUT_SECONDS, opener=_open_htt
             body = response.read(MAX_BODY_BYTES + 1)
         finally:
             response.close()
-        final = urlsplit(final_url)
         try:
-            _validate_url(final_url)
-            final_ok = (final.hostname or "").rstrip(".").lower() == (urlsplit(safe_url).hostname or "").rstrip(".").lower()
+            final_ok = _validate_url(final_url, resolver=resolver) is not None and (
+                (urlsplit(final_url).hostname or "").rstrip(".").lower()
+                == (urlsplit(safe_url).hostname or "").rstrip(".").lower()
+            )
         except ValueError:
             final_ok = False
         add("https_redirect_integrity", final_ok,
@@ -117,7 +138,7 @@ def probe_website(url: str, *, timeout: int = _TIMEOUT_SECONDS, opener=_open_htt
         add("public_website_response_size", size_ok,
             "HTML response stayed within the 1 MiB probe limit" if size_ok
             else "HTML response exceeded the 1 MiB probe limit")
-        html_ok = size_ok and bool(re.search(rb"<\s*(?:!doctype\s+html|html)\b", body, re.I))
+        html_ok = size_ok and bool(re.search(rb"<\\s*(?:!doctype\\s+html|html)\\b", body, re.I))
         add("public_website_document", html_ok,
             "response contains an HTML document" if html_ok
             else "response body is empty, oversized or does not contain an HTML document")
