@@ -94,6 +94,10 @@ class NextcloudWebDAV:
             payload = response.read(2 * 1024 * 1024 + 1)
         if len(payload) > 2 * 1024 * 1024:
             raise WebDAVError("Nextcloud directory listing exceeded the 2 MiB safety limit.")
+        # WebDAV listing responses need no DTDs or entity declarations. Reject them
+        # before parsing to avoid entity-expansion attacks from a compromised endpoint.
+        if b"<!DOCTYPE" in payload.upper() or b"<!ENTITY" in payload.upper():
+            raise WebDAVError("Nextcloud WebDAV XML contains a prohibited DTD or entity declaration.")
         try:
             root = ET.fromstring(payload)
         except ET.ParseError:
