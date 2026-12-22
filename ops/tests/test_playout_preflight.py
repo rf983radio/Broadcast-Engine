@@ -1,4 +1,4 @@
-import sqlite3, sys, tempfile, unittest
+import json, sqlite3, sys, tempfile, unittest
 from pathlib import Path
 from subprocess import CompletedProcess
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -19,6 +19,17 @@ class PlayoutPreflightTests(unittest.TestCase):
             """)
             db.execute("INSERT INTO tracks VALUES('t1','song.mp3',1)")
             db.execute("INSERT INTO playlist_tracks VALUES('p1','t1',0)")
+        with sqlite3.connect(self.db) as db:
+            db.execute("CREATE TABLE news(id TEXT, media_path TEXT, enabled INTEGER)")
+        self.registry = self.root / "rights.json"
+        self.registry.write_text(json.dumps({"schema_version": 1, "assets": [{
+            "path": "song.mp3", "rights_holder": "Rights holder",
+            "licence_id": "LIC-TEST", "evidence_ref": "private/LIC-TEST.pdf",
+            "status": "active", "valid_from": "2026-01-01",
+            "valid_until": "2027-12-31", "permitted_uses": ["broadcast"],
+            "territories": ["IN"]
+        }]}), encoding="utf-8")
+        self.registry.chmod(0o600)
         self.status_dir = self.root / "runtime"
         self.status_dir.mkdir()
         self.env = {
@@ -26,6 +37,9 @@ class PlayoutPreflightTests(unittest.TestCase):
             "RF983_DEFAULT_PLAYLIST_ID":"p1",
             "RF983_AUTOMATION_DB":str(self.db),
             "RF983_MEDIA_ROOT":str(self.media),
+            "RF983_REQUIRE_MEDIA_RIGHTS": "1",
+            "RF983_MEDIA_RIGHTS_REGISTRY": str(self.registry),
+            "RF983_MEDIA_RIGHTS_TERRITORY": "IN",
             "RF983_PLAYOUT_STATUS_FILE":str(self.status_dir / "playout-status.json"),
         }
     def tearDown(self): self.temp.cleanup()
@@ -54,6 +68,21 @@ class PlayoutPreflightTests(unittest.TestCase):
     def test_traversal_media_fails(self):
         with sqlite3.connect(self.db) as db: db.execute("UPDATE tracks SET path='../outside.mp3'")
         self.assertFalse(self.run_check()["ok"])
+    def test_disabled_rights_enforcement_fails(self):
+        env = dict(self.env); env["RF983_REQUIRE_MEDIA_RIGHTS"] = "0"
+        report = self.run_check(env)
+        self.assertFalse(report["ok"])
+        check = next(x for x in report["checks"] if x["name"] == "media_rights_enforcement_enabled")
+        self.assertFalse(check["ok"])
+
+    def test_missing_rights_registry_fails(self):
+        env = dict(self.env); env["RF983_MEDIA_RIGHTS_REGISTRY"] = str(self.root / "missing.json")
+        self.assertFalse(self.run_check(env)["ok"])
+
+    def test_incomplete_rights_registry_fails(self):
+        self.registry.write_text('{"schema_version":1,"assets":[]}', encoding="utf-8")
+        self.assertFalse(self.run_check()["ok"])
+
     def test_missing_status_directory_fails(self):
         env = dict(self.env); env["RF983_PLAYOUT_STATUS_FILE"] = str(self.root / "absent" / "status.json")
         self.assertFalse(self.run_check(env)["ok"])
