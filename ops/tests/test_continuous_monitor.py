@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from urllib.request import Request
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from continuous_monitor import _RejectControlRedirects, evaluate_snapshot, probe_control, run_once, update_history, write_report
+from continuous_monitor import _RejectControlRedirects, evaluate_snapshot, probe_control, run_once, update_history, validate_report_path, write_report
 from playout_status import RuntimeStatus
 
 
@@ -86,6 +86,21 @@ class ContinuousMonitorTests(unittest.TestCase):
             self.assertFalse(result["ok"])
             self.assertFalse(result["configuration"]["public_stream_configured"])
 
+    def test_initial_healthy_sample_does_not_claim_a_recovery(self):
+        report = update_history(
+            {"ok": True, "status": "healthy", "checked_at": "2026-12-22T12:00:00+00:00"},
+            None,
+        )
+        self.assertEqual(report["history"], [])
+
+    def test_initial_degraded_sample_opens_an_incident(self):
+        report = update_history(
+            {"ok": False, "status": "degraded", "checked_at": "2026-12-22T12:00:00+00:00"},
+            None,
+        )
+        self.assertEqual(len(report["history"]), 1)
+        self.assertEqual(report["history"][0]["event"], "incident_opened")
+
     def test_incident_history_deduplicates_and_records_recovery(self):
         now = "2026-12-20T12:00:00+00:00"
         first = update_history({"ok": False, "status": "degraded", "checked_at": now}, None)
@@ -94,6 +109,47 @@ class ContinuousMonitorTests(unittest.TestCase):
         self.assertEqual(second["history"][0]["occurrences"], 2)
         healthy = update_history({"ok": True, "status": "healthy", "checked_at": now}, second)
         self.assertEqual(healthy["history"][-1]["event"], "recovered")
+
+    def test_report_path_must_be_absolute(self):
+        with self.assertRaisesRegex(ValueError, "absolute file path"):
+            validate_report_path("relative/report.json")
+
+    def test_report_path_rejects_symlink_target(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            real = root / "real.json"
+            real.write_text('{"protected":true}')
+            link = root / "report.json"
+            link.symlink_to(real)
+            with self.assertRaisesRegex(ValueError, "symbolic links"):
+                write_report(link, {"ok": True})
+            self.assertEqual(json.loads(real.read_text()), {"protected": True})
+
+    def test_report_path_rejects_non_regular_target(self):
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder) / "report"
+            directory.mkdir()
+            with self.assertRaisesRegex(ValueError, "regular file"):
+                write_report(directory, {"ok": True})
+
+    def test_report_cannot_overwrite_playout_heartbeat(self):
+        with tempfile.TemporaryDirectory() as folder:
+            heartbeat = Path(folder) / "playout-status.json"
+            heartbeat.write_text('{"state":"playing"}')
+            with self.assertRaisesRegex(ValueError, "must not overwrite the playout heartbeat"):
+                write_report(heartbeat, {"ok": True}, protected_paths=(heartbeat,))
+            self.assertEqual(json.loads(heartbeat.read_text()), {"state": "playing"})
+
+    def test_report_cannot_alias_heartbeat_through_parent_symlink(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            real = root / "runtime"; real.mkdir()
+            heartbeat = real / "playout-status.json"
+            heartbeat.write_text('{"state":"playing"}')
+            alias = root / "alias"
+            alias.symlink_to(real, target_is_directory=True)
+            with self.assertRaisesRegex(ValueError, "symbolic links"):
+                validate_report_path(alias / "playout-status.json", protected_paths=(heartbeat,))
 
     def test_report_is_atomic_and_private(self):
         with tempfile.TemporaryDirectory() as folder:
