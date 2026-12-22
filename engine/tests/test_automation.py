@@ -164,6 +164,32 @@ class AutomationTests(unittest.TestCase):
             self.store.add_programme("Naive", "2026-12-20T09:00:00",
                                      "2026-12-20T10:00:00", "Asia/Kolkata")
 
+    def test_programme_rejects_unknown_playlist(self):
+        with self.assertRaisesRegex(AutomationError, "unknown playlist"):
+            self.store.add_programme(
+                "Broken", "2026-12-20T09:00:00+05:30",
+                "2026-12-20T10:00:00+05:30", "Asia/Kolkata",
+                playlist_id="missing-playlist",
+            )
+
+    def test_programme_rejects_non_text_description(self):
+        with self.assertRaisesRegex(AutomationError, "description must be text"):
+            self.store.add_programme(
+                "Broken", "2026-12-20T09:00:00+05:30",
+                "2026-12-20T10:00:00+05:30", "Asia/Kolkata",
+                description=None,
+            )
+
+    def test_programme_is_due_at_start_but_not_at_end(self):
+        programme_id = self.store.add_programme(
+            "Morning", "2026-12-20T09:00:00+00:00",
+            "2026-12-20T10:00:00+00:00", "UTC",
+        )
+        at_start = self.store.due_items(datetime(2026, 12, 20, 9, 0, tzinfo=timezone.utc))
+        at_end = self.store.due_items(datetime(2026, 12, 20, 10, 0, tzinfo=timezone.utc))
+        self.assertIn(programme_id, {item.id for item in at_start})
+        self.assertNotIn(programme_id, {item.id for item in at_end})
+
     def test_parse_time_requires_offset(self):
         with self.assertRaises(AutomationError):
             parse_time("2026-12-20T10:00:00")
