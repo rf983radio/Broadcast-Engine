@@ -6,16 +6,23 @@ command arguments, logs, or source control.
 from __future__ import annotations
 
 import base64
+import math
 import os
-from pathlib import PurePosixPath
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit, urlunsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 import xml.etree.ElementTree as ET
 
 
 class WebDAVError(RuntimeError):
     """Sanitised WebDAV operation failure; never includes response bodies or credentials."""
+
+
+class _RejectRedirects(HTTPRedirectHandler):
+    """Never follow redirects: credentials and WebDAV methods stay origin-bound."""
+
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        return None
 
 
 class NextcloudWebDAV:
@@ -29,10 +36,18 @@ class NextcloudWebDAV:
         parsed = urlsplit(base_url)
         if parsed.scheme not in ("https", "http") or not parsed.hostname:
             raise ValueError("Nextcloud URL must be an absolute HTTP(S) URL.")
+        try:
+            port = parsed.port
+        except ValueError:
+            raise ValueError("Nextcloud URL contains an invalid port.") from None
+        if port is not None and not 1 <= port <= 65535:
+            raise ValueError("Nextcloud URL contains an invalid port.")
         if parsed.username or parsed.password or parsed.query or parsed.fragment:
             raise ValueError("Nextcloud URL must not contain credentials, query or fragment.")
         if parsed.scheme != "https" and parsed.hostname not in ("localhost", "127.0.0.1", "::1"):
             raise ValueError("HTTP is permitted only for localhost; use HTTPS remotely.")
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError("Request timeout must be a positive finite number.")
         if not username or not app_password:
             raise ValueError("A Nextcloud username and app password are required.")
         if any(ord(char) < 32 for char in username + app_password):
@@ -56,12 +71,10 @@ class NextcloudWebDAV:
     def _path(path: str) -> str:
         if not isinstance(path, str) or not path or "\x00" in path or "\\" in path:
             raise ValueError("WebDAV path must be a non-empty relative path.")
-        candidate = PurePosixPath(path)
-        if candidate.is_absolute() or any(part in ("", ".", "..") for part in candidate.parts):
+        parts = path.split("/")
+        if path.startswith("/") or path.endswith("/") or any(part in ("", ".", "..") for part in parts):
             raise ValueError("WebDAV path must not be absolute or traverse parent directories.")
-        if path.startswith("/") or path.endswith("/"):
-            raise ValueError("WebDAV path must not start or end with a slash.")
-        return "/".join(quote(part, safe="") for part in candidate.parts)
+        return "/".join(quote(part, safe="") for part in parts)
 
     def _request(
         self,
@@ -75,7 +88,7 @@ class NextcloudWebDAV:
         request_headers.update(headers or {})
         request = Request(target, data=data, headers=request_headers, method=method)
         try:
-            return urlopen(request, timeout=self.timeout)
+            # A fresh opener with redirects disabled prevents Authorization or MOVE\n            # Destination headers from being replayed to a different origin.\n            opener = build_opener(_RejectRedirects())\n            return opener.open(request, timeout=self.timeout)
         except HTTPError as exc:
             # Do not expose response body, URL, auth header, or server diagnostics.
             raise WebDAVError(f"Nextcloud WebDAV returned HTTP {exc.code} for {method}.") from None
@@ -128,6 +141,8 @@ class NextcloudWebDAV:
     def upload(self, path: str, content: bytes, content_type: str = "application/octet-stream") -> None:
         if not isinstance(content, bytes):
             raise TypeError("Upload content must be bytes.")
+        if not isinstance(content_type, str) or any(ord(char) < 32 or ord(char) == 127 for char in content_type):
+            raise ValueError("Content type contains unsupported control characters.")
         with self._request(
             "PUT", self._path(path), data=content,
             headers={"Content-Type": content_type},
