@@ -118,7 +118,6 @@ class LaunchDayGateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "between"):
             validate_launch_report(launch_report(), now=NOW, max_age_seconds=30)
 
-
     def test_reader_accepts_regular_absolute_json_report(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "launch.json"
@@ -139,7 +138,7 @@ class LaunchDayGateTests(unittest.TestCase):
                 link.symlink_to(target)
             except (OSError, NotImplementedError):
                 self.skipTest("symlinks are unavailable")
-            with self.assertRaises(OSError):
+            with self.assertRaisesRegex(ValueError, "symbolic links"):
                 _read_report(link)
 
     def test_reader_rejects_symlinked_parent(self):
@@ -176,7 +175,6 @@ class LaunchDayGateTests(unittest.TestCase):
                     path.write_text(content, encoding="utf-8")
                     with self.assertRaises((ValueError, json.JSONDecodeError)):
                         _read_report(path)
-
 
 
 if __name__ == "__main__":
