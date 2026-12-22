@@ -33,9 +33,12 @@ class SelfHostedPreflightTests(unittest.TestCase):
         return result
 
     def preflight(self, **kwargs):
+        usage = Mock()
+        usage.free = 2 * 1024 ** 3
         return run_preflight(self.env, which=self.which, run=self.run,
                              python_version=(3, 12), is_dir=lambda path: True,
-                             access=lambda path, mode: True, **kwargs)
+                             access=lambda path, mode: True,
+                             disk_usage=lambda path: usage, **kwargs)
 
     def test_complete_private_host_passes(self):
         report = self.preflight()
@@ -113,6 +116,50 @@ class SelfHostedPreflightTests(unittest.TestCase):
                      if item["name"] == "media_backup_directory")
         self.assertFalse(check["ok"])
         self.assertFalse(report["ready"])
+
+    def test_low_free_space_fails_each_persistent_destination(self):
+        usage = Mock()
+        usage.free = 512 * 1024 ** 2
+        report = run_preflight(
+            self.env, which=self.which, run=self.run, python_version=(3, 12),
+            is_dir=lambda path: True, access=lambda path, mode: True,
+            disk_usage=lambda path: usage,
+        )
+        failed = {item["name"] for item in report["checks"] if not item["ok"]}
+        self.assertTrue({
+            "data_free_space", "media_free_space",
+            "backup_free_space", "media_backup_free_space",
+        }.issubset(failed))
+
+    def test_free_space_threshold_can_be_configured(self):
+        self.env["RF983_MIN_FREE_BYTES"] = str(256 * 1024 ** 2)
+        usage = Mock()
+        usage.free = 512 * 1024 ** 2
+        report = run_preflight(
+            self.env, which=self.which, run=self.run, python_version=(3, 12),
+            is_dir=lambda path: True, access=lambda path, mode: True,
+            disk_usage=lambda path: usage,
+        )
+        self.assertTrue(report["ready"])
+
+    def test_invalid_free_space_threshold_fails_closed(self):
+        self.env["RF983_MIN_FREE_BYTES"] = "not-a-number"
+        report = self.preflight()
+        check = next(item for item in report["checks"]
+                     if item["name"] == "minimum_free_space_config")
+        self.assertFalse(check["ok"])
+        self.assertFalse(report["ready"])
+
+    def test_unavailable_filesystem_capacity_fails_closed(self):
+        def unavailable(path):
+            raise OSError("unavailable")
+        report = run_preflight(
+            self.env, which=self.which, run=self.run, python_version=(3, 12),
+            is_dir=lambda path: True, access=lambda path, mode: True,
+            disk_usage=unavailable,
+        )
+        self.assertFalse(report["ready"])
+        self.assertIn("data_free_space", {item["name"] for item in report["checks"]})
 
     def test_missing_mp3_encoder_fails(self):
         def no_encoder(args, **kwargs):
