@@ -249,7 +249,7 @@ def validate_content_governance_for_playout(database: str | Path, media_root: st
     """Validate the selected asset against Part 5 before decoder handoff."""
     try:
         from content_governance import ContentGovernanceStore
-        registry = ContentGovernanceStore(database, media_root)
+        registry = ContentGovernanceStore(database, media_root, initialize_schema=False)
         result = registry.decision_eligibility(
             decision, territory=territory,
             at=__import__("datetime").datetime.now().astimezone().isoformat(),
