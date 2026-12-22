@@ -130,6 +130,12 @@ class PublicContentProbeTests(unittest.TestCase):
         payload = feed("programme")
         payload["items"][0]["timezone"] = "Not/A_Real_Zone"
         self.assertFalse(_validate_feed(payload, "programme")[0])
+        payload = feed("programme")
+        payload["items"][0]["timezone"] = None
+        self.assertFalse(_validate_feed(payload, "programme")[0])
+        payload = feed("programme")
+        payload["items"][0]["timezone"] = ""
+        self.assertFalse(_validate_feed(payload, "programme")[0])
 
     def test_rejects_private_and_local_api_hosts(self):
         for value in (
