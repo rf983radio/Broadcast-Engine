@@ -33,6 +33,7 @@ from release_evidence_runner import run_release_checks
 from backup_recovery_drill import run_recovery_drill
 from runtime_rights_acceptance import audit_runtime_rights_configuration
 from host_clock_sync_audit import audit_clock_sync
+from watchdog_status import read_status as read_watchdog_status
 
 STATE_NAME = re.compile(r"^rf983-backup-\d{8}T\d{12}Z\.zip$")
 MEDIA_NAME = re.compile(r"^rf983-media-\d{8}T\d{12}Z\.tar$")
@@ -167,6 +168,7 @@ def run_operational_acceptance(
     release_fn=run_release_checks,
     runtime_rights_fn=audit_runtime_rights_configuration,
     clock_sync_fn=audit_clock_sync,
+    watchdog_status_fn=None,
 ) -> dict:
     """Produce one fail-closed report across host, recovery, audit and live audio."""
     environment = dict(os.environ if env is None else env)
@@ -315,6 +317,48 @@ def run_operational_acceptance(
     checks.append(_check("incident_source_availability", timeline_ok,
                          "engine, independent monitor and public-audio watchdog sources are available"
                          if timeline_ok else "one or more incident timeline sources are unavailable"))
+
+    watchdog_path = Path(environment.get("RF983_WATCHDOG_STATUS_FILE", "/var/lib/rf983/watchdog-status.json"))
+    try:
+        watchdog_reader = watchdog_status_fn or read_watchdog_status
+        watchdog = watchdog_reader(path=watchdog_path)
+        probe = watchdog.get("last_probe") if isinstance(watchdog, dict) else None
+        watchdog_ok = (
+            isinstance(watchdog, dict)
+            and watchdog.get("available") is True
+            and watchdog.get("stale") is False
+            and watchdog.get("state") == "healthy"
+            and watchdog.get("service") == "rf983-stream-watchdog"
+            and type(watchdog.get("checks")) is int
+            and watchdog.get("checks") >= 1
+            and isinstance(probe, dict)
+            and probe.get("ok") is True
+            and probe.get("audio_decoded") is True
+            and probe.get("silence_checked") is True
+            and type(probe.get("decoded_seconds")) in (int, float)
+            and probe.get("decoded_seconds") > 0
+        )
+        safe_watchdog = {
+            "available": watchdog.get("available") is True if isinstance(watchdog, dict) else False,
+            "state": watchdog.get("state") if isinstance(watchdog, dict) and watchdog.get("state") in {"starting", "healthy", "degraded", "offline", "recovering", "stopped", "unknown"} else "unknown",
+            "stale": watchdog.get("stale") is not False if isinstance(watchdog, dict) else True,
+            "age_seconds": watchdog.get("age_seconds") if isinstance(watchdog, dict) and type(watchdog.get("age_seconds")) in (int, float) and watchdog.get("age_seconds") >= 0 else None,
+            "audio_decoded": probe.get("audio_decoded") is True if isinstance(probe, dict) else False,
+            "silence_checked": probe.get("silence_checked") is True if isinstance(probe, dict) else False,
+        }
+    except Exception:
+        watchdog_ok = False
+        safe_watchdog = {
+            "available": False, "state": "unknown", "stale": True,
+            "age_seconds": None, "audio_decoded": False, "silence_checked": False,
+        }
+    _write_json(run_dir / "public-audio-watchdog.json", safe_watchdog)
+    artifacts["public_audio_watchdog"] = run_dir / "public-audio-watchdog.json"
+    checks.append(_check(
+        "public_audio_watchdog_health", watchdog_ok,
+        "independent public listener decode watchdog is fresh, healthy and silence-checked"
+        if watchdog_ok else "public listener decode watchdog is missing, stale, unhealthy or lacks decoded-audio evidence",
+    ))
 
     prerequisites = all(item["ok"] for item in checks)
     release = {"ok": False, "skipped": True, "reason": "local readiness/recovery/audit prerequisites failed"}
