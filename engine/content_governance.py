@@ -402,6 +402,25 @@ class ContentGovernanceStore:
         return Eligibility(not reasons, news_id, tuple(dict.fromkeys(reasons)), checked.isoformat(),
                            asset_result.rights_record_id, asset_result.file_sha256)
 
+    def decision_eligibility(self, decision, territory: str = "IN",
+                             at: str | None = None) -> Eligibility:
+        """Validate one planner decision immediately before audio handoff.
+
+        Music/continuity IDs must equal registered asset IDs. News decisions use
+        the registered news_id and additionally require editorial/audio review.
+        This helper is not automatically called by the current playout process;
+        Part 4 must wire it into its final pre-decoder/pre-handoff gate.
+        """
+        kind = getattr(decision, "kind", None)
+        item_id = getattr(decision, "item_id", None)
+        if not isinstance(item_id, str) or not item_id:
+            return Eligibility(False, "unknown", ("invalid_play_decision",), _now())
+        if kind == "news":
+            return self.news_eligibility(item_id, territory, at)
+        if kind in {"music", "fallback", "continuity"}:
+            return self.eligibility(item_id, territory, "linear_radio", at)
+        return Eligibility(False, item_id, ("unsupported_content_kind",), _now())
+
     def audit_events(self, limit: int = 100) -> list[dict]:
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
             raise GovernanceError("limit must be between 1 and 500")
