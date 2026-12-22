@@ -93,7 +93,12 @@ def _rights_preflight(env: dict[str, str], database: Path) -> list[dict]:
 def run_preflight(env: dict[str, str] | None = None, *, which=shutil.which,
                   run=subprocess.run) -> dict:
     env = dict(os.environ if env is None else env)
-    checks = []
+    approved = env.get("RF983_PRODUCTION_APPROVED", "").strip().lower() in {"1", "true", "yes", "on"}
+    checks = [_result(
+        "production_approval", approved,
+        "Production broadcast has explicit operator approval"
+        if approved else "RF983_PRODUCTION_APPROVED must be explicitly set to 1 before playout",
+    )]
     source = env.get("RF983_ICECAST_SOURCE_URL", "")
     playlist_id = env.get("RF983_DEFAULT_PLAYLIST_ID", "")
     db_value = env.get("RF983_AUTOMATION_DB", "")
