@@ -149,7 +149,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
     def test_public_listener_requires_exact_https_stream_contract(self):
         for value in (
             "http://radio.example/stream",
-            "https://radio.rf983.in/live",
+            "https://radio.rf983.in/stream",
             "https://radio.rf983.in/stream?token=secret",
             "https://radio.rf983.in/stream#fragment",
             "https://radio.example:8443/stream",
@@ -202,7 +202,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             media = Path(root) / "media"; media.mkdir()
             with patch("release_evidence_runner._run", return_value=1):
                 with self.assertRaisesRegex(ValueError, "86365"):
-                    run_release_checks(stream_url="https://radio.rf983.in/live", media_root=media,
+                    run_release_checks(stream_url="https://radio.rf983.in/stream", media_root=media,
                         output_dir=Path(root) / "out", audio_seconds=86366, env=_release_env(root))
 
     def test_runs_all_six_producers_and_gate(self):
