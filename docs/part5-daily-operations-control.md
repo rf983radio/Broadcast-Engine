@@ -34,7 +34,7 @@ A non-zero exit status means the daily check is blocked or the report could not 
 
 - The complete Part 5 rights, runtime-gate, catalogue, and expiry-watch result.
 - Enabled programme timestamps must be timezone-aware, end after start, and use a valid IANA timezone.
-- Enabled programme overlaps are surfaced as explicit warnings; they require an operator to review the schedule and are not silently treated as a clean schedule.
+- Enabled programme overlaps are release-blocking failures for this single-station playout. Each overlap is retained as structured evidence with both programme IDs; the operator must correct the schedule and rerun the report before daily readiness can pass.
 - Enabled news must carry the `ml` language code, have a timezone-aware start, a positive duration, and resolve to a non-empty file inside the configured media root.
 - Missing database/schema, malformed schedule rows and unsafe news paths fail closed.
 
@@ -43,7 +43,7 @@ The schedule audit uses SQLite `mode=ro`; it does not initialise schema or mutat
 ## Daily operator sequence
 
 1. Run the report before the shift and retain its private output.
-2. Review every failed check and every programme-overlap warning.
+2. Resolve every failed check, including all programme overlaps; an overlap prevents daily readiness from passing.
 3. Independently confirm the engine/control health and public listener audio; a local process heartbeat is not proof of listener audio.
 4. Review rights expiry, source review and queued-news expiry warnings with the authorised editor.
 5. Confirm human Malayalam editorial and audio approval, schedule revision and continuity media.
