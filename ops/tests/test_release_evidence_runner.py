@@ -10,13 +10,15 @@ def _release_env(root):
     registry.write_text("{}",encoding="utf-8")
     if os.name=="posix": registry.chmod(0o600)
     return {"PATH":os.environ.get("PATH",""),"RF983_REQUIRE_MEDIA_RIGHTS":"1",
+            "RF983_REQUIRE_CONTENT_GOVERNANCE":"1",
             "RF983_MEDIA_RIGHTS_REGISTRY":str(registry),"RF983_MEDIA_RIGHTS_TERRITORY":"IN"}
 
 
 class ReleaseEvidenceRunnerTests(unittest.TestCase):
-    def test_go_report_must_contain_all_seven_successful_checks(self):
+    def test_go_report_must_contain_all_eight_successful_checks(self):
         names = ("host_acceptance", "independent_monitor", "continuous_stream_soak",
-                 "concurrent_listener_smoke", "media_decode_audit", "broadcast_rights_clearance", "public_audio_decode")
+                 "concurrent_listener_smoke", "media_decode_audit", "broadcast_rights_clearance",
+                 "public_audio_decode", "content_governance_clearance")
         valid = {"schema_version": 3, "decision": "GO", "ok": True,
                  "checks": [{"name": name, "ok": True} for name in names]}
         self.assertTrue(_valid_go_report(valid))
