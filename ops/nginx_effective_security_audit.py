@@ -117,7 +117,7 @@ def audit_effective_config(source: str) -> dict:
                 else "required public/private route boundary is missing from the TLS server")
 
         locations = _blocks(tls_text, "location")
-        overriding = [loc for loc in locations if re.search(r"(?m)^\s*add_header\s+", loc)]
+        overriding = [loc for loc in locations if re.search(r"\badd_header\s+", loc)]
         add(
             "location_header_inheritance",
             not overriding,
