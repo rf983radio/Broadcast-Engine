@@ -1,11 +1,14 @@
 """Operator management operations and read-only schedule reports."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from automation import AutomationError, AutomationStore, NEWS_LANGUAGE, parse_time
 from audit_integrity import append_audit, append_audit_in_transaction, ensure_audit_chain
+
+_STATION_ZONE = ZoneInfo("Asia/Kolkata")
 
 
 def _audit(store: AutomationStore, action: str, resource: str, resource_id: str,
@@ -240,21 +243,24 @@ def schedule_report(store: AutomationStore, start_value: str, end_value: str) ->
     for item in list_programmes(store):
         item_start, item_end = parse_time(item["start_at"]), parse_time(item["end_at"])
         if item_start.astimezone(timezone.utc) < end_utc and item_end.astimezone(timezone.utc) > start_utc:
+            item_zone = ZoneInfo(item["timezone"])
             entries.append({
                 "id": item["id"], "kind": "programme", "title": item["title"],
-                "start_at": item["start_at"], "end_at": item["end_at"],
+                "start_at": item_start.astimezone(item_zone).isoformat(),
+                "end_at": item_end.astimezone(item_zone).isoformat(),
                 "timezone": item["timezone"], "playlist_id": item["playlist_id"],
                 "enabled": bool(item["enabled"]),
             })
     for item in list_news(store):
         item_start = parse_time(item["start_at"])
-        item_end = item_start.timestamp() + int(item["duration_seconds"])
-        if item_start.astimezone(timezone.utc) < end_utc and item_end > start_utc.timestamp():
+        item_end = item_start + timedelta(seconds=int(item["duration_seconds"]))
+        if (item_start.astimezone(timezone.utc) < end_utc
+                and item_end.astimezone(timezone.utc) > start_utc):
             entries.append({
                 "id": item["id"], "kind": "news", "title": item["title"],
-                "start_at": item["start_at"],
-                "end_at": datetime.fromtimestamp(item_end, timezone.utc).isoformat(),
-                "timezone": "timestamp-offset", "language": "ml",
+                "start_at": item_start.astimezone(_STATION_ZONE).isoformat(),
+                "end_at": item_end.astimezone(_STATION_ZONE).isoformat(),
+                "timezone": "Asia/Kolkata", "language": "ml",
                 "enabled": bool(item["enabled"]),
             })
     entries.sort(key=lambda item: parse_time(item["start_at"]).astimezone(timezone.utc))
