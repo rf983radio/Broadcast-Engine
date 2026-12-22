@@ -110,12 +110,17 @@ class NextcloudWebDAV:
             payload = response.read(2 * 1024 * 1024 + 1)
         if len(payload) > 2 * 1024 * 1024:
             raise WebDAVError("Nextcloud directory listing exceeded the 2 MiB safety limit.")
-        # WebDAV listing responses need no DTDs or entity declarations. Reject them
-        # before parsing to avoid entity-expansion attacks from a compromised endpoint.
-        if b"<!DOCTYPE" in payload.upper() or b"<!ENTITY" in payload.upper():
-            raise WebDAVError("Nextcloud WebDAV XML contains a prohibited DTD or entity declaration.")
+        # Accept UTF-8 only and reject XML markup declarations before parsing.
+        # This blocks DTD/entity expansion and encoding-based bypasses in a response
+        # from a compromised or misconfigured WebDAV endpoint.
         try:
-            root = ET.fromstring(payload)
+            xml_text = payload.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            raise WebDAVError("Nextcloud WebDAV XML must use UTF-8 encoding.") from None
+        if "<!" in xml_text:
+            raise WebDAVError("Nextcloud WebDAV XML contains a prohibited markup declaration.")
+        try:
+            root = ET.fromstring(xml_text)
         except ET.ParseError:
             raise WebDAVError("Nextcloud returned an invalid WebDAV XML response.") from None
         entries: list[dict[str, str]] = []
@@ -144,6 +149,8 @@ class NextcloudWebDAV:
     def upload(self, path: str, content: bytes, content_type: str = "application/octet-stream") -> None:
         if not isinstance(content, bytes):
             raise TypeError("Upload content must be bytes.")
+        if len(content) > 64 * 1024 * 1024:
+            raise ValueError("Upload exceeds the 64 MiB safety limit.")
         if not isinstance(content_type, str) or any(ord(char) < 32 or ord(char) == 127 for char in content_type):
             raise ValueError("Content type contains unsupported control characters.")
         with self._request(
