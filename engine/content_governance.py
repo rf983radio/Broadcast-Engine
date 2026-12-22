@@ -1,0 +1,406 @@
+"""Fail-closed RF983 content rights and Malayalam editorial governance.
+
+This module is a local policy registry, not a legal opinion or source of licence
+approvals. It deliberately does not fetch news, infer copyright, recognise
+spoken language, or start playback. Callers must check eligibility immediately
+before a media item is handed to the audio pipeline.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import sqlite3
+import uuid
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterable
+from urllib.parse import urlsplit
+
+
+class GovernanceError(ValueError):
+    """Invalid governance record or request."""
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _aware(value: str, field: str) -> datetime:
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (TypeError, ValueError) as exc:
+        raise GovernanceError(f"{field} must be an ISO-8601 timestamp") from exc
+    if parsed.tzinfo is None:
+        raise GovernanceError(f"{field} must include a timezone offset")
+    return parsed.astimezone(timezone.utc)
+
+
+def _text(value: str, field: str, limit: int = 500) -> str:
+    if not isinstance(value, str) or not value.strip() or len(value.strip()) > limit:
+        raise GovernanceError(f"{field} must be a non-empty string up to {limit} characters")
+    return value.strip()
+
+
+def _identifier(value: str | None, field: str) -> str:
+    return _text(value, field, 128) if value is not None else str(uuid.uuid4())
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _normalise_headline(value: str) -> str:
+    return " ".join(re.findall(r"[^\W_]+", value.casefold(), flags=re.UNICODE))
+
+
+def _is_malayalam_script(value: str) -> bool:
+    letters = [c for c in value if c.isalpha()]
+    return bool(letters) and all("\u0d00" <= c <= "\u0d7f" for c in letters)
+
+
+@dataclass(frozen=True)
+class Eligibility:
+    eligible: bool
+    asset_id: str
+    reason_codes: tuple[str, ...]
+    checked_at: str
+    rights_record_id: str | None = None
+    file_sha256: str | None = None
+
+
+class ContentGovernanceStore:
+    """SQLite-backed local content approval registry.
+
+    Use the same persistent SQLite file as the automation store if desired.
+    Existing tracks/news remain ineligible until they are explicitly registered
+    here and receive current, matching rights/editorial approvals.
+    """
+
+    ASSET_TYPES = {"music", "news", "continuity"}
+    RIGHTS_USES = {"linear_radio", "online_simulcast", "on_demand", "promotion"}
+
+    def __init__(self, database: str | Path, media_root: str | Path):
+        self.database = Path(database)
+        self.media_root = Path(media_root).resolve()
+        self.database.parent.mkdir(parents=True, exist_ok=True)
+        self.media_root.mkdir(parents=True, exist_ok=True)
+        self._init_schema()
+
+    def _connect(self):
+        db = sqlite3.connect(self.database, timeout=10)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
+        return db
+
+    def _init_schema(self) -> None:
+        with self._connect() as db:
+            db.executescript("""
+            CREATE TABLE IF NOT EXISTS content_assets(
+              asset_id TEXT PRIMARY KEY, asset_type TEXT NOT NULL,
+              media_path TEXT NOT NULL, sha256 TEXT NOT NULL,
+              metadata_json TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'quarantined',
+              created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS content_rights(
+              rights_id TEXT PRIMARY KEY, asset_id TEXT NOT NULL REFERENCES content_assets(asset_id),
+              rights_holder TEXT NOT NULL, evidence_ref TEXT NOT NULL, evidence_sha256 TEXT NOT NULL,
+              permitted_uses_json TEXT NOT NULL, territories_json TEXT NOT NULL,
+              valid_from TEXT NOT NULL, valid_until TEXT NOT NULL,
+              status TEXT NOT NULL, restrictions TEXT NOT NULL DEFAULT '',
+              reviewer TEXT NOT NULL, reviewed_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_content_rights_asset ON content_rights(asset_id,status);
+            CREATE TABLE IF NOT EXISTS news_sources(
+              source_id TEXT PRIMARY KEY, publisher TEXT NOT NULL, canonical_domain TEXT NOT NULL,
+              official_url TEXT NOT NULL, source_type TEXT NOT NULL,
+              identity_verified INTEGER NOT NULL, reuse_basis TEXT NOT NULL,
+              attribution TEXT NOT NULL DEFAULT '', reviewer TEXT NOT NULL,
+              reviewed_at TEXT NOT NULL, review_expires_at TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE TABLE IF NOT EXISTS news_items(
+              news_id TEXT PRIMARY KEY, asset_id TEXT NOT NULL REFERENCES content_assets(asset_id),
+              headline_ml TEXT NOT NULL, script_ml TEXT NOT NULL, source_id TEXT NOT NULL REFERENCES news_sources(source_id),
+              source_url TEXT NOT NULL, source_published_at TEXT, retrieved_at TEXT NOT NULL,
+              evidence_ref TEXT NOT NULL, evidence_sha256 TEXT NOT NULL,
+              editorial_status TEXT NOT NULL DEFAULT 'pending',
+              editor TEXT, editorially_verified_at TEXT, audio_reviewed INTEGER NOT NULL DEFAULT 0,
+              audio_reviewer TEXT, duplicate_of TEXT, correction_of TEXT,
+              scheduled_start TEXT, scheduled_end TEXT, expires_at TEXT,
+              created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_news_source_url ON news_items(source_url);
+            CREATE TABLE IF NOT EXISTS governance_audit(
+              event_id TEXT PRIMARY KEY, event_type TEXT NOT NULL, entity_id TEXT NOT NULL,
+              actor TEXT NOT NULL, occurred_at TEXT NOT NULL, details_json TEXT NOT NULL
+            );
+            """)
+
+    def _media(self, relative_path: str) -> tuple[Path, str]:
+        relative_path = _text(relative_path, "media_path", 500)
+        candidate = (self.media_root / relative_path).resolve()
+        try:
+            candidate.relative_to(self.media_root)
+        except ValueError as exc:
+            raise GovernanceError("media_path escapes the configured media root") from exc
+        if not candidate.is_file() or candidate.stat().st_size <= 0:
+            raise GovernanceError("media file is missing or empty")
+        return candidate, _sha256(candidate)
+
+    def _audit(self, db, event_type: str, entity_id: str, actor: str, details: dict) -> None:
+        db.execute(
+            "INSERT INTO governance_audit VALUES(?,?,?,?,?,?)",
+            (str(uuid.uuid4()), event_type, entity_id, _text(actor, "actor", 128),
+             _now(), json.dumps(details, ensure_ascii=False, sort_keys=True)),
+        )
+
+    def register_asset(self, asset_type: str, media_path: str, metadata: dict,
+                       actor: str, asset_id: str | None = None) -> dict:
+        if asset_type not in self.ASSET_TYPES:
+            raise GovernanceError("asset_type must be music, news or continuity")
+        if not isinstance(metadata, dict):
+            raise GovernanceError("metadata must be an object")
+        path, digest = self._media(media_path)
+        item_id = _identifier(asset_id, "asset_id")
+        now = _now()
+        with self._connect() as db:
+            db.execute("""INSERT INTO content_assets
+                (asset_id,asset_type,media_path,sha256,metadata_json,state,created_at,updated_at)
+                VALUES(?,?,?,?,?,'quarantined',?,?)""",
+                (item_id, asset_type, str(path.relative_to(self.media_root)),
+                 digest, json.dumps(metadata, ensure_ascii=False, sort_keys=True), now, now))
+            self._audit(db, "asset.registered", item_id, actor, {"sha256": digest, "state": "quarantined"})
+        return {"asset_id": item_id, "sha256": digest, "state": "quarantined"}
+
+    def add_rights(self, asset_id: str, rights_holder: str, evidence_ref: str,
+                   evidence_sha256: str, permitted_uses: Iterable[str], territories: Iterable[str],
+                   valid_from: str, valid_until: str, reviewer: str,
+                   status: str = "pending", restrictions: str = "",
+                   rights_id: str | None = None) -> str:
+        holder = _text(rights_holder, "rights_holder")
+        evidence = _text(evidence_ref, "evidence_ref")
+        digest = _text(evidence_sha256, "evidence_sha256", 64).lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise GovernanceError("evidence_sha256 must be a 64-character SHA-256 hex digest")
+        uses, places = sorted(set(permitted_uses)), sorted({p.upper() for p in territories})
+        if not uses or not set(uses).issubset(self.RIGHTS_USES):
+            raise GovernanceError("permitted_uses contains an unsupported or missing use")
+        if not places or any(not re.fullmatch(r"[A-Z]{2}", p) for p in places):
+            raise GovernanceError("territories must contain ISO 3166-1 alpha-2 codes")
+        start, end = _aware(valid_from, "valid_from"), _aware(valid_until, "valid_until")
+        if end <= start:
+            raise GovernanceError("valid_until must be after valid_from")
+        if status not in {"pending", "approved", "rejected", "expired", "revoked", "needs_review"}:
+            raise GovernanceError("invalid rights status")
+        if status == "approved":
+            _text(reviewer, "reviewer", 128)
+        item_id = _identifier(rights_id, "rights_id")
+        with self._connect() as db:
+            if not db.execute("SELECT 1 FROM content_assets WHERE asset_id=?", (asset_id,)).fetchone():
+                raise GovernanceError("unknown asset_id")
+            db.execute("""INSERT INTO content_rights VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (item_id, asset_id, holder, evidence, digest, json.dumps(uses),
+                 json.dumps(places), start.isoformat(), end.isoformat(), status,
+                 restrictions[:2000], _text(reviewer, "reviewer", 128), _now()))
+            self._audit(db, "rights.recorded", asset_id, reviewer,
+                        {"rights_id": item_id, "status": status, "uses": uses, "territories": places})
+        return item_id
+
+    def set_rights_status(self, rights_id: str, status: str, actor: str) -> None:
+        if status not in {"pending", "approved", "rejected", "expired", "revoked", "needs_review"}:
+            raise GovernanceError("invalid rights status")
+        with self._connect() as db:
+            row = db.execute("SELECT asset_id FROM content_rights WHERE rights_id=?", (rights_id,)).fetchone()
+            if not row:
+                raise GovernanceError("unknown rights_id")
+            db.execute("UPDATE content_rights SET status=?, reviewer=?, reviewed_at=? WHERE rights_id=?",
+                       (status, _text(actor, "actor", 128), _now(), rights_id))
+            db.execute("UPDATE content_assets SET state='quarantined',updated_at=? WHERE asset_id=?",
+                       (_now(), row["asset_id"]))
+            self._audit(db, "rights.status_changed", row["asset_id"], actor,
+                        {"rights_id": rights_id, "status": status})
+
+    def eligibility(self, asset_id: str, territory: str, use: str,
+                    at: str | None = None) -> Eligibility:
+        checked = _aware(at, "at") if at else datetime.now(timezone.utc)
+        reasons: list[str] = []
+        with self._connect() as db:
+            asset = db.execute("SELECT * FROM content_assets WHERE asset_id=?", (asset_id,)).fetchone()
+            if not asset:
+                return Eligibility(False, asset_id, ("asset_not_registered",), checked.isoformat())
+            try:
+                path, current_hash = self._media(asset["media_path"])
+                if current_hash != asset["sha256"]:
+                    reasons.append("asset_hash_mismatch")
+            except (GovernanceError, OSError):
+                current_hash = None
+                reasons.append("asset_file_unavailable")
+            rights = db.execute(
+                "SELECT * FROM content_rights WHERE asset_id=? AND status='approved' ORDER BY reviewed_at DESC",
+                (asset_id,),
+            ).fetchall()
+            matched = None
+            for row in rights:
+                if checked < _aware(row["valid_from"], "valid_from") or checked >= _aware(row["valid_until"], "valid_until"):
+                    continue
+                if territory.upper() not in json.loads(row["territories_json"]):
+                    continue
+                if use not in json.loads(row["permitted_uses_json"]):
+                    continue
+                matched = row
+                break
+            if matched is None:
+                reasons.append("no_current_matching_rights")
+            if not reasons and matched:
+                db.execute("UPDATE content_assets SET state='approved',updated_at=? WHERE asset_id=?",
+                           (_now(), asset_id))
+            elif asset["state"] != "quarantined":
+                db.execute("UPDATE content_assets SET state='quarantined',updated_at=? WHERE asset_id=?",
+                           (_now(), asset_id))
+            return Eligibility(not reasons, asset_id, tuple(reasons), checked.isoformat(),
+                               matched["rights_id"] if matched else None, current_hash)
+
+    def register_news_source(self, publisher: str, official_url: str, source_type: str,
+                             identity_verified: bool, reuse_basis: str, reviewer: str,
+                             review_expires_at: str, attribution: str = "",
+                             source_id: str | None = None) -> str:
+        publisher = _text(publisher, "publisher")
+        url = _text(official_url, "official_url")
+        parsed = urlsplit(url)
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+            raise GovernanceError("official_url must be an HTTPS URL")
+        domain = parsed.hostname.lower()
+        if not isinstance(identity_verified, bool):
+            raise GovernanceError("identity_verified must be boolean")
+        basis = _text(reuse_basis, "reuse_basis", 1000)
+        expiry = _aware(review_expires_at, "review_expires_at")
+        item_id = _identifier(source_id, "source_id")
+        with self._connect() as db:
+            db.execute("""INSERT INTO news_sources VALUES(?,?,?,?,?,?,?,?,?,?,?,1)""",
+                (item_id, publisher, domain, url, _text(source_type, "source_type", 80),
+                 int(identity_verified), basis, attribution[:1000], _text(reviewer, "reviewer", 128), _now(), expiry.isoformat()))
+            self._audit(db, "news_source.registered", item_id, reviewer,
+                        {"domain": domain, "identity_verified": identity_verified})
+        return item_id
+
+    def create_news_candidate(self, asset_id: str, headline_ml: str, script_ml: str,
+                              source_id: str, source_url: str, retrieved_at: str,
+                              evidence_ref: str, evidence_sha256: str,
+                              source_published_at: str | None = None,
+                              correction_of: str | None = None,
+                              news_id: str | None = None) -> str:
+        headline = _text(headline_ml, "headline_ml", 300)
+        script = _text(script_ml, "script_ml", 12000)
+        if not _is_malayalam_script(headline) or not _is_malayalam_script(script):
+            raise GovernanceError("news headline and script must contain Malayalam script only")
+        retrieved = _aware(retrieved_at, "retrieved_at")
+        published = _aware(source_published_at, "source_published_at").isoformat() if source_published_at else None
+        evidence = _text(evidence_ref, "evidence_ref")
+        digest = _text(evidence_sha256, "evidence_sha256", 64).lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise GovernanceError("evidence_sha256 must be a 64-character SHA-256 hex digest")
+        url = _text(source_url, "source_url")
+        parsed = urlsplit(url)
+        if parsed.scheme != "https" or not parsed.hostname:
+            raise GovernanceError("source_url must be HTTPS")
+        item_id = _identifier(news_id, "news_id")
+        with self._connect() as db:
+            asset = db.execute("SELECT asset_type FROM content_assets WHERE asset_id=?", (asset_id,)).fetchone()
+            source = db.execute("SELECT * FROM news_sources WHERE source_id=? AND enabled=1", (source_id,)).fetchone()
+            if not asset or asset["asset_type"] != "news":
+                raise GovernanceError("news candidate requires a registered news audio asset")
+            if not source:
+                raise GovernanceError("news source is not registered and enabled")
+            duplicate = db.execute(
+                "SELECT news_id FROM news_items WHERE source_url=? OR lower(headline_ml)=lower(?) LIMIT 1",
+                (url, headline),
+            ).fetchone()
+            if duplicate:
+                raise GovernanceError("possible_duplicate:" + duplicate["news_id"])
+            db.execute("""INSERT INTO news_items
+                (news_id,asset_id,headline_ml,script_ml,source_id,source_url,source_published_at,
+                 retrieved_at,evidence_ref,evidence_sha256,correction_of,created_at)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (item_id, asset_id, headline, script, source_id, url, published,
+                 retrieved.isoformat(), evidence, digest, correction_of, _now()))
+            self._audit(db, "news.candidate_created", item_id, "ingest",
+                        {"source_id": source_id, "source_published_at": published, "correction_of": correction_of})
+        return item_id
+
+    def approve_news(self, news_id: str, editor: str, audio_reviewer: str,
+                     scheduled_start: str, scheduled_end: str,
+                     expires_at: str | None = None) -> None:
+        start, end = _aware(scheduled_start, "scheduled_start"), _aware(scheduled_end, "scheduled_end")
+        if end <= start:
+            raise GovernanceError("scheduled_end must be after scheduled_start")
+        expiry = _aware(expires_at, "expires_at") if expires_at else end
+        if expiry <= start:
+            raise GovernanceError("expires_at must be after scheduled_start")
+        editor, listener = _text(editor, "editor", 128), _text(audio_reviewer, "audio_reviewer", 128)
+        with self._connect() as db:
+            row = db.execute("""SELECT n.*,s.identity_verified,s.reuse_basis,s.review_expires_at,s.enabled
+                FROM news_items n JOIN news_sources s ON s.source_id=n.source_id WHERE n.news_id=?""",
+                (news_id,)).fetchone()
+            if not row:
+                raise GovernanceError("unknown news_id")
+            if not row["identity_verified"] or not row["enabled"]:
+                raise GovernanceError("news source identity is not verified or source is disabled")
+            if not row["reuse_basis"].strip():
+                raise GovernanceError("news source reuse/broadcast basis is missing")
+            if datetime.now(timezone.utc) >= _aware(row["review_expires_at"], "review_expires_at"):
+                raise GovernanceError("news source registry review has expired")
+            if not row["evidence_ref"] or not row["evidence_sha256"]:
+                raise GovernanceError("news evidence is incomplete")
+            if not _is_malayalam_script(row["headline_ml"]) or not _is_malayalam_script(row["script_ml"]):
+                raise GovernanceError("news is not Malayalam-script compliant")
+            db.execute("""UPDATE news_items SET editorial_status='approved',editor=?,editorially_verified_at=?,
+                audio_reviewed=1,audio_reviewer=?,scheduled_start=?,scheduled_end=?,expires_at=? WHERE news_id=?""",
+                (editor, _now(), listener, start.isoformat(), end.isoformat(), expiry.isoformat(), news_id))
+            self._audit(db, "news.editorially_approved", news_id, editor,
+                        {"audio_reviewed": True, "audio_reviewer": listener,
+                         "scheduled_start": start.isoformat(), "scheduled_end": end.isoformat()})
+
+    def news_eligibility(self, news_id: str, territory: str = "IN",
+                         at: str | None = None) -> Eligibility:
+        checked = _aware(at, "at") if at else datetime.now(timezone.utc)
+        with self._connect() as db:
+            row = db.execute("""SELECT n.*,s.identity_verified,s.reuse_basis,s.review_expires_at,s.enabled
+                FROM news_items n JOIN news_sources s ON s.source_id=n.source_id WHERE n.news_id=?""",
+                (news_id,)).fetchone()
+        if not row:
+            return Eligibility(False, news_id, ("news_not_registered",), checked.isoformat())
+        reasons = []
+        if row["editorial_status"] != "approved" or not row["editor"]:
+            reasons.append("editorial_approval_missing")
+        if not row["audio_reviewed"] or not row["audio_reviewer"]:
+            reasons.append("human_audio_review_missing")
+        if row["source_published_at"] is None:
+            reasons.append("source_publication_timestamp_unknown")
+        if not row["identity_verified"] or not row["enabled"]:
+            reasons.append("news_source_not_verified")
+        if not row["reuse_basis"].strip():
+            reasons.append("news_reuse_basis_missing")
+        if checked >= _aware(row["review_expires_at"], "review_expires_at"):
+            reasons.append("news_source_review_expired")
+        if row["expires_at"] and checked >= _aware(row["expires_at"], "expires_at"):
+            reasons.append("news_item_expired")
+        if row["scheduled_start"] and checked < _aware(row["scheduled_start"], "scheduled_start"):
+            reasons.append("news_not_yet_scheduled")
+        if row["scheduled_end"] and checked >= _aware(row["scheduled_end"], "scheduled_end"):
+            reasons.append("news_schedule_ended")
+        asset_result = self.eligibility(row["asset_id"], territory, "linear_radio", checked.isoformat())
+        reasons.extend(asset_result.reason_codes)
+        return Eligibility(not reasons, news_id, tuple(dict.fromkeys(reasons)), checked.isoformat(),
+                           asset_result.rights_record_id, asset_result.file_sha256)
+
+    def audit_events(self, limit: int = 100) -> list[dict]:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+            raise GovernanceError("limit must be between 1 and 500")
+        with self._connect() as db:
+            rows = db.execute("SELECT * FROM governance_audit ORDER BY occurred_at DESC LIMIT ?", (limit,)).fetchall()
+        return [dict(r) for r in rows]
