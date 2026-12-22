@@ -11,7 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from playout import (decoder_command, encoder_command, validate_source_url,
                      validate_media_for_playout, should_record_failed_music_attempt,
                      read_decoder_chunk, DecoderStallError,
-                     record_failed_music_attempt, validate_media_rights_for_playout,\n                     validate_content_governance_for_playout)
+                     record_failed_music_attempt, validate_media_rights_for_playout,
+                     validate_content_governance_for_playout)
 
 
 class ContentGovernancePlayoutGateTests(unittest.TestCase):
