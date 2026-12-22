@@ -256,7 +256,7 @@ def audit_site(site_root: Path, *, expected_stream_url: str | None = None, expec
         })
     if expected_api_base_url is not None:
         api_matches = list(re.finditer(
-            r"\\bapiBaseUrl\\s*:\\s*(['\\"])(.*?)\\1", config, re.DOTALL
+            r"\bapiBaseUrl\s*:\s*(['\"])(.*?)\1", config, re.DOTALL
         ))
         configured_api = api_matches[0].group(2).strip() if len(api_matches) == 1 else ""
         expected_api = expected_api_base_url.strip() if isinstance(expected_api_base_url, str) else ""
