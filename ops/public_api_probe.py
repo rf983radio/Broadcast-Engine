@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from datetime import datetime
 import ssl
 import sys
 from typing import Callable
@@ -17,7 +18,7 @@ from urllib.request import HTTPSHandler, HTTPRedirectHandler, Request, build_ope
 
 _MAX_BODY = 64 * 1024
 _ALLOWED_FIELDS = {
-    "status", "title", "kind", "item_id", "timestamp", "stale",
+    "status", "title", "kind", "item_id", "updated_at", "stale",
     "listener_status", "listener_verified", "listener_checked_at",
 }
 _LISTENER_STATES = {
@@ -48,28 +49,44 @@ def _valid_base_url(value: str) -> bool:
         return False
 
 
+def _is_iso8601_timestamp(value: str) -> bool:
+    try:
+        parsed = datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value)
+        return parsed.tzinfo is not None and parsed.utcoffset() is not None
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
 def _validate_payload(payload: object) -> tuple[bool, str]:
     if not isinstance(payload, dict):
         return False, "public live API response must be a JSON object"
     unexpected = set(payload) - _ALLOWED_FIELDS
     if unexpected:
         return False, "public live API response contains fields outside the documented public allowlist"
-    required = {"status", "timestamp", "stale", "listener_status", "listener_verified", "listener_checked_at"}
+    required = {"status", "updated_at", "stale", "listener_status", "listener_verified", "listener_checked_at"}
     missing = required - set(payload)
     if missing:
         return False, "public live API response is missing required contract fields"
     if not isinstance(payload["status"], str) or not payload["status"].strip():
         return False, "public live API status must be a non-empty string"
-    if not isinstance(payload["timestamp"], (str, int, float)) or isinstance(payload["timestamp"], bool):
-        return False, "public live API timestamp has an invalid type"
+    if payload["updated_at"] is not None and (
+            not isinstance(payload["updated_at"], str)
+            or not _is_iso8601_timestamp(payload["updated_at"])
+    ):
+        return False, "public live API update timestamp must be ISO-8601 with an explicit timezone or null"
     if not isinstance(payload["stale"], bool):
         return False, "public live API stale flag must be boolean"
     if payload["listener_status"] not in _LISTENER_STATES:
         return False, "public live API listener status is not recognised"
     if not isinstance(payload["listener_verified"], bool):
         return False, "public live API listener verification flag must be boolean"
-    if payload["listener_checked_at"] is not None and not isinstance(payload["listener_checked_at"], str):
-        return False, "public live API listener timestamp has an invalid type"
+    if payload["listener_verified"] != (payload["listener_status"] == "healthy"):
+        return False, "public live API listener verification flag contradicts listener status"
+    if payload["listener_checked_at"] is not None and (
+            not isinstance(payload["listener_checked_at"], str)
+            or not _is_iso8601_timestamp(payload["listener_checked_at"])
+    ):
+        return False, "public live API listener timestamp must be ISO-8601 with an explicit timezone or null"
     for key in ("title", "kind"):
         if key in payload and payload[key] is not None and not isinstance(payload[key], str):
             return False, "public live API content metadata has an invalid type"

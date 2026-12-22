@@ -194,6 +194,15 @@ class EngineApiTests(unittest.TestCase):
         self.assertEqual(payload["title"], "Public Test Song")
         self.assertEqual(payload["item_id"], "public-track-1")
         self.assertFalse(payload["stale"])
+        self.assertEqual(set(payload), {
+            "status", "title", "kind", "item_id", "updated_at", "stale",
+            "listener_status", "listener_verified", "listener_checked_at",
+        })
+        from datetime import datetime
+        self.assertIsInstance(payload["updated_at"], str)
+        self.assertIsNotNone(datetime.fromisoformat(payload["updated_at"].replace("Z", "+00:00")).tzinfo)
+        self.assertIsInstance(payload["listener_status"], str)
+        self.assertIsInstance(payload["listener_verified"], bool)
         self.assertNotIn("error", payload)
         legacy_now = self.request("/api/now-playing")[1]
         self.assertEqual(legacy_now["title"], "Public Test Song")

@@ -49,7 +49,7 @@ def good_payload():
         "title": "Test track",
         "kind": "music",
         "item_id": "track-1",
-        "timestamp": "2026-12-22T10:00:00Z",
+        "updated_at": "2026-12-22T10:00:00Z",
         "stale": False,
         "listener_status": "healthy",
         "listener_verified": True,
@@ -85,10 +85,22 @@ class PublicApiProbeTests(unittest.TestCase):
         del payload["listener_verified"]
         self.assertFalse(_validate_payload(payload)[0])
 
-    def test_boolean_timestamp_is_rejected(self):
+    def test_non_string_update_timestamp_is_rejected(self):
         payload = good_payload()
-        payload["timestamp"] = True
+        payload["updated_at"] = True
         self.assertFalse(_validate_payload(payload)[0])
+
+    def test_naive_or_malformed_update_timestamp_is_rejected(self):
+        for value in ("2026-12-22T10:00:00", "not-a-date"):
+            with self.subTest(value=value):
+                payload = good_payload()
+                payload["updated_at"] = value
+                self.assertFalse(_validate_payload(payload)[0])
+
+    def test_null_update_timestamp_is_valid_when_engine_has_no_heartbeat(self):
+        payload = good_payload()
+        payload["updated_at"] = None
+        self.assertTrue(_validate_payload(payload)[0])
 
     def test_non_boolean_stale_flag_is_rejected(self):
         payload = good_payload()
@@ -98,6 +110,25 @@ class PublicApiProbeTests(unittest.TestCase):
     def test_unrecognised_listener_state_is_rejected(self):
         payload = good_payload()
         payload["listener_status"] = "connected-ish"
+        self.assertFalse(_validate_payload(payload)[0])
+
+    def test_listener_timestamp_must_be_timezone_aware_or_null(self):
+        for value in ("2026-12-22T10:00:00", "not-a-date", True):
+            with self.subTest(value=value):
+                payload = good_payload()
+                payload["listener_checked_at"] = value
+                self.assertFalse(_validate_payload(payload)[0])
+        payload = good_payload()
+        payload["listener_checked_at"] = None
+        self.assertTrue(_validate_payload(payload)[0])
+
+    def test_listener_verified_must_match_healthy_status(self):
+        payload = good_payload()
+        payload["listener_status"] = "offline"
+        payload["listener_verified"] = True
+        self.assertFalse(_validate_payload(payload)[0])
+        payload["listener_status"] = "healthy"
+        payload["listener_verified"] = False
         self.assertFalse(_validate_payload(payload)[0])
 
     def test_invalid_json_fails(self):

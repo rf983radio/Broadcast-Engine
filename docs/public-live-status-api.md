@@ -5,8 +5,10 @@ The public website can query the broadcast engine without an operator token:
 `GET /api/live`
 
 The endpoint reads the existing atomic runtime status file written by
-`engine/playout.py` through `RuntimeStatus`. It returns a deliberately small
-allowlist: status, title, kind, item ID, timestamp and stale flag. It does not
+`engine/playout.py` through `RuntimeStatus`. It returns only this public allowlist: `status`, `title`, `kind`, `item_id`,
+`updated_at`, `stale`, `listener_status`, `listener_verified` and
+`listener_checked_at`. The `updated_at` value is an ISO-8601 timestamp with an
+explicit timezone, or null when no runtime timestamp is available. It does not
 return PID, restart count, internal error fields, media paths or stream
 credentials.
 
@@ -23,6 +25,8 @@ The response also includes three independent-listener fields:
 - listener_status: healthy, starting, degraded, offline, recovering, stopped, stale or unknown.
 - listener_verified: true only when the independent watchdog is fresh, reports healthy, and its last probe confirms decoded audio.
 - listener_checked_at: the watchdog's last check timestamp, or null when unavailable.
+
+The launch probe validates `listener_checked_at` as a timezone-aware ISO-8601 timestamp or null. It also requires `listener_verified` to be true exactly when `listener_status` is `healthy`; contradictory combinations fail the public API contract gate.
 
 The listener fields come from the credential-safe watchdog status reader. A
 missing, stale, malformed or non-decoding report fails closed to unverified.
