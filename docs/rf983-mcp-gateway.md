@@ -27,6 +27,7 @@ The gateway communicates over stdin/stdout using newline-delimited JSON-RPC MCP 
 
 - `rf983.system.health`
 - `rf983.server.diagnostics`
+- `rf983.server.inventory` (sanitized operator-maintained node/service inventory; not live discovery)
 - `rf983.monitor.status`
 - `rf983.watchdog.status`
 - `rf983.backups.status`
