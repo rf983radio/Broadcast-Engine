@@ -1,6 +1,7 @@
 import base64
 import unittest
 from unittest.mock import MagicMock, patch
+from urllib.error import HTTPError
 
 from cloud.webdav import NextcloudWebDAV, WebDAVError
 
@@ -18,9 +19,21 @@ class WebDAVClientTests(unittest.TestCase):
             NextcloudWebDAV("https://alice:secret@cloud.example.test", "alice", "secret")
 
     def test_rejects_parent_traversal_and_absolute_paths(self):
-        for path in ("../private", "folder/../../private", "/absolute", "folder/"):
+        for path in ("../private", "folder/../../private", "/absolute", "folder/", "folder//file", "folder/./file"):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 self.client()._path(path)
+
+    def test_rejects_invalid_ports_and_timeouts(self):
+        for url in ("https://cloud.example.test:bad", "https://cloud.example.test:70000"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                NextcloudWebDAV(url, "alice", "secret")
+        for timeout in (0, -1, float("inf"), float("nan")):
+            with self.subTest(timeout=timeout), self.assertRaises(ValueError):
+                NextcloudWebDAV("https://cloud.example.test", "alice", "secret", timeout)
+
+    def test_rejects_header_injection_in_content_type(self):
+        with self.assertRaises(ValueError):
+            self.client().upload("file.txt", b"x", "text/plain\\r\\nAuthorization: leaked")
 
     def test_path_segments_are_percent_encoded(self):
         self.assertEqual(self.client()._path("My Folder/report #1.txt"), "My%20Folder/report%20%231.txt")
@@ -28,7 +41,7 @@ class WebDAVClientTests(unittest.TestCase):
     def test_authorization_is_basic_and_not_part_of_url(self):
         client = self.client()
         expected = "Basic " + base64.b64encode(b"alice:app-secret").decode()
-        with patch("cloud.webdav.urlopen") as open_url:
+        with patch("cloud.webdav.build_opener") as build:
             response = MagicMock(status=201)
             open_url.return_value.__enter__.return_value = response
             client.upload("docs/test.bin", b"content")
@@ -51,7 +64,7 @@ class WebDAVClientTests(unittest.TestCase):
     def test_http_error_is_sanitised(self):
         from urllib.error import HTTPError
         error = HTTPError("https://cloud.example.test/private", 401, "unauthorised", {}, None)
-        with patch("cloud.webdav.urlopen", side_effect=error):
+        with patch("cloud.webdav.build_opener") as build:\n            build.return_value.open.side_effect = error
             with self.assertRaises(WebDAVError) as caught:
                 self.client().download("secret.txt")
         self.assertNotIn("cloud.example", str(caught.exception))
