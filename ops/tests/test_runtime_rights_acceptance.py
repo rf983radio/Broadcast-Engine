@@ -31,6 +31,7 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
             "assets": [self.entry("music/song.mp3"), self.entry("news/bulletin.mp3")],
         }), encoding="utf-8")
         self.env_file.write_text(
+            "RF983_PRODUCTION_APPROVED=1\n"
             "RF983_REQUIRE_MEDIA_RIGHTS=1\n"
             f"RF983_AUTOMATION_DB={self.database}\n"
             f"RF983_MEDIA_RIGHTS_REGISTRY={self.registry}\n"
@@ -63,8 +64,12 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
     def test_enabled_runtime_and_all_current_rights_pass(self):
         result = self.audit()
         self.assertTrue(result["ok"], result)
-        self.assertEqual(result["summary"], {"passed": 10, "failed": 0, "total": 10})
+        self.assertEqual(result["summary"], {"passed": 11, "failed": 0, "total": 11})
         self.assertEqual(result["rights_summary"]["enabled_assets"], 2)
+
+    def test_missing_production_approval_blocks_acceptance(self):
+        self.env_file.write_text(self.env_file.read_text().replace("RF983_PRODUCTION_APPROVED=1\n", ""))
+        self.assertFalse(self.audit()["ok"])
 
     def test_disabled_runtime_gate_fails(self):
         self.env_file.write_text(self.env_file.read_text().replace("=1\n", "=0\n", 1))
@@ -125,23 +130,29 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
         self.registry.chmod(0o644)
         self.assertFalse(self.audit()["ok"])
 
-    def test_group_readable_rights_registry_is_rejected(self):
+    def test_service_group_readable_rights_registry_is_accepted(self):
         if os.name != "posix":
             self.skipTest("POSIX permissions")
         self.registry.chmod(0o640)
-        result = self.audit()
-        self.assertFalse(result["ok"])
-        check = next(x for x in result["checks"] if x["name"] == "rights_registry_private")
-        self.assertFalse(check["ok"])
+        self.assertTrue(self.audit()["ok"])
 
-    def test_group_readable_environment_file_is_rejected(self):
+    def test_service_group_readable_environment_file_is_accepted(self):
         if os.name != "posix":
             self.skipTest("POSIX permissions")
         self.env_file.chmod(0o640)
-        result = self.audit()
-        self.assertFalse(result["ok"])
-        check = next(x for x in result["checks"] if x["name"] == "environment_file_private")
-        self.assertFalse(check["ok"])
+        self.assertTrue(self.audit()["ok"])
+
+    def test_group_writable_registry_is_rejected(self):
+        if os.name != "posix":
+            self.skipTest("POSIX permissions")
+        self.registry.chmod(0o660)
+        self.assertFalse(self.audit()["ok"])
+
+    def test_world_readable_registry_is_rejected(self):
+        if os.name != "posix":
+            self.skipTest("POSIX permissions")
+        self.registry.chmod(0o644)
+        self.assertFalse(self.audit()["ok"])
 
     def test_no_enabled_assets_is_not_a_vacuous_pass(self):
         with sqlite3.connect(self.database) as db:

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fail-closed readiness checks for the RF983 single-source playout service."""
 from __future__ import annotations
-import json, os, shutil, sqlite3, subprocess
+import json, os, re, shutil, sqlite3, stat, subprocess
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -19,10 +19,86 @@ def _valid_source_url(value: str) -> bool:
     except ValueError:
         return False
 
+
+def _rights_preflight(env: dict[str, str], database: Path) -> list[dict]:
+    """Require explicit production rights enforcement and a complete current registry."""
+    truthy = {"1", "true", "yes", "on"}
+    enabled = env.get("RF983_REQUIRE_MEDIA_RIGHTS", "").strip().lower() in truthy
+    checks = [_result(
+        "media_rights_enforcement_enabled", enabled,
+        "Runtime media-rights enforcement is explicitly enabled"
+        if enabled else "RF983_REQUIRE_MEDIA_RIGHTS must be explicitly enabled before playout",
+    )]
+    registry_value = env.get("RF983_MEDIA_RIGHTS_REGISTRY", "").strip()
+    territory = env.get("RF983_MEDIA_RIGHTS_TERRITORY", "IN").strip().upper()
+    configured = bool(registry_value) and Path(registry_value).is_absolute()
+    territory_ok = bool(re.fullmatch(r"[A-Z]{2}", territory))
+    checks.append(_result(
+        "media_rights_inputs", configured and territory_ok,
+        "Absolute rights-registry path and two-letter territory are configured"
+        if configured and territory_ok else
+        "RF983_MEDIA_RIGHTS_REGISTRY must be absolute and territory must be a two-letter country code",
+    ))
+    registry = Path(registry_value) if configured else None
+    registry_ok = False
+    if registry is not None:
+        try:
+            metadata = registry.lstat()
+            mode = stat.S_IMODE(metadata.st_mode)
+            registry_ok = (
+                stat.S_ISREG(metadata.st_mode)
+                and not (mode & 0o027)
+                and metadata.st_size <= 8 * 1024 * 1024
+                and os.access(registry, os.R_OK)
+            )
+        except OSError:
+            registry_ok = False
+    checks.append(_result(
+        "media_rights_registry_private", registry_ok,
+        "Rights registry is a readable bounded regular file with no group-write or world permissions"
+        if registry_ok else
+        "Rights registry is missing, unreadable, unsafe, oversized or not a regular file",
+    ))
+    clearance = False
+    if enabled and configured and registry_ok and territory_ok:
+        try:
+            from media_rights import audit_rights
+            report = audit_rights(database, registry, territory=territory)
+            summary = report.get("summary") if isinstance(report, dict) else None
+            findings = report.get("findings") if isinstance(report, dict) else None
+            count = summary.get("enabled_assets") if isinstance(summary, dict) else None
+            covered = summary.get("assets_with_rights_records") if isinstance(summary, dict) else None
+            errors = summary.get("errors") if isinstance(summary, dict) else None
+            clearance = (
+                report.get("schema_version") == 1
+                and report.get("territory") == territory
+                and report.get("ok") is True
+                and isinstance(findings, list)
+                and isinstance(count, int) and not isinstance(count, bool) and count > 0
+                and isinstance(covered, int) and not isinstance(covered, bool) and covered == count
+                and isinstance(errors, int) and not isinstance(errors, bool) and errors == 0
+                and all(isinstance(item, dict) and item.get("severity") != "error"
+                        for item in findings)
+            )
+        except Exception:
+            clearance = False
+    checks.append(_result(
+        "broadcast_rights_clearance", clearance,
+        "Every enabled catalogue asset has current broadcast permission for the configured territory"
+        if clearance else
+        "Rights audit failed, was unavailable, or did not clear every enabled asset",
+    ))
+    return checks
+
 def run_preflight(env: dict[str, str] | None = None, *, which=shutil.which,
                   run=subprocess.run) -> dict:
     env = dict(os.environ if env is None else env)
-    checks = []
+    approved = env.get("RF983_PRODUCTION_APPROVED", "").strip().lower() in {"1", "true", "yes", "on"}
+    checks = [_result(
+        "production_approval", approved,
+        "Production broadcast has explicit operator approval"
+        if approved else "RF983_PRODUCTION_APPROVED must be explicitly set to 1 before playout",
+    )]
     source = env.get("RF983_ICECAST_SOURCE_URL", "")
     playlist_id = env.get("RF983_DEFAULT_PLAYLIST_ID", "")
     db_value = env.get("RF983_AUTOMATION_DB", "")
@@ -64,6 +140,8 @@ def run_preflight(env: dict[str, str] | None = None, *, which=shutil.which,
         "Automation database exists" if db_ok else "Configured automation database is missing or empty"))
     checks.append(_result("media_root", media_ok,
         "Media root directory exists" if media_ok else "Configured media root directory does not exist"))
+
+    checks.extend(_rights_preflight(env, database))
 
     playlist_ok = False
     media_items_ok = False
