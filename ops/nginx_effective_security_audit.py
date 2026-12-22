@@ -99,7 +99,7 @@ def audit_effective_config(source: str) -> dict:
         # in a child location. Fail closed rather than assuming the parent CSP
         # still applies to that location.
         locations = _blocks(tls_text, "location")
-        overriding = [loc for loc in locations if re.search(r"(?m)^\s*add_header\s+", loc)]
+        overriding = [loc for loc in locations if re.search(r"\badd_header\s+", loc)]
         add("location_header_inheritance",
             not overriding,
             "no nested location overrides server-level security headers" if not overriding
