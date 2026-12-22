@@ -24,8 +24,8 @@ Use `ops/content_governance_admin.py` for local asset, rights and Malayalam-news
 Run the read-only rights/news expiry watch before daily schedule publication:
 
 ```sh
-python3 ops/content_governance_expiry_report.py \\
-  --database /var/lib/rf983/automation.sqlite3 \\
+python3 ops/content_governance_expiry_report.py \
+  --database /var/lib/rf983/automation.sqlite3 \
   --within-days 14
 ```
  Run the release audit against the live automation database and media root:
