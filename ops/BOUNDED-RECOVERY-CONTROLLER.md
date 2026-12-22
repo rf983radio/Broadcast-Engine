@@ -40,8 +40,9 @@ After production approval, an operator may opt in by setting the flag to 1 in
 `/etc/rf983/rf983.env`, then explicitly enabling
 `rf983-recovery.timer`. The timer checks every 30 seconds after boot and
 can request a restart only when systemd reports the local playout unit as
-`inactive` or `failed`, subject to the existing three-attempt/15-minute
-circuit breaker and cooldown. It never restarts an active service based only
+`failed`, subject to the existing three-attempt/15-minute circuit breaker and
+cooldown. An `inactive` unit is treated as an intentional operator stop and is
+never automatically restarted. It never restarts an active service based only
 on a public-listener failure. Bootstrap does not enable the timer and the
 default flag prevents accidental automatic launch/recovery.
 
