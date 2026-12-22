@@ -220,6 +220,10 @@ def _append_event(path: Path, event: dict) -> None:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
             raise ValueError("event log target must be a regular file")
+        # Appending through a hard link would also mutate every other pathname
+        # referencing this inode. Event logs must be private, single-link files.
+        if info.st_nlink != 1:
+            raise ValueError("event log target must not have hard links")
         os.fchmod(fd, 0o600)
         payload = (json.dumps(event, ensure_ascii=False) + "\n").encode("utf-8")
         view = memoryview(payload)
