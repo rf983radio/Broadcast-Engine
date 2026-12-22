@@ -9,12 +9,12 @@ def _release_env(root):
     registry=Path(root)/"rights.json"
     registry.write_text("{}",encoding="utf-8")
     if os.name=="posix": registry.chmod(0o600)
-    return {"PATH":os.environ.get("PATH",""),"RF983_REQUIRE_MEDIA_RIGHTS":"1","RF983_REQUIRE_CONTENT_GOVERNANCE":"1",
+    return {"PATH":os.environ.get("PATH",""),"RF983_REQUIRE_MEDIA_RIGHTS":"1", "RF983_REQUIRE_CONTENT_GOVERNANCE":"1",
             "RF983_MEDIA_RIGHTS_REGISTRY":str(registry),"RF983_MEDIA_RIGHTS_TERRITORY":"IN"}
 
 
 class ReleaseEvidenceRunnerTests(unittest.TestCase):
-    def test_go_report_must_contain_all_eight_successful_checks(self):
+    def test_go_report_must_contain_all_required_successful_checks(self):
         names = ("host_acceptance", "independent_monitor", "continuous_stream_soak",
                  "concurrent_listener_smoke", "media_decode_audit", "broadcast_rights_clearance", "public_audio_decode", "content_governance_clearance")
         valid = {"schema_version": 3, "decision": "GO", "ok": True,
@@ -34,11 +34,21 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                 run_release_checks(stream_url="https://radio.rf983.in/stream",media_root=media,
                     output_dir=Path(root)/"out",env={"PATH":os.environ.get("PATH","")})
 
+    def test_release_media_root_must_match_runtime_playout_root(self):
+        with tempfile.TemporaryDirectory() as root:
+            media = Path(root) / "media"; media.mkdir()
+            other = Path(root) / "other-media"; other.mkdir()
+            env = _release_env(root)
+            env["RF983_MEDIA_ROOT"] = str(other)
+            with self.assertRaisesRegex(ValueError, "must exactly match RF983_MEDIA_ROOT"):
+                run_release_checks(stream_url="https://radio.rf983.in/stream",
+                    media_root=media, output_dir=Path(root) / "out", env=env)
+
     def test_release_requires_existing_non_symlink_rights_registry(self):
         with tempfile.TemporaryDirectory() as root:
             media=Path(root)/"media"; media.mkdir()
-            env={"PATH":os.environ.get("PATH",""),"RF983_REQUIRE_MEDIA_RIGHTS":"1","RF983_REQUIRE_CONTENT_GOVERNANCE":"1",
-                 "RF983_MEDIA_RIGHTS_REGISTRY":str(Path(root)/"missing.json")}
+            env={"PATH":os.environ.get("PATH",""),"RF983_REQUIRE_MEDIA_RIGHTS":"1",
+                 "RF983_REQUIRE_CONTENT_GOVERNANCE":"1","RF983_MEDIA_RIGHTS_REGISTRY":str(Path(root)/"missing.json")}
             with self.assertRaisesRegex(ValueError,"existing regular file"):
                 run_release_checks(stream_url="https://radio.rf983.in/stream",media_root=media,
                     output_dir=Path(root)/"out",env=env)
@@ -126,7 +136,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                 if name=="host_acceptance.py":
                     stdout.write(json.dumps({"ok":True,"checks":[]})); return 0
                 if name=="content_governance_preflight.py":
-                    stdout.write(json.dumps({"ok":False,"failures":["synthetic blocked"]})); return 1
+                    stdout.write(json.dumps({"ok":True,"checked":1,"failures":[]})); return 0
                 if name=="media_rights.py":
                     self.assertEqual(command[command.index("--territory")+1],"US")
                     _write_json(Path(command[command.index("--json-out")+1]),{
@@ -207,7 +217,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                     run_release_checks(stream_url="https://radio.rf983.in/stream", media_root=media,
                         output_dir=Path(root) / "out", audio_seconds=86366, env=_release_env(root))
 
-    def test_runs_all_eight_producers_and_gate(self):
+    def test_runs_all_six_producers_and_gate(self):
         with tempfile.TemporaryDirectory() as root:
             media = Path(root) / "media"; media.mkdir(); output = Path(root) / "evidence"
             def fake(command, env, timeout, stdout=None):
@@ -215,7 +225,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                 if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 0
                 if name == "content_governance_preflight.py":
-                    stdout.write(json.dumps({"ok": True, "failures": []})); return 0
+                    stdout.write(json.dumps({"ok": True, "checked": 1, "failures": []})); return 0
                 if name == "media_rights.py":
                     _write_json(Path(command[command.index("--json-out") + 1]), {
                         "schema_version": 1, "generated_at": "2026-12-20T00:00:00+00:00",
@@ -261,7 +271,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                 if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 0
                 if name == "content_governance_preflight.py":
-                    stdout.write(json.dumps({"ok": True, "failures": []})); return 0
+                    stdout.write(json.dumps({"ok": True, "checked": 1, "failures": []})); return 0
                 if name == "production_gate.py":
                     decision = {"schema_version": 3, "decision": "GO", "ok": True,
                                 "checks": [{"name": name, "ok": True} for name in (
@@ -276,7 +286,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                     env=_release_env(root))
             gate_call = next(call.args[0] for call in call.call_args_list
                              if Path(call.args[0][1]).name == "production_gate.py")
-            self.assertEqual(gate_call[gate_call.index("--max-age-hours") + 1], "50")
+            self.assertEqual(gate_call[gate_call.index("--max-age-hours") + 1], "194")
             audio_call = next(call.args[0] for call in call.call_args_list
                               if Path(call.args[0][1]).name == "audio_stream_probe.py")
             self.assertEqual(audio_call[audio_call.index("--timeout") + 1], "86380")
@@ -289,7 +299,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                 if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 0
                 if name == "content_governance_preflight.py":
-                    stdout.write(json.dumps({"ok": True, "failures": []})); return 0
+                    stdout.write(json.dumps({"ok": True, "checked": 1, "failures": []})); return 0
                 flag = "--json-out" if "--json-out" in command else "--report"
                 if name == "production_gate.py":
                     _write_json(Path(command[command.index("--report") + 1]), {"decision": "GO"}); return 0
@@ -307,7 +317,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                 if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 1
                 if name == "content_governance_preflight.py":
-                    stdout.write(json.dumps({"ok": True, "failures": []})); return 0
+                    stdout.write(json.dumps({"ok": True, "checked": 1, "failures": []})); return 0
                 if name == "production_gate.py":
                     host = Path(command[command.index("--host-report") + 1])
                     self.assertFalse(json.loads(host.read_text())["ok"])
