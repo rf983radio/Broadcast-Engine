@@ -321,9 +321,14 @@ class ContentGovernanceStore:
             if candidate_host != source_host and not candidate_host.endswith("." + source_host):
                 raise GovernanceError("source_url host does not match the registered source domain")
             duplicate = db.execute(
-                "SELECT news_id FROM news_items WHERE source_url=? OR lower(headline_ml)=lower(?) LIMIT 1",
-                (url, headline),
+                "SELECT news_id FROM news_items WHERE source_url=? LIMIT 1", (url,)
             ).fetchone()
+            if not duplicate:
+                normalized = _normalise_headline(headline)
+                for existing in db.execute("SELECT news_id,headline_ml FROM news_items"):
+                    if _normalise_headline(existing["headline_ml"]) == normalized:
+                        duplicate = existing
+                        break
             if duplicate:
                 raise GovernanceError("possible_duplicate:" + duplicate["news_id"])
             db.execute("""INSERT INTO news_items
