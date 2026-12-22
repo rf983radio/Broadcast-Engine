@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run RF983's seven production evidence checks and produce one redacted decision."""
+"""Run RF983's eight production evidence checks and produce one redacted decision."""
 from __future__ import annotations
 import argparse, hashlib, ipaddress, json, math, os, re, stat, subprocess, sys
 from datetime import datetime, timezone
