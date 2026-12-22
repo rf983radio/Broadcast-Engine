@@ -184,6 +184,10 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             self.assertEqual(gate_call[gate_call.index("--max-silence-seconds") + 1], "3")
             self.assertEqual(gate_call[gate_call.index("--max-age-hours") + 1], "24")
             self.assertEqual(audio_call[audio_call.index("--duration") + 1], "3600")
+            with patch("release_evidence_runner._run",side_effect=fake):
+                result = run_release_checks(stream_url="https://radio.rf983.in/stream",
+                    media_root=media, output_dir=Path(root)/"out", env=env)
+            self.assertFalse(result["ok"])
 
     def test_near_24_hour_decode_uses_25_hour_evidence_window(self):
         with tempfile.TemporaryDirectory() as root:
@@ -200,7 +204,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                     decision = {"schema_version": 3, "decision": "GO", "ok": True,
                                 "checks": [{"name": name, "ok": True} for name in (
                                     "host_acceptance", "independent_monitor", "continuous_stream_soak",
-                                    "concurrent_listener_smoke", "media_decode_audit", "broadcast_rights_clearance", "public_audio_decode")]}
+                                    "concurrent_listener_smoke", "media_decode_audit", "broadcast_rights_clearance", "public_audio_decode", "content_governance_clearance")]}
                     _write_json(Path(command[command.index("--report") + 1]), decision); return 0
                 flag = "--json-out" if "--json-out" in command else "--report"
                 _write_json(Path(command[command.index(flag) + 1]), {"ok": True}); return 0
@@ -210,7 +214,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                     env=_release_env(root))
             gate_call = next(call.args[0] for call in call.call_args_list
                              if Path(call.args[0][1]).name == "production_gate.py")
-            self.assertEqual(gate_call[gate_call.index("--max-age-hours") + 1], "146")
+            self.assertEqual(gate_call[gate_call.index("--max-age-hours") + 1], "194")
             audio_call = next(call.args[0] for call in call.call_args_list
                               if Path(call.args[0][1]).name == "audio_stream_probe.py")
             self.assertEqual(audio_call[audio_call.index("--timeout") + 1], "86380")
