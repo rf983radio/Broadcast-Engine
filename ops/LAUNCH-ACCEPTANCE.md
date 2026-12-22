@@ -18,6 +18,8 @@ sudo -u rf983 -H bash -lc '
   . /etc/rf983/rf983.env
   set +a
   test -n "${STREAM_URL:-}" || { echo "STREAM_URL is required" >&2; exit 2; }
+  test -n "${RF983_PUBLIC_STREAM_URL:-}" || { echo "RF983_PUBLIC_STREAM_URL is required" >&2; exit 2; }
+  test "$RF983_PUBLIC_STREAM_URL" = "$STREAM_URL" || { echo "Public monitor stream URL must match STREAM_URL" >&2; exit 2; }
   test -n "${RF983_PUBLIC_WEBSITE_URL:-}" || { echo "RF983_PUBLIC_WEBSITE_URL is required" >&2; exit 2; }
   python3 /opt/rf983/Broadcast-Engine/ops/launch_acceptance.py \
     --site-root /var/www/rf983 \
@@ -31,6 +33,16 @@ Replace the website document root and stream URL with the real values for the
 RF983-controlled deployment. The protected environment must enable
 `RF983_REQUIRE_MEDIA_RIGHTS=1` and point to the private, owner-only rights
 registry for India (`IN`).
+
+## Shared public listener identity
+
+The launch runner's `STREAM_URL` and the independent monitor/watchdog's
+`RF983_PUBLIC_STREAM_URL` must be set to the exact same public HTTPS
+`/stream` URL. The runner rejects a mismatch before starting any acceptance
+work, and the launch command above requires both values. This prevents a
+false-positive launch result where the browser/player and the independent
+monitor are checking different listener mounts. Do not include source
+credentials in either value.
 
 ## Execution order
 
