@@ -102,7 +102,7 @@ def _valid_public_origin(value: str) -> bool:
 def _origin_configuration_problems(values: Mapping[str, str]) -> list[str]:
     """Validate optional CORS origins using the API's exact-origin contract."""
     raw = values.get("RF983_PUBLIC_WEB_ORIGINS")
-    if raw is None:
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
         raw = values.get("RF983_CORS_ORIGIN", "")
     if not isinstance(raw, str) or not raw.strip():
         return []
