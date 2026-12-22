@@ -59,12 +59,9 @@ def _aware_timestamp(value: object) -> datetime | None:
         return None
 
 
-def _validate_feed(
-    payload: object,
-    expected_kind: str,
-    requested_start: datetime | None = None,
-    requested_end: datetime | None = None,
-) -> tuple[bool, str]:
+def _validate_feed(payload: object, expected_kind: str,
+                   requested_start: datetime | None = None,
+                   requested_end: datetime | None = None) -> tuple[bool, str]:
     if not isinstance(payload, dict) or set(payload) != {"items", "range"}:
         return False, "public feed must contain only items and range fields"
     items, date_range = payload.get("items"), payload.get("range")
@@ -98,24 +95,26 @@ def _validate_feed(
         item_end = _aware_timestamp(item["end_at"])
         if item_start is None or item_end is None or item_end <= item_start:
             return False, "public feed item timestamps must be ordered and timezone-aware"
-        occurrence_key = (item_id, item_start.isoformat())
+        occurrence_key = (item_id, item_start.astimezone(timezone.utc).isoformat())
         if occurrence_key in seen_occurrences:
             return False, "public feed contains a duplicate scheduled occurrence"
         seen_occurrences.add(occurrence_key)
         zone = item["timezone"]
-        if zone is not None:
-            if not isinstance(zone, str) or not zone.strip() or len(zone) > 64:
-                return False, "public feed item timezone is invalid"
-            try:
-                ZoneInfo(zone)
-            except (ZoneInfoNotFoundError, ValueError):
-                return False, "public feed item timezone is not a valid IANA zone"
-        if item_start < start or item_end > end:
-            return False, "public feed item falls outside the declared feed range"
-        if requested_start is not None and item_start < requested_start:
-            return False, "public feed item falls before the requested seven-day window"
+        if not isinstance(zone, str) or not zone.strip() or len(zone) > 64:
+            return False, "public feed item timezone is invalid"
+        try:
+            item_zone = ZoneInfo(zone)
+        except (ZoneInfoNotFoundError, ValueError):
+            return False, "public feed item timezone is not a valid IANA zone"
+        if (item_start.astimezone(item_zone).utcoffset() != item_start.utcoffset()
+                or item_end.astimezone(item_zone).utcoffset() != item_end.utcoffset()):
+            return False, "public feed timestamp offsets do not match the declared IANA timezone"
+        if item_end <= start or item_start >= end:
+            return False, "public feed item does not overlap the declared feed range"
+        if requested_start is not None and item_end <= requested_start:
+            return False, "public feed item ends before the requested seven-day window"
         if requested_end is not None and item_start >= requested_end:
-            return False, "public feed item falls after the requested seven-day window"
+            return False, "public feed item starts after the requested seven-day window"
         if expected_kind == "news" and item.get("language") != "ml":
             return False, "public news feed contains a non-Malayalam item"
         if expected_kind == "programme" and "language" in item:
