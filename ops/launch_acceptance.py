@@ -24,6 +24,7 @@ if str(OPS) not in sys.path:
 from website_deployment_audit import audit_site
 from public_website_probe import probe_website
 from public_api_probe import probe_public_api
+from public_content_probe import probe_public_content
 from full_operational_acceptance import run_operational_acceptance
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -116,6 +117,7 @@ def run_launch_acceptance(
     site_audit_fn: Callable[..., dict] = audit_site,
     website_probe_fn: Callable[..., dict] = probe_website,
     public_api_probe_fn: Callable[..., dict] | None = None,
+    public_content_probe_fn: Callable[..., dict] | None = None,
     operational_fn: Callable[..., dict] = run_operational_acceptance,
 ) -> dict:
     """Gate the expensive live acceptance sequence on a clean deployed site."""
@@ -280,8 +282,56 @@ def run_launch_acceptance(
         if public_api["ok"] else "public live API contract probe failed or was skipped",
     })
 
-    operational: dict
+    public_content: dict
     if website_ok and live_website["ok"] and public_api["ok"]:
+        try:
+            content_probe = public_content_probe_fn or probe_public_content
+            public_content = content_probe(public_api_base_url.strip())
+            content_checks, content_counts, content_ok = _validated_checks(
+                public_content, "public schedule and Malayalam news feeds"
+            )
+            public_content = {
+                "ok": content_ok,
+                "decision": "GO" if content_ok else "NO_GO",
+                "summary": content_counts,
+                "checks": content_checks,
+                "scope": "point-in-time read-only HTTPS public schedule and Malayalam-news contract probes",
+            }
+        except Exception as exc:
+            public_content = {
+                "ok": False,
+                "decision": "NO_GO",
+                "summary": {"passed": 0, "failed": 1, "total": 1},
+                "checks": [{
+                    "name": "public_content_probe",
+                    "ok": False,
+                    "detail": "public schedule/news probe could not complete (" + type(exc).__name__ + ")",
+                }],
+                "scope": "point-in-time read-only HTTPS public schedule and Malayalam-news contract probes",
+            }
+    else:
+        public_content = {
+            "ok": False,
+            "decision": "NO_GO",
+            "skipped": True,
+            "summary": {"passed": 0, "failed": 1, "total": 1},
+            "checks": [{
+                "name": "public_content_probe",
+                "ok": False,
+                "detail": "not run because website or public live API acceptance did not pass",
+            }],
+            "scope": "point-in-time read-only HTTPS public schedule and Malayalam-news contract probes",
+        }
+
+    checks.append({
+        "name": "public_schedule_and_malayalam_news",
+        "ok": public_content["ok"],
+        "detail": "public schedule and Malayalam-news feed contracts passed"
+        if public_content["ok"] else "public schedule or Malayalam-news feed contract failed or was skipped",
+    })
+
+    operational: dict
+    if website_ok and live_website["ok"] and public_api["ok"] and public_content["ok"]:
         try:
             operational = _summary(operational_fn(
                 stream_url=public_stream_url.strip(),
@@ -339,6 +389,7 @@ def run_launch_acceptance(
         "website_deployment": website,
         "public_website_live": live_website,
         "public_live_api": public_api,
+        "public_content_feeds": public_content,
         "operational_acceptance": operational,
         "scope": (
             "point-in-time launch acceptance; read-only with respect to service lifecycle and deployment; "
