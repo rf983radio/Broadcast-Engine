@@ -415,11 +415,26 @@ class ContentGovernanceStore:
         item_id = getattr(decision, "item_id", None)
         if not isinstance(item_id, str) or not item_id:
             return Eligibility(False, "unknown", ("invalid_play_decision",), _now())
+        decision_path = getattr(decision, "media_path", None)
+        if not isinstance(decision_path, str) or not decision_path:
+            return Eligibility(False, item_id, ("invalid_decision_media_path",), _now())
+        with self._connect() as db:
+            if kind == "news":
+                row = db.execute("""SELECT a.asset_id,a.media_path FROM news_items n
+                    JOIN content_assets a ON a.asset_id=n.asset_id WHERE n.news_id=?""",
+                    (item_id,)).fetchone()
+            elif kind in {"music", "fallback", "continuity"}:
+                row = db.execute("SELECT asset_id,media_path FROM content_assets WHERE asset_id=?",
+                                 (item_id,)).fetchone()
+            else:
+                return Eligibility(False, item_id, ("unsupported_content_kind",), _now())
+        if not row:
+            return Eligibility(False, item_id, ("asset_not_registered",), _now())
+        if Path(decision_path).as_posix() != row["media_path"]:
+            return Eligibility(False, item_id, ("asset_path_mismatch",), _now())
         if kind == "news":
             return self.news_eligibility(item_id, territory, at)
-        if kind in {"music", "fallback", "continuity"}:
-            return self.eligibility(item_id, territory, "linear_radio", at)
-        return Eligibility(False, item_id, ("unsupported_content_kind",), _now())
+        return self.eligibility(item_id, territory, "linear_radio", at)
 
     def audit_events(self, limit: int = 100) -> list[dict]:
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
