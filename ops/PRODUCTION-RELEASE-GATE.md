@@ -4,7 +4,7 @@
 
 ## Mandatory broadcast-rights evidence
 
-The release runner invokes the fail-closed rights audit against the configured automation database and operator-maintained registry. For manual evidence collection, run it against the same catalogue snapshot:
+The release runner invokes the fail-closed rights audit against the configured automation database and operator-maintained registry, then performs a separate Part 5 content-governance audit over every enabled catalogue item. For manual evidence collection, run it against the same catalogue snapshot:
 
 ```sh
 python3 ops/media_rights.py --database "$RF983_AUTOMATION_DB" --registry /etc/rf983/media-rights.json --territory IN --json-out /var/tmp/rf983-rights-audit.json
@@ -24,7 +24,24 @@ test "${RF983_REQUIRE_MEDIA_RIGHTS}" = "1"
 python3 ops/release_evidence_runner.py
 ```
 
-The example environment intentionally defaults runtime enforcement to disabled for development compatibility. Production release evidence will now refuse to start until the operator explicitly enables it and supplies the real private registry. The registry's contents must still be independently checked against actual agreements.
+The example environment intentionally defaults runtime enforcement to disabled for development compatibility. Production release evidence refuses to start until the operator explicitly enables both rights enforcement and content governance. The rights registry must be independently checked against actual agreements; the separate content-governance audit must contain current approvals for every enabled music/news asset.
+
+## Mandatory Part 5 content-governance evidence
+
+Production release requires `RF983_REQUIRE_CONTENT_GOVERNANCE=1` in the same protected runtime environment used by playout. The release runner invokes `ops/content_governance_preflight.py` against the configured automation database and media root, using the exact `RF983_MEDIA_RIGHTS_TERRITORY` value. The preflight must find at least one enabled catalogue item, validate every enabled track/news item against its registered media path and current file hash, and return zero failures. Missing, stale, wrong-territory, unregistered, revoked, expired, path-mismatched or unreviewed content produces NO_GO.
+
+The content-governance report is a separate, eighth evidence document. It is timestamped, included in the private SHA-256 evidence manifest, checked for freshness and territory by `production_gate.py`, and summarized as `content_governance_clearance` in the redacted decision. The station-wide rights registry and the Part 5 content-governance database are independent controls: both must pass. Neither registry authenticates the underlying legal agreement; human review of source permissions and media rights remains mandatory.
+
+Run the preflight manually against the same database and media root:
+
+```sh
+python3 ops/content_governance_preflight.py \
+  --database "$RF983_AUTOMATION_DB" \
+  --media-root "$RF983_MEDIA_ROOT" \
+  --territory "$RF983_MEDIA_RIGHTS_TERRITORY"
+```
+
+Do not set the production flag to 1 until the catalogue has been populated and each enabled item has been individually reviewed and approved. The example defaults to 0; that is intentionally not a production-ready setting.
 
 ## Collect evidence on the target host
 
@@ -37,6 +54,7 @@ python3 ops/stream_soak_test.py --url "$STREAM_URL" --duration 360 --report /var
 python3 ops/listener_load_test.py --url "$STREAM_URL" --listeners 5 --report /var/tmp/rf983-listeners.json
 python3 ops/media_audit.py "$RF983_MEDIA_ROOT" --json-out /var/tmp/rf983-media.json
 python3 ops/media_rights.py --database "$RF983_AUTOMATION_DB" --registry /etc/rf983/media-rights.json --territory IN --json-out /var/tmp/rf983-rights.json
+python3 ops/content_governance_preflight.py --database "$RF983_AUTOMATION_DB" --media-root "$RF983_MEDIA_ROOT" --territory "$RF983_MEDIA_RIGHTS_TERRITORY" > /var/tmp/rf983-content-governance.json
 python3 ops/audio_stream_probe.py --url "$STREAM_URL" --duration 30 --timeout 50 --report /var/tmp/rf983-audio.json
 ```
 
@@ -53,6 +71,7 @@ python3 ops/production_gate.py \
   --media-report /var/tmp/rf983-media.json \
   --rights-report /var/tmp/rf983-rights.json --rights-territory IN \
   --audio-report /var/tmp/rf983-audio.json \
+  --content-governance-report /var/tmp/rf983-content-governance.json \
   --min-audio-seconds 20 \
   --max-silence-seconds 3 \
   --report /var/tmp/rf983-release-decision.json
@@ -70,7 +89,7 @@ Never fabricate reports or reuse old evidence. Run the checks on the actual targ
 
 The release gate rejects malformed evidence rather than trying to repair it:
 
-- All seven evidence documents must be JSON objects and must be present. The rights report must be fresh, target the required territory, cover every enabled catalogue asset, and contain zero rights errors.
+- All eight evidence documents must be JSON objects and must be present, including the full-catalogue content-governance report. The rights report must be fresh, target the required territory, cover every enabled catalogue asset, and contain zero rights errors.
 - Host evidence must contain exactly one `public_stream` check; missing or duplicate checks fail.
 - Every evidence timestamp must include a timezone, must not be more than 60 seconds in the future, and must be within the configured age.
 - Thresholds must be finite and within supported bounds. Evidence age is capped at 30 days, stream soak at seven days, concurrent listener sample size at 100, and continuous silence at 0.5–120 seconds.
