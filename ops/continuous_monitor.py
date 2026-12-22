@@ -241,9 +241,35 @@ def update_history(report: dict, previous: dict | None) -> dict:
     return report
 
 
-def write_report(path: str | Path, report: dict) -> None:
+def validate_report_path(path: str | Path, *, protected_paths=()) -> Path:
+    """Require a private absolute report target separate from protected runtime files."""
     target = Path(path)
+    if not target.is_absolute() or target == Path(target.anchor):
+        raise ValueError("monitor report path must be an absolute file path")
+    for component in (target, *target.parents):
+        try:
+            if component.is_symlink():
+                raise ValueError("monitor report path must not contain symbolic links")
+        except OSError as exc:
+            raise ValueError("monitor report path could not be inspected") from exc
+    if target.exists() and not target.is_file():
+        raise ValueError("monitor report target must be a regular file")
+    resolved = target.resolve(strict=False)
+    for protected in protected_paths:
+        protected_path = Path(protected)
+        if not protected_path.is_absolute():
+            continue
+        if resolved == protected_path.resolve(strict=False):
+            raise ValueError("monitor report path must not overwrite the playout heartbeat")
+    return target
+
+
+def write_report(path: str | Path, report: dict, *, protected_paths=()) -> None:
+    target = validate_report_path(path, protected_paths=protected_paths)
     target.parent.mkdir(parents=True, exist_ok=True)
+    # Re-check after directory creation and immediately before creating the
+    # temporary file so a newly introduced symlink cannot redirect the write.
+    target = validate_report_path(target, protected_paths=protected_paths)
     fd, temporary = tempfile.mkstemp(prefix=f".{target.name}.", dir=target.parent)
     try:
         os.fchmod(fd, 0o600)
@@ -272,7 +298,12 @@ def main() -> int:
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
     previous = None
-    target = Path(args.report)
+    status_path = os.environ.get("RF983_PLAYOUT_STATUS_FILE", DEFAULT_STATUS_PATH).strip()
+    try:
+        target = validate_report_path(args.report, protected_paths=(status_path,))
+    except (OSError, ValueError) as exc:
+        print(f"RF983 monitor report path rejected: {exc}", file=sys.stderr)
+        return 2
     if target.exists():
         try:
             previous = json.loads(target.read_text(encoding="utf-8"))
@@ -283,7 +314,7 @@ def main() -> int:
     while RUNNING:
         report = update_history(run_once(), previous)
         try:
-            write_report(target, report)
+            write_report(target, report, protected_paths=(status_path,))
         except OSError:
             print("RF983 monitor could not persist its report", file=sys.stderr)
             return 1
