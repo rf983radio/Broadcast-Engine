@@ -6,6 +6,12 @@ RF983 RADIO's runtime must use only servers and infrastructure owned or directly
 
 See [Self-hosted infrastructure blueprint](docs/self-hosted-infrastructure.md), [Self-hosted deployment](ops/SELF-HOSTED-DEPLOYMENT.md), [Linux deployment guide](ops/DEPLOYMENT.md) and [Host bootstrap](ops/HOST-BOOTSTRAP.md). Nginx configuration is an example only and requires host-specific security review.
 
+## Part 5 content governance engine
+
+The local content governance domain layer and its unit tests are available in [Part 5 Content Governance Engine](docs/part5-content-governance-engine.md). It provides quarantined asset registration, SHA-256 change detection, rights/use/territory/expiry checks, source registry records, Malayalam-script news candidate checks, duplicate detection, human editorial/audio approval gates and a local audit trail.
+
+**Integration gate:** the current playout loop does not yet call the governance check. Existing catalogue entries are not automatically grandfathered or approved. The final decision gate must be wired into Part 4 immediately before decoder/handoff and validated end-to-end before production use. This module does not itself verify the authenticity or legal sufficiency of licences, establish factual truth, recognise spoken language, or approve any real content.
+
 ## Part 2 development status
 
 The repository contains a dependency-free operator control API, SQLite automation domain and an FFmpeg/Icecast continuous playout runtime. The runtime can publish when a real Icecast source and valid media library are configured; this repository does not provision the Icecast server, credentials, cloud host or public listener endpoint.
