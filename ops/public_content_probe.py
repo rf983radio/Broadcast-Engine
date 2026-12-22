@@ -9,7 +9,6 @@ from __future__ import annotations
 import argparse
 import json
 import ssl
-import sys
 from datetime import datetime, timedelta, timezone
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
