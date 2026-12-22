@@ -3,6 +3,7 @@ from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from release_evidence_runner import _private_directory, _write_json, _valid_go_report, _validate_public_stream_url, run_release_checks
+from verify_release_evidence import verify_bundle
 
 
 def _release_env(root):
@@ -217,7 +218,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                     run_release_checks(stream_url="https://radio.rf983.in/stream", media_root=media,
                         output_dir=Path(root) / "out", audio_seconds=86366, env=_release_env(root))
 
-    def test_runs_all_six_producers_and_gate(self):
+    def test_runs_all_eight_producers_and_verifier_accepts_the_exact_bundle(self):
         with tempfile.TemporaryDirectory() as root:
             media = Path(root) / "media"; media.mkdir(); output = Path(root) / "evidence"
             def fake(command, env, timeout, stdout=None):
@@ -256,6 +257,10 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             self.assertEqual(manifest["decision"], "GO")
             self.assertEqual(len(manifest["artifacts"]), 9)
             self.assertTrue(all(len(item["sha256"]) == 64 and item["bytes"] > 0 for item in manifest["artifacts"]))
+            verified = verify_bundle(Path(result["evidence_directory"]))
+            self.assertTrue(verified["ok"])
+            self.assertEqual(len(verified["verified_files"]), 9)
+            self.assertIn("content_governance", verified["verified_files"])
             audio_call = next(call.args[0] for call in call.call_args_list if Path(call.args[0][1]).name == "audio_stream_probe.py")
             gate_call = next(call.args[0] for call in call.call_args_list if Path(call.args[0][1]).name == "production_gate.py")
             self.assertEqual(audio_call[audio_call.index("--max-silence-seconds") + 1], "3")

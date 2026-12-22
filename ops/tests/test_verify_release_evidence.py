@@ -12,10 +12,17 @@ from verify_release_evidence import EvidenceError, verify_bundle
 
 GO_CHECKS = (
     "host_acceptance", "independent_monitor", "continuous_stream_soak",
-    "concurrent_listener_smoke", "media_decode_audit", "broadcast_rights_clearance", "public_audio_decode",
+    "concurrent_listener_smoke", "media_decode_audit",
+    "broadcast_rights_clearance", "public_audio_decode",
+    "content_governance_clearance",
 )
 PRODUCER_STEPS = (
-    "host_acceptance", "broadcast_rights_clearance", "monitor", "soak", "listeners", "media", "audio",
+    "host_acceptance", "broadcast_rights_clearance",
+    "content_governance_clearance", "monitor", "soak", "listeners", "media", "audio",
+)
+ARTIFACTS = (
+    "host", "monitor", "soak", "listeners", "media", "rights",
+    "audio", "content_governance", "decision",
 )
 
 
@@ -24,17 +31,11 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
         directory = root / "run"
         directory.mkdir()
         payloads = {
-            "host": {"ok": True},
-            "monitor": {"ok": True},
-            "soak": {"ok": True},
-            "listeners": {"ok": True},
-            "media": {"ok": True},
-            "rights": {"ok": True},
-            "audio": {"ok": True},
-            "decision": {
-                "schema_version": 3, "decision": "GO", "ok": True,
-                "checks": [{"name": name, "ok": True} for name in GO_CHECKS],
-            },
+            name: {"ok": True} for name in ARTIFACTS if name != "decision"
+        }
+        payloads["decision"] = {
+            "schema_version": 3, "decision": "GO", "ok": True,
+            "checks": [{"name": name, "ok": True} for name in GO_CHECKS],
         }
         artifacts = []
         for name, payload in payloads.items():
@@ -71,11 +72,12 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
                 item["sha256"] = hashlib.sha256(raw).hexdigest()
         manifest_path.write_text(json.dumps(manifest))
 
-    def test_verifies_complete_bundle(self):
+    def test_verifies_exact_runner_bundle_including_content_governance(self):
         with tempfile.TemporaryDirectory() as tmp:
             result = verify_bundle(self._bundle(Path(tmp)))
             self.assertTrue(result["ok"])
-            self.assertEqual(len(result["verified_files"]), 8)
+            self.assertEqual(len(result["verified_files"]), 9)
+            self.assertIn("content_governance", result["verified_files"])
 
     def test_detects_modified_report(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -85,11 +87,18 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
             with self.assertRaisesRegex(EvidenceError, "integrity mismatch"):
                 verify_bundle(directory)
 
+    def test_rejects_missing_content_governance_artifact(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = self._bundle(Path(tmp))
+            (directory / "content_governance.json").unlink()
+            with self.assertRaisesRegex(EvidenceError, "cannot safely open"):
+                verify_bundle(directory)
+
     def test_rejects_missing_artifact(self):
         with tempfile.TemporaryDirectory() as tmp:
             directory = self._bundle(Path(tmp))
             (directory / "media.json").unlink()
-            with self.assertRaisesRegex(EvidenceError, "missing or unsafe"):
+            with self.assertRaisesRegex(EvidenceError, "cannot safely open"):
                 verify_bundle(directory)
 
     def test_rejects_duplicate_or_traversal_names(self):
@@ -103,14 +112,38 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
                 verify_bundle(directory)
 
     def test_rejects_symlinked_evidence_file(self):
-        if not hasattr(os, "symlink"):
-            self.skipTest("symlinks unavailable")
         with tempfile.TemporaryDirectory() as tmp:
             directory = self._bundle(Path(tmp))
             target = directory / "host.json"
             target.unlink()
             target.symlink_to(directory / "monitor.json")
-            with self.assertRaisesRegex(EvidenceError, "missing or unsafe"):
+            with self.assertRaisesRegex(EvidenceError, "cannot safely open"):
+                verify_bundle(directory)
+
+    def test_rejects_symlinked_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = self._bundle(Path(tmp))
+            manifest = directory / "integrity-manifest.json"
+            target = directory / "manifest-real.json"
+            manifest.rename(target)
+            manifest.symlink_to(target)
+            with self.assertRaisesRegex(EvidenceError, "cannot safely open"):
+                verify_bundle(directory)
+
+    def test_rejects_symlinked_parent_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            directory = self._bundle(root)
+            alias = root / "alias"
+            alias.symlink_to(directory, target_is_directory=True)
+            with self.assertRaisesRegex(EvidenceError, "symbolic link"):
+                verify_bundle(alias)
+
+    def test_rejects_oversized_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = self._bundle(Path(tmp))
+            (directory / "integrity-manifest.json").write_bytes(b" " * 1_000_001)
+            with self.assertRaisesRegex(EvidenceError, "safe size limit"):
                 verify_bundle(directory)
 
     def test_rejects_go_decision_with_nonzero_gate_code(self):
@@ -118,7 +151,7 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
             directory = self._bundle(Path(tmp))
             decision = json.loads((directory / "decision.json").read_text())
             self._rewrite_decision(directory, decision, gate_code=2)
-            with self.assertRaisesRegex(EvidenceError, "GO decision"):
+            with self.assertRaisesRegex(EvidenceError, "exactly eight"):
                 verify_bundle(directory)
 
     def test_rejects_go_decision_with_missing_required_check(self):
@@ -127,7 +160,7 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
             decision = json.loads((directory / "decision.json").read_text())
             decision["checks"] = decision["checks"][:-1]
             self._rewrite_decision(directory, decision)
-            with self.assertRaisesRegex(EvidenceError, "exactly seven passing"):
+            with self.assertRaisesRegex(EvidenceError, "exactly eight"):
                 verify_bundle(directory)
 
     def test_rejects_go_decision_with_unknown_or_duplicate_checks(self):
@@ -137,8 +170,19 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
                 decision = json.loads((directory / "decision.json").read_text())
                 decision["checks"][-1]["name"] = replacement
                 self._rewrite_decision(directory, decision)
-                with self.assertRaisesRegex(EvidenceError, "exactly seven passing"):
+                with self.assertRaisesRegex(EvidenceError, "exactly eight"):
                     verify_bundle(directory)
+
+    def test_rejects_go_when_content_governance_producer_failed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = self._bundle(Path(tmp))
+            decision = json.loads((directory / "decision.json").read_text())
+            self._rewrite_decision(
+                directory, decision,
+                step_overrides={"content_governance_clearance": 1},
+            )
+            with self.assertRaisesRegex(EvidenceError, "producer exit statuses"):
+                verify_bundle(directory)
 
     def test_rejects_go_when_any_producer_exit_status_failed(self):
         with tempfile.TemporaryDirectory() as tmp:
