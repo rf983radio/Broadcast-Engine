@@ -278,7 +278,7 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
         )
         for environment, expected in cases:
             with self.subTest(environment=environment):
-                with patch.dict(os.environ, environment, clear=True), patch(
+                with patch.dict(os.environ, environment, clear=True), patch("sys.argv", ["full_operational_acceptance.py"]), patch(
                     "full_operational_acceptance.run_operational_acceptance",
                     return_value={"ok": True, "decision": "GO"},
                 ) as runner:
