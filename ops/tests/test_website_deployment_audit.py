@@ -154,6 +154,7 @@ class WebsiteDeploymentAuditTests(unittest.TestCase):
             '<img src="media/texture.svg" srcset="media/texture.svg 1x, media/texture.svg 2x">',
         )
         (self.root / "index.html").write_text(index, encoding="utf-8")
+        write_manifest(self.root, "a" * 40)
         self.assertTrue(audit_site(self.root)["ok"])
 
     def test_nested_css_import_cannot_hide_external_dependency(self):
