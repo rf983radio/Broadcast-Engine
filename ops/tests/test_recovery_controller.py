@@ -85,6 +85,27 @@ class RecoveryControllerTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertFalse(self.state.exists())
 
+    def test_automatic_recovery_is_disabled_by_default(self):
+        runner, calls = self.runner_for()
+        report = run_controller(apply=True, automatic=True,
+                                auto_recovery_enabled=False,
+                                state_path=self.state, lock_path=self.lock,
+                                now_fn=lambda: 1000, runner=runner)
+        self.assertEqual(report["reason"], "automatic_recovery_disabled")
+        self.assertEqual(report["action"], "none")
+        self.assertEqual(calls, [])
+        self.assertFalse(self.state.exists())
+
+    def test_opted_in_automatic_recovery_restarts_only_failed_playout(self):
+        runner, calls = self.runner_for(active="failed")
+        report = run_controller(apply=True, automatic=True,
+                                auto_recovery_enabled=True,
+                                state_path=self.state, lock_path=self.lock,
+                                now_fn=lambda: 1000, runner=runner)
+        self.assertEqual(report["mode"], "automatic_apply")
+        self.assertEqual(report["action"], "restart_requested")
+        self.assertEqual(calls[1], ["systemctl", "restart", ALLOWED_UNIT])
+
     def test_apply_records_attempt_before_restart(self):
         runner, calls = self.runner_for()
         report = run_controller(apply=True, state_path=self.state, lock_path=self.lock,
