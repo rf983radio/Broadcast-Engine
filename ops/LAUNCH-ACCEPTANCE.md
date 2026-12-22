@@ -113,3 +113,15 @@ agree with the UTC offsets on both its start and end timestamps; duplicate
 occurrences are compared as UTC instants so alternate offset spellings cannot
 bypass the duplicate check. The probe sends no operator token and does not echo
 URLs or feed content in its report.
+
+## Fresh public-audio watchdog requirement
+
+Full operational acceptance additionally requires a separate, fresh watchdog
+status snapshot. The watchdog must identify itself as `rf983-stream-watchdog`,
+have at least one completed check, be available and not stale, report
+`healthy`, and show that its last sample decoded audio and ran the silence
+check. A readable historical incident log alone is not evidence that the
+listener stream is healthy now. The evidence bundle stores only an allowlisted
+status summary, not listener URLs, FFmpeg command lines, credentials, or raw
+diagnostics. Freshness is controlled by
+`RF983_WATCHDOG_STATUS_MAX_AGE` (default 120 seconds).
