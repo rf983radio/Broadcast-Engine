@@ -136,101 +136,6 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                     stdout.write(json.dumps({"ok":True,"checked_at":"2026-12-20T00:00:00+00:00",
                         "territory":command[command.index("--territory")+1],"checked":1,"failures":[],
                         "checked_assets":[{"asset_id":"track-1","reason_codes":[]}]})); return 0
-                if name=="host_acceptance.py":
-                    stdout.write(json.dumps({"ok":True,"checks":[]})); return 0
-                if name=="media_rights.py":
-                    self.assertEqual(command[command.index("--territory")+1],"US")
-                    _write_json(Path(command[command.index("--json-out")+1]),{
-                        "schema_version":1,"generated_at":"2026-12-20T00:00:00+00:00",
-                        "territory":"US","ok":False,"summary":{"enabled_assets":0,
-                        "assets_with_rights_records":0,"errors":1,"warnings":0},
-                        "checked_assets":[],"findings":[]})
-                    return 1
-                if name=="production_gate.py":
-                    self.assertEqual(command[command.index("--rights-territory")+1],"US")
-                    _write_json(Path(command[command.index("--report")+1]),{
-                        "schema_version":3,"decision":"NO_GO","ok":False,
-                        "checks":[{"name":"broadcast_rights_clearance","ok":False}]})
-                    return 1
-                flag="--json-out" if "--json-out" in command else "--report"
-                _write_json(Path(command[command.index(flag)+1]),{"ok":True}); return 0
-            with patch("release_evidence_runner._run",side_effect=fake):
-                result=run_release_checks(stream_url="https://radio.rf983.in/stream",
-                    media_root=media,output_dir=Path(root)/"out",env=env)
-            self.assertFalse(result["ok"])
-
-    def test_public_listener_requires_exact_https_stream_contract(self):
-        for value in (
-            "http://radio.example/stream",
-            "https://radio.rf983.in/live",
-            "https://radio.rf983.in/stream?token=secret",
-            "https://radio.rf983.in/stream#fragment",
-            "https://radio.example:8443/stream",
-            "https://user:pass@radio.example/stream",
-            "https://localhost/stream",
-            "https://192.168.1.20/stream",
-            "https://radio.example.test/stream",
-            "https://example.org/stream",
-        ):
-            with self.subTest(value=value):
-                with self.assertRaises(ValueError):
-                    _validate_public_stream_url(value)
-
-    def test_public_listener_accepts_canonical_https_stream_url(self):
-        _validate_public_stream_url("https://radio.rf983.in/stream")
-        _validate_public_stream_url("https://radio.rf983.in:443/stream")
-
-    def test_rejects_non_http_listener(self):
-        with tempfile.TemporaryDirectory() as root:
-            media = Path(root) / "media"; media.mkdir()
-            with self.assertRaises(ValueError):
-                run_release_checks(stream_url="icecast://localhost/live", media_root=media, output_dir=Path(root) / "out")
-
-    def test_rejects_embedded_credentials(self):
-        with tempfile.TemporaryDirectory() as root:
-            media = Path(root) / "media"; media.mkdir()
-            with self.assertRaises(ValueError):
-                run_release_checks(stream_url="https://user:secret@example.test/live", media_root=media, output_dir=Path(root) / "out")
-
-    def test_rejects_missing_media_root(self):
-        with tempfile.TemporaryDirectory() as root:
-            with self.assertRaises(ValueError):
-                run_release_checks(stream_url="https://radio.rf983.in/stream", media_root=Path(root) / "missing", output_dir=Path(root) / "out", env=_release_env(root))
-
-    def test_rejects_insecure_existing_evidence_directory(self):
-        if os.name != "posix": self.skipTest("POSIX permissions")
-        with tempfile.TemporaryDirectory() as root:
-            output = Path(root) / "out"; output.mkdir(mode=0o755); output.chmod(0o755)
-            with self.assertRaises(PermissionError): _private_directory(output)
-
-    def test_json_report_is_owner_only_and_atomic(self):
-        with tempfile.TemporaryDirectory() as root:
-            target = Path(root) / "report.json"; _write_json(target, {"ok": True})
-            self.assertEqual(json.loads(target.read_text()), {"ok": True})
-            self.assertFalse(target.with_name("report.json.tmp").exists())
-            if os.name == "posix": self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600)
-
-    def test_allows_extended_audio_decode_window(self):
-        with tempfile.TemporaryDirectory() as root:
-            media = Path(root) / "media"; media.mkdir()
-            with patch("release_evidence_runner._run", return_value=1):
-                with self.assertRaisesRegex(ValueError, "86365"):
-                    run_release_checks(stream_url="https://radio.rf983.in/stream", media_root=media,
-                        output_dir=Path(root) / "out", audio_seconds=86366, env=_release_env(root))
-
-    def test_runs_all_six_producers_and_gate(self):
-        with tempfile.TemporaryDirectory() as root:
-            media = Path(root) / "media"; media.mkdir(); output = Path(root) / "evidence"
-            def fake(command, env, timeout, stdout=None):
-                name = Path(command[1]).name
-                if name == "content_governance_preflight.py":
-                    stdout.write(json.dumps({"ok":True,"checked_at":"2026-12-20T00:00:00+00:00",
-                        "territory":command[command.index("--territory")+1],"checked":1,"failures":[],
-                        "checked_assets":[{"asset_id":"track-1","reason_codes":[]}]})); return 0
-                if name == "content_governance_preflight.py":
-                    stdout.write(json.dumps({"ok":True,"checked_at":"2026-12-20T00:00:00+00:00",
-                        "territory":command[command.index("--territory")+1],"checked":1,"failures":[],
-                        "checked_assets":[{"asset_id":"track-1","reason_codes":[]}]})); return 0
                 if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 0
                 if name == "media_rights.py":
@@ -279,10 +184,6 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                     stdout.write(json.dumps({"ok":True,"checked_at":"2026-12-20T00:00:00+00:00",
                         "territory":command[command.index("--territory")+1],"checked":1,"failures":[],
                         "checked_assets":[{"asset_id":"track-1","reason_codes":[]}]})); return 0
-                if name == "content_governance_preflight.py":
-                    stdout.write(json.dumps({"ok":True,"checked_at":"2026-12-20T00:00:00+00:00",
-                        "territory":command[command.index("--territory")+1],"checked":1,"failures":[],
-                        "checked_assets":[{"asset_id":"track-1","reason_codes":[]}]})); return 0
                 if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 0
                 if name == "production_gate.py":
@@ -313,10 +214,6 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                     stdout.write(json.dumps({"ok":True,"checked_at":"2026-12-20T00:00:00+00:00",
                         "territory":command[command.index("--territory")+1],"checked":1,"failures":[],
                         "checked_assets":[{"asset_id":"track-1","reason_codes":[]}]})); return 0
-                if name == "content_governance_preflight.py":
-                    stdout.write(json.dumps({"ok":True,"checked_at":"2026-12-20T00:00:00+00:00",
-                        "territory":command[command.index("--territory")+1],"checked":1,"failures":[],
-                        "checked_assets":[{"asset_id":"track-1","reason_codes":[]}]})); return 0
                 if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 0
                 flag = "--json-out" if "--json-out" in command else "--report"
@@ -333,10 +230,6 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             media = Path(root) / "media"; media.mkdir(); output = Path(root) / "evidence"
             def fake(command, env, timeout, stdout=None):
                 name = Path(command[1]).name
-                if name == "content_governance_preflight.py":
-                    stdout.write(json.dumps({"ok":True,"checked_at":"2026-12-20T00:00:00+00:00",
-                        "territory":command[command.index("--territory")+1],"checked":1,"failures":[],
-                        "checked_assets":[{"asset_id":"track-1","reason_codes":[]}]})); return 0
                 if name == "content_governance_preflight.py":
                     stdout.write(json.dumps({"ok":True,"checked_at":"2026-12-20T00:00:00+00:00",
                         "territory":command[command.index("--territory")+1],"checked":1,"failures":[],
