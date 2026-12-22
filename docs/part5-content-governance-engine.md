@@ -31,6 +31,34 @@ Register music using the same ID as its Part 4 track ID. Register each news audi
 
 The runtime calls the decision check immediately before decoder/handoff and does not spawn a second encoder. When `RF983_REQUIRE_CONTENT_GOVERNANCE` is unset, the adapter remains disabled for backward-compatible development; production acceptance must prove the setting is enabled and every enabled/selected item has been migrated and approved.
 
+## Local operator administration CLI
+
+The local CLI is the initial operator workflow; it is not exposed as a public API. Run it only on the RF983-controlled host as an authorised operator. Use real, reviewed evidence and actual track/news IDs; the examples below are templates, not approvals.
+
+Register a music asset using the same ID as the Part 4 track:
+
+```sh
+python3 ops/content_governance_admin.py \
+  --database /var/lib/rf983/automation.sqlite3 \
+  --media-root /var/lib/rf983/media \
+  register-asset --asset-type music --asset-id TRACK_ID \
+  --media-path music/ml/pop/track.mp3 \
+  --metadata-json '{"language":"ml","genre":"pop"}' --actor OPERATOR_ID
+```
+
+Record a rights decision only after verifying the underlying agreement:
+
+```sh
+python3 ops/content_governance_admin.py --database /var/lib/rf983/automation.sqlite3 \
+  --media-root /var/lib/rf983/media add-rights --asset-id TRACK_ID \
+  --rights-holder 'RIGHTS HOLDER' --evidence-ref 'private/LICENCE-REF' \
+  --evidence-sha256 SHA256_OF_EVIDENCE --uses linear_radio,online_simulcast \
+  --territories IN --valid-from 2026-12-01T00:00:00+05:30 \
+  --valid-until 2027-12-31T23:59:59+05:30 --reviewer REVIEWER_ID --status approved
+```
+
+Register a source and create/approve news only after source, reuse basis, evidence, Malayalam editor and separate audio reviewer checks. The CLI subcommands are `register-source`, `create-news`, `approve-news`, `withdraw-news`, and `set-rights-status`. Use `--help` on each subcommand for the full argument list. Never store the private licence document itself in the repository; `evidence-ref` and its hash are operator-maintained references.
+
 ## Release preflight
 
 Before launch, run the Part 5 catalogue audit against the same persistent database and media root used by Part 4:
