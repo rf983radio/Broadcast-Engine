@@ -109,14 +109,17 @@ def _resolve_local_resource(root: Path, raw: str) -> Path:
 
 
 def _configured_url(config_text: str, key: str) -> tuple[bool, str]:
-    match = re.search(
-        rf"\b{re.escape(key)}\s*:\s*(['\"])(.*?)\1", config_text, re.DOTALL
-    )
-    if not match:
+    matches = list(re.finditer(
+        rf"\\b{re.escape(key)}\\s*:\\s*(['\\"])(.*?)\\1", config_text, re.DOTALL
+    ))
+    if not matches:
         return False, "required public endpoint setting is missing"
-    value = match.group(2).strip()
-    if not value:
-        return False, "required public endpoint is not configured"
+    # JavaScript object literals silently use the last duplicate property.
+    # Reject ambiguous definitions rather than auditing a value the browser
+    # may not ultimately use.
+    if len(matches) != 1:
+        return False, "public endpoint setting must be defined exactly once"
+    value = matches[0].group(2).strip()
     try:
         parsed = urlsplit(value)
         if parsed.scheme != "https" or not parsed.hostname:
