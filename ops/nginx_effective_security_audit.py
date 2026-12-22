@@ -12,7 +12,7 @@ from pathlib import Path
 def _blocks(source: str, keyword: str) -> list[str]:
     """Extract balanced Nginx blocks while ignoring braces in strings and comments."""
     found: list[str] = []
-    pattern = re.compile(r"(?m)^\\s*" + re.escape(keyword) + r"\\s*\\{")
+    pattern = re.compile(r"(?m)^\s*" + re.escape(keyword) + r"\s*\{")
     for match in pattern.finditer(source):
         start = match.end() - 1
         depth = 0
@@ -22,13 +22,13 @@ def _blocks(source: str, keyword: str) -> list[str]:
         for pos in range(start, len(source)):
             ch = source[pos]
             if comment:
-                if ch == "\\n":
+                if ch == "\n":
                     comment = False
                 continue
             if quote:
                 if escaped:
                     escaped = False
-                elif ch == "\\\\":
+                elif ch == "\\":
                     escaped = True
                 elif ch == quote:
                     quote = None
@@ -51,9 +51,9 @@ def _blocks(source: str, keyword: str) -> list[str]:
 
 def _top_level_directive(block: str, name: str, value_pattern: str) -> bool:
     """Match a directive outside nested location blocks and comments."""
-    without_locations = re.sub(r"(?s)location\\s+[^;{]+\\{.*?\\}", "", block)
+    without_locations = re.sub(r"(?s)location\s+[^;{]+\{.*?\}", "", block)
     return re.search(
-        r"(?m)^\\s*" + re.escape(name) + r"\\s+" + value_pattern + r"\\s*;",
+        r"(?m)^\s*" + re.escape(name) + r"\s+" + value_pattern + r"\s*;",
         without_locations,
     ) is not None
 
@@ -68,7 +68,7 @@ def audit_effective_config(source: str) -> dict:
         servers = _blocks(source, "server")
         tls_servers = [
             server for server in servers
-            if re.search(r"(?m)^\\s*listen\\s+[^;]*\\b443\\b[^;]*\\bssl\\b[^;]*;", server)
+            if re.search(r"(?m)^\s*listen\s+[^;]*\b443\b[^;]*\bssl\b[^;]*;", server)
         ]
         add(
             "public_tls_server",
@@ -81,35 +81,35 @@ def audit_effective_config(source: str) -> dict:
 
         required_headers = {
             "content_security_policy": (
-                r'add_header\\s+Content-Security-Policy\\s+"default-src \'self\';[^"]*"\\s+always',
+                r'add_header\s+Content-Security-Policy\s+"default-src \'self\';[^"]*"\s+always',
                 "strict same-origin Content Security Policy",
             ),
             "permissions_policy": (
-                r'add_header\\s+Permissions-Policy\\s+"camera=\\(\\), microphone=\\(\\), geolocation=\\(\\), payment=\\(\\), usb=\\(\\)"\\s+always',
+                r'add_header\s+Permissions-Policy\s+"camera=\(\), microphone=\(\), geolocation=\(\), payment=\(\), usb=\(\)"\s+always',
                 "restrictive browser Permissions-Policy",
             ),
             "cross_origin_opener": (
-                r"add_header\\s+Cross-Origin-Opener-Policy\\s+same-origin\\s+always",
+                r"add_header\s+Cross-Origin-Opener-Policy\s+same-origin\s+always",
                 "same-origin opener policy",
             ),
             "cross_origin_resource": (
-                r"add_header\\s+Cross-Origin-Resource-Policy\\s+same-origin\\s+always",
+                r"add_header\s+Cross-Origin-Resource-Policy\s+same-origin\s+always",
                 "same-origin resource policy",
             ),
         }
         for name, (pattern, description) in required_headers.items():
-            ok = any(_top_level_directive(server, "add_header", pattern.removeprefix(r"add_header\\s+"))
+            ok = any(_top_level_directive(server, "add_header", pattern.removeprefix(r"add_header\s+"))
                      for server in tls_servers)
             add(name, ok, description + (" is present" if ok else " is missing from the TLS server"))
 
-        tls_text = "\\n".join(tls_servers)
+        tls_text = "\n".join(tls_servers)
         required_locations = {
-            "public_stream_route": r"location\\s*=\\s*/stream\\s*\\{",
-            "public_api_route": r"location\\s+\\^~\\s+/api/public/\\s*\\{",
-            "private_operator_block": r"location\\s*=\\s*/operator\\s*\\{\\s*return\\s+404\\s*;",
-            "private_api_block": r"location\\s+\\^~\\s+/api/v2/\\s*\\{\\s*return\\s+404\\s*;",
-            "private_admin_block": r"location\\s+\\^~\\s+/admin/\\s*\\{\\s*return\\s+404\\s*;",
-            "private_icecast_status_block": r"location\\s*=\\s*/status\\.xsl\\s*\\{\\s*return\\s+404\\s*;",
+            "public_stream_route": r"location\s*=\s*/stream\s*\{",
+            "public_api_route": r"location\s+\^~\s+/api/public/\s*\{",
+            "private_operator_block": r"location\s*=\s*/operator\s*\{\s*return\s+404\s*;",
+            "private_api_block": r"location\s+\^~\s+/api/v2/\s*\{\s*return\s+404\s*;",
+            "private_admin_block": r"location\s+\^~\s+/admin/\s*\{\s*return\s+404\s*;",
+            "private_icecast_status_block": r"location\s*=\s*/status\.xsl\s*\{\s*return\s+404\s*;",
         }
         for name, pattern in required_locations.items():
             ok = re.search(pattern, tls_text) is not None
@@ -117,7 +117,7 @@ def audit_effective_config(source: str) -> dict:
                 else "required public/private route boundary is missing from the TLS server")
 
         locations = _blocks(tls_text, "location")
-        overriding = [loc for loc in locations if re.search(r"(?m)^\\s*add_header\\s+", loc)]
+        overriding = [loc for loc in locations if re.search(r"(?m)^\s*add_header\s+", loc)]
         add(
             "location_header_inheritance",
             not overriding,
