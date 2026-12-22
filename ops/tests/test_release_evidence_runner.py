@@ -276,7 +276,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                     env=_release_env(root))
             gate_call = next(call.args[0] for call in call.call_args_list
                              if Path(call.args[0][1]).name == "production_gate.py")
-            self.assertEqual(gate_call[gate_call.index("--max-age-hours") + 1], "146")
+            self.assertEqual(gate_call[gate_call.index("--max-age-hours") + 1], "50")
             audio_call = next(call.args[0] for call in call.call_args_list
                               if Path(call.args[0][1]).name == "audio_stream_probe.py")
             self.assertEqual(audio_call[audio_call.index("--timeout") + 1], "86380")
@@ -306,6 +306,8 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                 name = Path(command[1]).name
                 if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 1
+                if name == "content_governance_preflight.py":
+                    stdout.write(json.dumps({"ok": True, "failures": []})); return 0
                 if name == "production_gate.py":
                     host = Path(command[command.index("--host-report") + 1])
                     self.assertFalse(json.loads(host.read_text())["ok"])
