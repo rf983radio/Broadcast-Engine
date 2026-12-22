@@ -10,13 +10,14 @@ def _release_env(root):
     registry.write_text("{}",encoding="utf-8")
     if os.name=="posix": registry.chmod(0o600)
     return {"PATH":os.environ.get("PATH",""),"RF983_REQUIRE_MEDIA_RIGHTS":"1",
+            "RF983_REQUIRE_CONTENT_GOVERNANCE":"1",
             "RF983_MEDIA_RIGHTS_REGISTRY":str(registry),"RF983_MEDIA_RIGHTS_TERRITORY":"IN"}
 
 
 class ReleaseEvidenceRunnerTests(unittest.TestCase):
-    def test_go_report_must_contain_all_seven_successful_checks(self):
+    def test_go_report_must_contain_all_eight_successful_checks(self):
         names = ("host_acceptance", "independent_monitor", "continuous_stream_soak",
-                 "concurrent_listener_smoke", "media_decode_audit", "broadcast_rights_clearance", "public_audio_decode")
+                 "concurrent_listener_smoke", "media_decode_audit", "broadcast_rights_clearance", "public_audio_decode", "content_governance_clearance")
         valid = {"schema_version": 3, "decision": "GO", "ok": True,
                  "checks": [{"name": name, "ok": True} for name in names]}
         self.assertTrue(_valid_go_report(valid))
@@ -26,6 +27,15 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             *valid["checks"][:-1], {"name": "public_audio_decode", "ok": False}]}))
         self.assertFalse(_valid_go_report({**valid, "checks": [
             *valid["checks"][:-1], {"name": "unexpected_check", "ok": True}]}))
+
+    def test_release_requires_runtime_content_governance(self):
+        with tempfile.TemporaryDirectory() as root:
+            media=Path(root)/"media"; media.mkdir()
+            env=_release_env(root)
+            env.pop("RF983_REQUIRE_CONTENT_GOVERNANCE")
+            with self.assertRaisesRegex(ValueError,"RF983_REQUIRE_CONTENT_GOVERNANCE=1"):
+                run_release_checks(stream_url="https://radio.rf983.in/stream",media_root=media,
+                    output_dir=Path(root)/"out",env=env)
 
     def test_release_requires_runtime_rights_enforcement(self):
         with tempfile.TemporaryDirectory() as root:
@@ -235,12 +245,12 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             with patch("release_evidence_runner._run", side_effect=fake) as call:
                 result = run_release_checks(stream_url="https://radio.rf983.in/stream", media_root=media,
                     output_dir=output, audio_seconds=3600, env=_release_env(root))
-            self.assertTrue(result["ok"]); self.assertEqual(call.call_count, 8)
-            self.assertEqual(len(result["steps"]), 7)
+            self.assertTrue(result["ok"]); self.assertEqual(call.call_count, 9)
+            self.assertEqual(len(result["steps"]), 8)
             self.assertTrue(Path(result["decision_report"]).is_file())
             manifest = json.loads(Path(result["integrity_manifest"]).read_text())
             self.assertEqual(manifest["decision"], "GO")
-            self.assertEqual(len(manifest["artifacts"]), 8)
+            self.assertEqual(len(manifest["artifacts"]), 9)
             self.assertTrue(all(len(item["sha256"]) == 64 and item["bytes"] > 0 for item in manifest["artifacts"]))
             audio_call = next(call.args[0] for call in call.call_args_list if Path(call.args[0][1]).name == "audio_stream_probe.py")
             gate_call = next(call.args[0] for call in call.call_args_list if Path(call.args[0][1]).name == "production_gate.py")
