@@ -51,6 +51,23 @@ class DeploymentPreflightTests(unittest.TestCase):
             env, _ = self.production_environment(Path(temp))
             self.assertEqual(validate_environment(env, production=True), [])
 
+    def test_production_rejects_loopback_website_origins(self):
+        for origin in ("https://localhost", "https://127.0.0.1", "https://[::1]"):
+            with self.subTest(origin=origin), tempfile.TemporaryDirectory() as temp:
+                env, _ = self.production_environment(Path(temp))
+                env["RF983_PUBLIC_WEBSITE_URL"] = origin
+                env["RF983_PUBLIC_WEB_ORIGINS"] = origin
+                errors = validate_environment(env, production=True)
+                self.assertTrue(any("PUBLIC_WEBSITE_URL" in item for item in errors))
+                self.assertTrue(any("PUBLIC_WEB_ORIGINS" in item for item in errors))
+
+    def test_production_rejects_local_http_origins(self):
+        with tempfile.TemporaryDirectory() as temp:
+            env, _ = self.production_environment(Path(temp))
+            env["RF983_PUBLIC_WEB_ORIGINS"] = "http://localhost,https://radio.rf983.in"
+            errors = validate_environment(env, production=True)
+            self.assertTrue(any("only public HTTPS origins" in item for item in errors))
+
     def test_production_requires_public_website_and_stream(self):
         with tempfile.TemporaryDirectory() as temp:
             env, _ = self.production_environment(Path(temp))
