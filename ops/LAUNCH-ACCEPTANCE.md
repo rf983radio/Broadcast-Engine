@@ -2,9 +2,9 @@
 
 Use this command for the final launch rehearsal after the website has been
 deployed and the self-hosted broadcast host has been configured. It combines
-the static public-website audit, a real public HTTPS reachability probe, and
-the existing full operational acceptance sequence in one ordered, fail-closed
-command.
+the static public-website audit, a real public HTTPS reachability probe, a
+read-only public live-status API contract probe, and the existing full
+operational acceptance sequence in one ordered, fail-closed command.
 
 ## Run on the RF983-controlled host
 
@@ -47,11 +47,16 @@ registry for India (`IN`).
 3. If the static audit passes, probe `RF983_PUBLIC_WEBSITE_URL` over HTTPS.
    Require valid TLS, a successful response, HTML content and HTTPS-only
    redirects. A missing URL or failed probe stops the sequence.
-4. Only after both website gates pass, run the existing full operational acceptance:
-   host/runtime readiness, runtime rights enforcement, fresh state and media
-   backups, isolated recovery drills, operator audit-chain integrity, incident
-   source availability, and the full production release evidence gate.
-5. Return one combined GO/NO_GO JSON result. The output omits private evidence
+4. Only after both website gates pass, request the public `/api/live` endpoint
+   over verified HTTPS. Require HTTP 200, JSON content type, a bounded response,
+   and the documented public-field allowlist schema. Unknown fields (including
+   credentials or private operational data), malformed types, redirects and
+   transport failures fail closed. The probe is read-only and sends no token.
+5. Only after all three public-facing gates pass, run the existing full
+   operational acceptance: host/runtime readiness, runtime rights enforcement,
+   fresh state and media backups, isolated recovery drills, operator audit-chain
+   integrity, incident source availability, and the full production release gate.
+6. Return one combined GO/NO_GO JSON result. The output omits private evidence
    directory paths and does not echo stream URLs or credentials.
 
 ## Public stream soak contract
@@ -78,8 +83,8 @@ playlists or firewall. Recovery drills use isolated temporary targets. The
 public listener tests make real read-only listener connections and may run for
 several minutes.
 
-A GO is a point-in-time result for the supplied host, website, rights,
-recovery and public-listener evidence. It does not prove 24/7 uptime, legal
+A GO is a point-in-time result for the supplied host, website, public live API,
+rights, recovery and public-listener evidence. It does not prove 24/7 uptime, legal
 validity of agreements, domain ownership, long-term capacity or zero-cost
 hosting. Never fabricate evidence or reuse stale reports. Re-run against the
 actual deployed website, target host, cleared catalogue and public stream

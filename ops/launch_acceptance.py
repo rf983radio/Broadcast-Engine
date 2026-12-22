@@ -23,6 +23,7 @@ if str(OPS) not in sys.path:
 
 from website_deployment_audit import audit_site
 from public_website_probe import probe_website
+from public_api_probe import probe_public_api
 from full_operational_acceptance import run_operational_acceptance
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -114,6 +115,7 @@ def run_launch_acceptance(
     audio_seconds: int = 30,
     site_audit_fn: Callable[..., dict] = audit_site,
     website_probe_fn: Callable[..., dict] = probe_website,
+    public_api_probe_fn: Callable[..., dict] | None = None,
     operational_fn: Callable[..., dict] = run_operational_acceptance,
 ) -> dict:
     """Gate the expensive live acceptance sequence on a clean deployed site."""
@@ -232,8 +234,54 @@ def run_launch_acceptance(
         if live_website["ok"] else "public website HTTPS probe failed; operational acceptance was not started",
     })
 
-    operational: dict
+    public_api: dict
     if website_ok and live_website["ok"]:
+        try:
+            api_probe = public_api_probe_fn or probe_public_api
+            public_api = api_probe(public_api_base_url.strip())
+            api_checks, api_counts, api_ok = _validated_checks(public_api, "public live API")
+            public_api = {
+                "ok": api_ok,
+                "decision": "GO" if api_ok else "NO_GO",
+                "summary": api_counts,
+                "checks": api_checks,
+                "scope": "point-in-time read-only HTTPS /api/live contract probe",
+            }
+        except Exception as exc:
+            public_api = {
+                "ok": False,
+                "decision": "NO_GO",
+                "summary": {"passed": 0, "failed": 1, "total": 1},
+                "checks": [{
+                    "name": "public_api_probe",
+                    "ok": False,
+                    "detail": "public live API probe could not complete (" + type(exc).__name__ + ")",
+                }],
+                "scope": "point-in-time read-only HTTPS /api/live contract probe",
+            }
+    else:
+        public_api = {
+            "ok": False,
+            "decision": "NO_GO",
+            "skipped": True,
+            "summary": {"passed": 0, "failed": 1, "total": 1},
+            "checks": [{
+                "name": "public_api_probe",
+                "ok": False,
+                "detail": "not run because static website, live website or public API acceptance did not pass",
+            }],
+            "scope": "point-in-time read-only HTTPS /api/live contract probe",
+        }
+
+    checks.append({
+        "name": "public_live_api_contract",
+        "ok": public_api["ok"],
+        "detail": "public live API contract probe passed"
+        if public_api["ok"] else "public live API contract probe failed or was skipped",
+    })
+
+    operational: dict
+    if website_ok and live_website["ok"] and public_api["ok"]:
         try:
             operational = _summary(operational_fn(
                 stream_url=public_stream_url.strip(),
@@ -290,6 +338,7 @@ def run_launch_acceptance(
         "checks": checks,
         "website_deployment": website,
         "public_website_live": live_website,
+        "public_live_api": public_api,
         "operational_acceptance": operational,
         "scope": (
             "point-in-time launch acceptance; read-only with respect to service lifecycle and deployment; "
