@@ -29,7 +29,7 @@ cloud.delete("RF983 Documents/welcome.txt")
 ```
 
 The adapter validates relative paths, percent-encodes path segments, refuses remote plaintext HTTP,
-limits directory-listing XML to 2 MiB and defaults downloads to a 64 MiB cap. Callers should
+rejects all HTTP redirects to prevent credential or method forwarding to another origin, validates ports/timeouts and raw path segments, limits directory-listing XML to 2 MiB and defaults downloads to a 64 MiB cap. Callers should
 stream large media/files using a future streaming adapter rather than raising the cap blindly.
 
 ## Important boundaries
