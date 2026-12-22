@@ -55,14 +55,14 @@ class StreamSoakTests(unittest.TestCase):
         report = measure_stream(
             "https://stream.example/live", 1.0, 5.0,
             opener=lambda request, timeout: response,
-            clock=Clock(), min_kbit_s=0.001,
+            clock=Clock(), min_kbit_s=0.01,
         )
         self.assertTrue(report["ok"])
         self.assertEqual(report["connections"], 1)
         self.assertGreater(report["bytes_received"], 0)
         self.assertEqual(report["content_type"], "audio/mpeg")
         self.assertFalse(report["audio_decoded"])
-        self.assertEqual(report["minimum_kbit_s"], 0.0)
+        self.assertEqual(report["minimum_kbit_s"], 0.01)
 
     def test_ogg_and_octet_stream_types_are_accepted(self):
         for media_type in ("application/ogg", "application/octet-stream", "audio/aac"):
@@ -70,7 +70,7 @@ class StreamSoakTests(unittest.TestCase):
                 report = measure_stream(
                     "https://stream.example/live", 1, 5,
                     opener=lambda request, timeout: FakeResponse(media_type),
-                    clock=Clock(), min_kbit_s=0.001,
+                    clock=Clock(), min_kbit_s=0.01,
                 )
                 self.assertTrue(report["ok"])
 
@@ -79,7 +79,7 @@ class StreamSoakTests(unittest.TestCase):
             measure_stream(
                 "https://stream.example/live", 1, 5,
                 opener=lambda request, timeout: FakeResponse("text/html"),
-                clock=Clock(), min_kbit_s=0.001,
+                clock=Clock(), min_kbit_s=0.01,
             )
 
     def test_json_response_is_rejected(self):
@@ -87,7 +87,7 @@ class StreamSoakTests(unittest.TestCase):
             measure_stream(
                 "https://stream.example/live", 1, 5,
                 opener=lambda request, timeout: FakeResponse("application/json"),
-                clock=Clock(), min_kbit_s=0.001,
+                clock=Clock(), min_kbit_s=0.01,
             )
 
     def test_redirect_result_must_remain_credential_free_standard_https(self):
@@ -104,7 +104,7 @@ class StreamSoakTests(unittest.TestCase):
                     measure_stream(
                         "https://stream.example/live", 1, 5,
                         opener=lambda request, timeout: FakeResponse(final_url=target),
-                        clock=Clock(), min_kbit_s=0.001,
+                        clock=Clock(), min_kbit_s=0.01,
                     )
 
     def test_redirect_handler_rejects_downgrade_and_unsafe_targets(self):
@@ -156,7 +156,7 @@ class StreamSoakTests(unittest.TestCase):
             measure_stream(
                 "https://stream.example/live", 1, 5,
                 opener=lambda request, timeout: response,
-                clock=Clock(), min_kbit_s=0.001,
+                clock=Clock(), min_kbit_s=0.01,
             )
 
     def test_stream_with_insufficient_throughput_is_rejected(self):
