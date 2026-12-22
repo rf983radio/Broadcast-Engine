@@ -136,6 +136,20 @@ header directives without repeating and reviewing the complete security
 header set. Validate the adapted configuration with `nginx -t` and inspect
 the effective configuration before reloading Nginx.
 
+After applying the virtual host, run the read-only effective policy audit
+against the configuration Nginx actually loads:
+
+```sh
+sudo python3 /opt/rf983/Broadcast-Engine/ops/nginx_effective_security_audit.py
+```
+
+The audit invokes `nginx -T`, checks the TLS server's security headers and
+public/private route boundaries, and fails if a nested location declares
+`add_header` (which can replace inherited server-level headers). It does not
+reload Nginx or make an HTTP request. A GO result is configuration evidence
+only; still verify the deployed response headers over HTTPS from a separate
+client after the operator-approved reload.
+
 - Restrict SSH to administrator access and use key-based authentication.
 - Keep source passwords, operator tokens and private keys out of Git.
 - Monitor disk, CPU, memory, bandwidth, service restarts and backup results.
