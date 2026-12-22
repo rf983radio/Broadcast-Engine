@@ -137,6 +137,30 @@ class ContentGovernanceTests(unittest.TestCase):
                 "https://news.example.org/releases/item-2", self.now.isoformat(),
                 "evidence/item-2", self.evidence_hash, self.now.isoformat())
 
+    def test_approved_correction_invalidates_original_bulletin(self):
+        source, original, _ = self._news_source_and_candidate()
+        self.store.approve_news(original, "Editor", "Audio reviewer", self.start, self.end)
+        replacement = self.store.create_news_candidate(
+            self.news_asset["asset_id"], "കേരളത്തിലെ പ്രധാന വാർത്ത തിരുത്തൽ",
+            "കേരളത്തിൽ തിരുത്തിയ ഔദ്യോഗിക അറിയിപ്പ് പ്രസിദ്ധീകരിച്ചു.",
+            source, "https://news.example.org/releases/item-1-correction",
+            self.now.isoformat(), "evidence/correction", self.evidence_hash,
+            self.now.isoformat(), correction_of=original)
+        self.store.approve_news(replacement, "Editor", "Audio reviewer", self.start, self.end)
+        old_result = self.store.news_eligibility(original, at=self.now.isoformat())
+        new_result = self.store.news_eligibility(replacement, at=self.now.isoformat())
+        self.assertFalse(old_result.eligible)
+        self.assertIn("editorial_approval_missing", old_result.reason_codes)
+        self.assertTrue(new_result.eligible)
+
+    def test_withdrawn_news_cannot_be_played(self):
+        _, news_id, _ = self._news_source_and_candidate()
+        self.store.approve_news(news_id, "Editor", "Audio reviewer", self.start, self.end)
+        self.store.withdraw_news(news_id, "Editor", "Source correction required")
+        result = self.store.news_eligibility(news_id, at=self.now.isoformat())
+        self.assertFalse(result.eligible)
+        self.assertIn("editorial_approval_missing", result.reason_codes)
+
     def test_rights_revocation_immediately_blocks_asset(self):
         self.store.set_rights_status(self.rights, "revoked", "rights-operator")
         result = self.store.eligibility(self.song["asset_id"], "IN", "linear_radio")
