@@ -115,7 +115,7 @@ def run_launch_acceptance(
     audio_seconds: int = 30,
     site_audit_fn: Callable[..., dict] = audit_site,
     website_probe_fn: Callable[..., dict] = probe_website,
-    public_api_probe_fn: Callable[..., dict] = probe_public_api,
+    public_api_probe_fn: Callable[..., dict] | None = None,
     operational_fn: Callable[..., dict] = run_operational_acceptance,
 ) -> dict:
     """Gate the expensive live acceptance sequence on a clean deployed site."""
@@ -237,7 +237,8 @@ def run_launch_acceptance(
     public_api: dict
     if website_ok and live_website["ok"]:
         try:
-            public_api = public_api_probe_fn(public_api_base_url.strip())
+            api_probe = public_api_probe_fn or probe_public_api
+            public_api = api_probe(public_api_base_url.strip())
             api_checks, api_counts, api_ok = _validated_checks(public_api, "public live API")
             public_api = {
                 "ok": api_ok,
