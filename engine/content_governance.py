@@ -203,7 +203,7 @@ class ContentGovernanceStore:
         with self._connect() as db:
             if not db.execute("SELECT 1 FROM content_assets WHERE asset_id=?", (asset_id,)).fetchone():
                 raise GovernanceError("unknown asset_id")
-            db.execute("""INSERT INTO content_rights VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            db.execute("""INSERT INTO content_rights VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (item_id, asset_id, holder, evidence, digest, json.dumps(uses),
                  json.dumps(places), start.isoformat(), end.isoformat(), status,
                  restrictions[:2000], _text(reviewer, "reviewer", 128), _now()))
