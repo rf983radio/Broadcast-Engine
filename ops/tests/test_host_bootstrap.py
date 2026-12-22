@@ -37,6 +37,13 @@ class HostBootstrapTests(unittest.TestCase):
         self.assertIn(("/var/backups/rf983/media", "0700"), DIRECTORIES)
         self.assertEqual(REPO_PATH.as_posix(), "/opt/rf983/Broadcast-Engine")
 
+    def test_plan_installs_recovery_controller_as_root_owned_executable(self):
+        commands = build_plan(REPO_PATH)
+        expected = ["install", "-o", "root", "-g", "root", "-m", "0755",
+                    str(REPO_PATH / "ops" / "recovery_controller.py"),
+                    "/usr/local/libexec/rf983-recovery-controller.py"]
+        self.assertIn(expected, commands)
+
     def test_execute_plan_skips_existing_env_file(self):
         calls = []
         def runner(command, **kwargs):
