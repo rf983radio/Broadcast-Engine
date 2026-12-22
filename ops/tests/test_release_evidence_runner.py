@@ -136,10 +136,6 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                     stdout.write(json.dumps({"ok":True,"checked_at":"2026-12-20T00:00:00+00:00",
                         "territory":command[command.index("--territory")+1],"checked":1,"failures":[],
                         "checked_assets":[{"asset_id":"track-1","reason_codes":[]}]})); return 0
-                if name == "content_governance_preflight.py":
-                    stdout.write(json.dumps({"ok":True,"checked_at":"2026-12-20T00:00:00+00:00",
-                        "territory":command[command.index("--territory")+1],"checked":1,"failures":[],
-                        "checked_assets":[{"asset_id":"track-1","reason_codes":[]}]})); return 0
                 if name=="host_acceptance.py":
                     stdout.write(json.dumps({"ok":True,"checks":[]})); return 0
                 if name=="media_rights.py":
