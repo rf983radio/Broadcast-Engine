@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Validate local RF983 Cloud deployment prerequisites without printing secrets."""
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+CLOUD = ROOT / "cloud"
+ENV_FILE = CLOUD / ".env"
+COMPOSE_FILE = CLOUD / "compose.yaml"
+REQUIRED = ("MYSQL_DATABASE", "MYSQL_USER", "MYSQL_PASSWORD", "MYSQL_ROOT_PASSWORD")
+PLACEHOLDERS = ("REPLACE_WITH_", "CHANGE_ME", "YOUR_", "EXAMPLE")
+
+
+def read_env(path: Path) -> dict[str, str]:
+    values: dict[str, str] = {}
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        values[key.strip()] = value.strip().strip("'").strip('"')
+    return values
+
+
+def validate(env_file: Path = ENV_FILE, run_compose: bool = True) -> list[str]:
+    errors: list[str] = []
+    if not COMPOSE_FILE.is_file():
+        errors.append("Compose file is missing.")
+    if not env_file.is_file():
+        errors.append("cloud/.env is missing; copy cloud/.env.example and generate unique secrets.")
+        return errors
+    if os.name != "nt":
+        mode = env_file.stat().st_mode & 0o777
+        if mode & 0o077:
+            errors.append("cloud/.env permissions are too broad; use chmod 600 cloud/.env.")
+    try:
+        values = read_env(env_file)
+    except (OSError, UnicodeError):
+        errors.append("cloud/.env cannot be read.")
+        return errors
+    for key in REQUIRED:
+        value = values.get(key, "")
+        if not value:
+            errors.append(f"Required setting {key} is missing.")
+        elif any(marker in value.upper() for marker in PLACEHOLDERS):
+            errors.append(f"Required setting {key} still contains a placeholder.")
+    if values.get("MYSQL_PASSWORD") and values.get("MYSQL_PASSWORD") == values.get("MYSQL_ROOT_PASSWORD"):
+        errors.append("Database user and root passwords must be different.")
+    if run_compose and not errors:
+        docker = shutil.which("docker")
+        if not docker:
+            errors.append("Docker CLI is not installed or not on PATH.")
+        else:
+            result = subprocess.run(
+                [docker, "compose", "--env-file", str(env_file), "-f", str(COMPOSE_FILE), "config", "--quiet"],
+                cwd=ROOT, capture_output=True, text=True, check=False,
+            )
+            if result.returncode:
+                errors.append("Docker Compose configuration validation failed; inspect local Docker output without sharing secrets.")
+    return errors
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--env-file", type=Path, default=ENV_FILE)
+    parser.add_argument("--skip-compose", action="store_true", help="Only validate local env-file safety.")
+    args = parser.parse_args()
+    errors = validate(args.env_file, run_compose=not args.skip_compose)
+    if errors:
+        for error in errors:
+            print(f"BLOCKED: {error}", file=sys.stderr)
+        return 1
+    print("PASS: local configuration checks passed. This does not prove host, TLS, storage or service health.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
