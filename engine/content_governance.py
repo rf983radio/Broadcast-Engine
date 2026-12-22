@@ -85,12 +85,14 @@ class ContentGovernanceStore:
     ASSET_TYPES = {"music", "news", "continuity"}
     RIGHTS_USES = {"linear_radio", "online_simulcast", "on_demand", "promotion"}
 
-    def __init__(self, database: str | Path, media_root: str | Path):
+    def __init__(self, database: str | Path, media_root: str | Path,
+                 initialize_schema: bool = True):
         self.database = Path(database)
         self.media_root = Path(media_root).resolve()
-        self.database.parent.mkdir(parents=True, exist_ok=True)
-        self.media_root.mkdir(parents=True, exist_ok=True)
-        self._init_schema()
+        if initialize_schema:
+            self.database.parent.mkdir(parents=True, exist_ok=True)
+            self.media_root.mkdir(parents=True, exist_ok=True)
+            self._init_schema()
 
     def _connect(self):
         db = sqlite3.connect(self.database, timeout=10)
@@ -434,9 +436,17 @@ class ContentGovernanceStore:
         checked = []
         try:
             with self._connect() as db:
+                tables = {row[0] for row in db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                )}
+                required = {"tracks", "news", "content_assets", "content_rights",
+                            "news_sources", "news_items"}
+                if not required.issubset(tables):
+                    return {"ok": False, "checked": 0, "failures": [
+                        {"asset_id": None, "reason_codes": ["content_governance_schema_unavailable"]}]}
                 tracks = db.execute("SELECT id,path FROM tracks WHERE enabled=1 ORDER BY id").fetchall()
                 news = db.execute("SELECT id,media_path FROM news WHERE enabled=1 ORDER BY id").fetchall()
-        except sqlite3.Error:
+        except (sqlite3.Error, OSError):
             return {"ok": False, "checked": 0, "failures": [
                 {"asset_id": None, "reason_codes": ["automation_catalogue_unavailable"]}]}
         if not tracks and not news:
