@@ -46,7 +46,7 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
                                      "public_audio_watchdog": True}}}
         )
         self.release = Mock(return_value={"ok": True, "gate_exit_code": 0})
-        self.runtime_rights = lambda **kwargs: {"schema_version": 1, "ok": True, "summary": {"passed": 9, "failed": 0, "total": 9}, "checks": []}
+        self.runtime_rights = lambda **kwargs: {"schema_version": 1, "ok": True, "summary": {"passed": 8, "failed": 0, "total": 8}, "checks": []}
 
     def tearDown(self):
         self.temp.cleanup()
@@ -72,7 +72,7 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
     def test_all_nine_operational_gates_must_pass_for_go(self):
         result = self.run_gate()
         self.assertEqual(result["decision"], "GO")
-        self.assertEqual(result["summary"], {"passed": 8, "failed": 0, "total": 8})
+        self.assertEqual(result["summary"], {"passed": 9, "failed": 0, "total": 9})
         self.assertEqual(self.release.call_count, 1)
         report = json.loads((Path(result["evidence_directory"]) / "acceptance-report.json").read_text())
         self.assertEqual(report["decision"], "GO")
