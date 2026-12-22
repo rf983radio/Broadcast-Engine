@@ -129,6 +129,14 @@ class ContentGovernanceTests(unittest.TestCase):
                 "https://news.example.org/releases/item-1", self.now.isoformat(),
                 "evidence/duplicate", self.evidence_hash)
 
+    def test_normalized_malayalam_headline_duplicate_is_rejected(self):
+        source, _, _ = self._news_source_and_candidate()
+        with self.assertRaisesRegex(GovernanceError, "possible_duplicate"):
+            self.store.create_news_candidate(self.news_asset["asset_id"], "കേരളത്തിലെ പ്രധാന വാർത്ത!",
+                "കേരളത്തിൽ പുതിയ അറിയിപ്പ് പ്രസിദ്ധീകരിച്ചു.", source,
+                "https://news.example.org/releases/item-2", self.now.isoformat(),
+                "evidence/item-2", self.evidence_hash, self.now.isoformat())
+
     def test_rights_revocation_immediately_blocks_asset(self):
         self.store.set_rights_status(self.rights, "revoked", "rights-operator")
         result = self.store.eligibility(self.song["asset_id"], "IN", "linear_radio")
