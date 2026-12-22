@@ -23,7 +23,7 @@ class DeploymentPreflightTests(unittest.TestCase):
             "RF983_AUTOMATION_DB": str(data / "automation.sqlite3"),
             "RF983_MEDIA_ROOT": str(media),
             "RF983_BACKUP_DIR": str(backups),
-            "RF983_CORS_ORIGIN": "https://radio.example.org",
+            "RF983_CORS_ORIGIN": "https://www.wikipedia.org",
         }
 
     def test_valid_private_configuration_passes(self):
@@ -68,7 +68,7 @@ class DeploymentPreflightTests(unittest.TestCase):
     def test_public_https_origins_pass(self):
         with tempfile.TemporaryDirectory() as temp:
             env = self.valid_environment(Path(temp))
-            env["RF983_PUBLIC_WEB_ORIGINS"] = "https://radio.example.org,https://www.radio.example.org"
+            env["RF983_PUBLIC_WEB_ORIGINS"] = "https://www.wikipedia.org,https://www.mozilla.org"
             env.pop("RF983_CORS_ORIGIN")
             self.assertEqual(validate_environment(env), [])
 
@@ -129,6 +129,46 @@ class DeploymentPreflightTests(unittest.TestCase):
             env = self.valid_environment(Path(temp))
             env["RF983_PUBLIC_WEB_ORIGINS"] = "https://radio.example.org,https://radio.example.org:443"
             self.assertTrue(any("PUBLIC_WEB_ORIGINS" in x for x in validate_environment(env)))
+
+
+    def test_reserved_example_domains_are_rejected_as_public_origins(self):
+        for origin in ("https://radio.example.org", "https://example.com",
+                       "https://station.invalid", "https://radio.internal"):
+            with self.subTest(origin=origin), tempfile.TemporaryDirectory() as temp:
+                env = self.valid_environment(Path(temp))
+                env["RF983_PUBLIC_WEB_ORIGINS"] = origin
+                env.pop("RF983_CORS_ORIGIN", None)
+                self.assertTrue(any("PUBLIC_WEB_ORIGINS" in x for x in validate_environment(env)))
+
+    def test_valid_public_stream_url_passes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            env = self.valid_environment(Path(temp))
+            env["RF983_PUBLIC_STREAM_URL"] = "https://www.wikipedia.org/stream"
+            self.assertEqual(validate_environment(env), [])
+
+    def test_placeholder_or_unsafe_public_stream_url_is_rejected(self):
+        invalid_urls = (
+            "https://radio.example.org/stream",
+            "https://example.com/stream",
+            "http://www.wikipedia.org/stream",
+            "https://www.wikipedia.org/",
+            "https://www.wikipedia.org/stream?token=secret",
+            "https://user:pass@www.wikipedia.org/stream",
+            "https://192.168.1.10/stream",
+            "https://www.wikipedia.org:8443/stream",
+        )
+        for url in invalid_urls:
+            with self.subTest(url=url), tempfile.TemporaryDirectory() as temp:
+                env = self.valid_environment(Path(temp))
+                env["RF983_PUBLIC_STREAM_URL"] = url
+                errors = validate_environment(env)
+                self.assertTrue(any("RF983_PUBLIC_STREAM_URL" in item for item in errors))
+
+    def test_unset_public_stream_url_remains_allowed_for_non_stream_services(self):
+        with tempfile.TemporaryDirectory() as temp:
+            env = self.valid_environment(Path(temp))
+            env.pop("RF983_PUBLIC_STREAM_URL", None)
+            self.assertEqual(validate_environment(env), [])
 
 
 if __name__ == "__main__":
