@@ -73,6 +73,14 @@ or expose ports.
 
 ## Explicit activation gate
 
+The self-hosted preflight also checks free capacity independently on the
+persistent data, media, state-backup and media-backup destinations. The
+default minimum is 1 GiB free on each destination. Set
+`RF983_MIN_FREE_BYTES` in the protected environment file to a larger
+positive byte count when the media library or backup policy needs more
+headroom. The check is conservative and does not estimate future media
+growth; operators must still monitor disk use and test backup/restore.
+
 The helper does **not** enable or start any RF983 service. After manual
 configuration, verify the environment file permissions and run:
 
