@@ -90,6 +90,18 @@ class PublicApiProbeTests(unittest.TestCase):
         payload["updated_at"] = True
         self.assertFalse(_validate_payload(payload)[0])
 
+    def test_naive_or_malformed_update_timestamp_is_rejected(self):
+        for value in ("2026-12-22T10:00:00", "not-a-date"):
+            with self.subTest(value=value):
+                payload = good_payload()
+                payload["updated_at"] = value
+                self.assertFalse(_validate_payload(payload)[0])
+
+    def test_null_update_timestamp_is_valid_when_engine_has_no_heartbeat(self):
+        payload = good_payload()
+        payload["updated_at"] = None
+        self.assertTrue(_validate_payload(payload)[0])
+
     def test_non_boolean_stale_flag_is_rejected(self):
         payload = good_payload()
         payload["stale"] = "false"
