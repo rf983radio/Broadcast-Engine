@@ -6,7 +6,7 @@ The public website can query the broadcast engine without an operator token:
 
 The endpoint reads the existing atomic runtime status file written by
 `engine/playout.py` through `RuntimeStatus`. It returns a deliberately small
-allowlist: status, title, kind, item ID, timestamp and stale flag. It does not
+allowlist: status, title, kind, item ID, `updated_at` and stale flag. The `updated_at` value is an ISO-8601 timestamp string or null when no runtime timestamp is available. It does not
 return PID, restart count, internal error fields, media paths or stream
 credentials.
 
