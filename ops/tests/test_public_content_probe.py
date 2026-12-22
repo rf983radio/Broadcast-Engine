@@ -106,6 +106,40 @@ class PublicContentProbeTests(unittest.TestCase):
         payload["range"]["to"] = payload["range"]["from"]
         self.assertFalse(_validate_feed(payload, "programme")[0])
 
+    def test_rejects_feed_range_that_does_not_cover_requested_window(self):
+        payload = feed("programme")
+        payload["range"]["from"] = "2026-12-23T00:00:00+00:00"
+        self.assertFalse(_validate_feed(
+            payload, "programme",
+            datetime(2026, 12, 22, tzinfo=timezone.utc),
+            datetime(2026, 12, 29, tzinfo=timezone.utc),
+        )[0])
+        payload = feed("news")
+        payload["range"]["to"] = "2026-12-28T00:00:00+00:00"
+        self.assertFalse(_validate_feed(
+            payload, "news",
+            datetime(2026, 12, 22, tzinfo=timezone.utc),
+            datetime(2026, 12, 29, tzinfo=timezone.utc),
+        )[0])
+
+    def test_rejects_items_outside_declared_range_and_invalid_iana_zone(self):
+        payload = feed("programme")
+        payload["items"][0]["start_at"] = "2026-12-30T09:00:00+05:30"
+        payload["items"][0]["end_at"] = "2026-12-30T10:00:00+05:30"
+        self.assertFalse(_validate_feed(payload, "programme")[0])
+        payload = feed("programme")
+        payload["items"][0]["timezone"] = "Not/A_Real_Zone"
+        self.assertFalse(_validate_feed(payload, "programme")[0])
+
+    def test_rejects_private_and_local_api_hosts(self):
+        for value in (
+            "https://127.0.0.1", "https://10.0.0.5",
+            "https://localhost", "https://radio.internal",
+            "https://radio.local",
+        ):
+            with self.subTest(value=value):
+                self.assertFalse(probe_public_content(value)["ok"])
+
     def test_wrong_content_type_and_http_failure_fail_closed(self):
         opener = FakeOpener([
             FakeResponse(feed("programme"), content_type="text/html"),
