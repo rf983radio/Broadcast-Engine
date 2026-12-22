@@ -144,6 +144,18 @@ class PublicWebsiteProbeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "approved HTTPS origin"):
             handler.redirect_request(request, None, 302, "Found", {}, "https://attacker.example/")
 
+    def test_query_string_and_nonstandard_port_are_rejected(self):
+        self.assertFalse(probe_website("https://radio.rf983.in/?token=secret", resolver=public_dns)["ok"])
+        self.assertFalse(probe_website("https://radio.rf983.in:8443/", resolver=public_dns)["ok"])
+
+    def test_transport_exception_is_redacted(self):
+        report = probe_website("https://radio.rf983.in/",
+            opener=lambda *a: (_ for _ in ()).throw(OSError("secret URL and token")),
+            resolver=public_dns)
+        self.assertFalse(report["ok"])
+        self.assertNotIn("secret", str(report))
+        self.assertNotIn("radio.rf983.in", str(report))
+
 
 if __name__ == "__main__":
     unittest.main()
