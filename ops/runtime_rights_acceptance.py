@@ -30,8 +30,11 @@ def _private_regular_file(path: Path, *, max_bytes: int | None = None) -> tuple[
         return False, type(exc).__name__
     if not stat.S_ISREG(metadata.st_mode):
         return False, "not a regular non-symlink file"
-    if stat.S_IMODE(metadata.st_mode) & 0o077:
-        return False, "group or world permissions are present"
+    # The documented systemd service runs as rf983 and reads root:rf983
+    # files with mode 0640. Permit group-read, but never group-write or any
+    # world access; lstat above rejects symlinks.
+    if stat.S_IMODE(metadata.st_mode) & 0o027:
+        return False, "group-write or world permissions are present"
     if max_bytes is not None and metadata.st_size > max_bytes:
         return False, "file exceeds the configured safety limit"
     if not os.access(path, os.R_OK):
