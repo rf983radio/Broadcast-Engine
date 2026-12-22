@@ -243,9 +243,11 @@ def schedule_report(store: AutomationStore, start_value: str, end_value: str) ->
     for item in list_programmes(store):
         item_start, item_end = parse_time(item["start_at"]), parse_time(item["end_at"])
         if item_start.astimezone(timezone.utc) < end_utc and item_end.astimezone(timezone.utc) > start_utc:
+            item_zone = ZoneInfo(item["timezone"])
             entries.append({
                 "id": item["id"], "kind": "programme", "title": item["title"],
-                "start_at": item["start_at"], "end_at": item["end_at"],
+                "start_at": item_start.astimezone(item_zone).isoformat(),
+                "end_at": item_end.astimezone(item_zone).isoformat(),
                 "timezone": item["timezone"], "playlist_id": item["playlist_id"],
                 "enabled": bool(item["enabled"]),
             })
