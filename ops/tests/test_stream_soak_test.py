@@ -1,4 +1,7 @@
+import os
+import stat
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from urllib.request import Request
@@ -8,6 +11,7 @@ from stream_soak_test import (
     DEFAULT_MIN_KBIT_S,
     HTTPSOnlyRedirectHandler,
     measure_stream,
+    write_private_report,
 )
 
 
@@ -170,6 +174,25 @@ class StreamSoakTests(unittest.TestCase):
 
     def test_default_minimum_is_explicit_and_conservative(self):
         self.assertEqual(DEFAULT_MIN_KBIT_S, 16.0)
+
+    def test_report_is_atomic_owner_only_and_does_not_include_listener_url(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "private" / "soak.json"
+            report = {"ok": True, "bytes_received": 123, "audio_decoded": False}
+            write_private_report(target, report)
+            self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600)
+            self.assertEqual(target.read_text(encoding="utf-8").count("https://"), 0)
+            self.assertIn('"ok": true', target.read_text(encoding="utf-8"))
+
+    def test_report_rejects_symlink_target(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            actual = root / "actual.json"
+            actual.write_text("{}", encoding="utf-8")
+            link = root / "link.json"
+            link.symlink_to(actual)
+            with self.assertRaisesRegex(ValueError, "symbolic link"):
+                write_private_report(link, {"ok": True})
 
 
 if __name__ == "__main__":
