@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from stream_watchdog import HealthMachine, decode_sample, run_watchdog, _silence_metrics, main
+from stream_watchdog import HealthMachine, decode_sample, run_watchdog, _silence_metrics, _append_event, main
 
 
 class HealthMachineTests(unittest.TestCase):
@@ -177,6 +177,19 @@ class WatchdogTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "symbolic links"):
                 run_watchdog("https://radio.example/live", status_path=str(link),
                              event_path=str(root / "events.jsonl"), max_cycles=1)
+
+    def test_event_log_append_rejects_hard_link_target(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            protected = root / "protected.jsonl"
+            protected.write_text("keep this file unchanged\\n", encoding="utf-8")
+            event_log = root / "events.jsonl"
+            os.link(protected, event_log)
+            with self.assertRaisesRegex(ValueError, "hard links"):
+                _append_event(event_log, {"event": "state_changed", "to": "offline"})
+            self.assertEqual(protected.read_text(encoding="utf-8"),
+                             "keep this file unchanged\\n")
+            self.assertEqual(event_log.stat().st_nlink, 2)
 
     def test_event_log_append_rejects_symlink_target(self):
         with tempfile.TemporaryDirectory() as tmp:
