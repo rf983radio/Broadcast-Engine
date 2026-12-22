@@ -11,7 +11,33 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from playout import (decoder_command, encoder_command, validate_source_url, ProcessLock,
                      validate_media_for_playout, should_record_failed_music_attempt,
                      read_decoder_chunk, DecoderStallError,
-                     record_failed_music_attempt, validate_media_rights_for_playout)
+                     record_failed_music_attempt, validate_media_rights_for_playout,
+                     validate_content_governance_for_playout)
+
+
+class ContentGovernancePlayoutGateTests(unittest.TestCase):
+    def test_gate_rejects_unregistered_selected_asset(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            media = root / "media"
+            media.mkdir()
+            (media / "song.mp3").write_bytes(b"synthetic")
+            result = validate_content_governance_for_playout(
+                root / "state.sqlite3", media,
+                SimpleNamespace(kind="music", item_id="missing", media_path="song.mp3"),
+            )
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["reason"], "content_governance_rejected")
+
+    def test_gate_fails_closed_when_registry_cannot_be_opened(self):
+        from types import SimpleNamespace
+        result = validate_content_governance_for_playout(
+            "/proc/rf983-denied/state.sqlite3", "/proc/rf983-denied/media",
+            SimpleNamespace(kind="music", item_id="track-1", media_path="song.mp3"),
+        )
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["reason"], "content_governance_unavailable")
 
 
 class PlayoutCommandTests(unittest.TestCase):
