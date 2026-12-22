@@ -34,6 +34,16 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                 run_release_checks(stream_url="https://radio.rf983.in/stream",media_root=media,
                     output_dir=Path(root)/"out",env={"PATH":os.environ.get("PATH","")})
 
+    def test_release_media_root_must_match_runtime_playout_root(self):
+        with tempfile.TemporaryDirectory() as root:
+            media=Path(root)/"media"; media.mkdir()
+            other=Path(root)/"other-media"; other.mkdir()
+            env=_release_env(root)
+            env["RF983_MEDIA_ROOT"]=str(other)
+            with self.assertRaisesRegex(ValueError,"must exactly match RF983_MEDIA_ROOT"):
+                run_release_checks(stream_url="https://radio.rf983.in/stream",media_root=media,
+                    output_dir=Path(root)/"out",env=env)
+
     def test_release_requires_content_governance_enforcement(self):
         with tempfile.TemporaryDirectory() as root:
             media=Path(root)/"media"; media.mkdir()
