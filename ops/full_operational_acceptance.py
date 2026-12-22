@@ -308,10 +308,15 @@ def run_operational_acceptance(
             and watchdog.get("available") is True
             and watchdog.get("stale") is False
             and watchdog.get("state") == "healthy"
+            and watchdog.get("service") == "rf983-stream-watchdog"
+            and type(watchdog.get("checks")) is int
+            and watchdog.get("checks") >= 1
             and isinstance(probe, dict)
             and probe.get("ok") is True
             and probe.get("audio_decoded") is True
             and probe.get("silence_checked") is True
+            and type(probe.get("decoded_seconds")) in (int, float)
+            and probe.get("decoded_seconds") > 0
         )
         safe_watchdog = {
             "available": watchdog.get("available") is True if isinstance(watchdog, dict) else False,
