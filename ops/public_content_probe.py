@@ -98,13 +98,12 @@ def _validate_feed(payload: object, expected_kind: str,\n                   requ
             return False, "public feed contains a duplicate scheduled occurrence"
         seen_occurrences.add(occurrence_key)
         zone = item["timezone"]
-        if zone is not None:
-            if not isinstance(zone, str) or not zone.strip() or len(zone) > 64:
-                return False, "public feed item timezone is invalid"
-            try:
-                ZoneInfo(zone)
-            except (ZoneInfoNotFoundError, ValueError):
-                return False, "public feed item timezone is not a valid IANA zone"
+        if not isinstance(zone, str) or not zone.strip() or len(zone) > 64:
+            return False, "public feed item timezone is invalid"
+        try:
+            ZoneInfo(zone)
+        except (ZoneInfoNotFoundError, ValueError):
+            return False, "public feed item timezone is not a valid IANA zone"
         if item_start < start or item_end > end:
             return False, "public feed item falls outside the declared feed range"
         if requested_start is not None and item_start < requested_start:
