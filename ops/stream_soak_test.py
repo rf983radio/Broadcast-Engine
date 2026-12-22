@@ -12,7 +12,9 @@ from datetime import datetime, timezone
 import json
 import math
 import os
+import stat
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -116,6 +118,29 @@ def measure_stream(url: str, duration: float, timeout: float,
     }
 
 
+def write_private_report(path: str | Path, report: dict) -> None:
+    """Atomically write evidence with owner-only permissions."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.is_symlink():
+        raise ValueError("report target must not be a symbolic link")
+    fd, temporary = tempfile.mkstemp(prefix=f".{target.name}.", dir=target.parent)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(report, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, target)
+    except Exception:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", default=os.environ.get("RF983_PUBLIC_STREAM_URL", ""))
@@ -132,17 +157,12 @@ def main() -> int:
     try:
         report = measure_stream(args.url, args.duration, args.timeout,
                                 min_kbit_s=args.min_kbit_s)
+        if args.report:
+            write_private_report(args.report, report)
     except (OSError, ValueError, urllib.error.URLError, TimeoutError) as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
         return 1
-    rendered = json.dumps(report, indent=2)
-    print(rendered)
-    if args.report:
-        target = Path(args.report)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(rendered + "\n", encoding="utf-8")
-    if not report["ok"]:
-        return 1
+    print(json.dumps(report, indent=2))
     return 0
 
 
