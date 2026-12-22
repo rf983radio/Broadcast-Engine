@@ -15,6 +15,19 @@ class AudioMonitorTests(unittest.TestCase):
     def test_full_scale_level(self):
         self.assertAlmostEqual(rms_dbfs(struct.pack("<4h", 32767, 32767, 32767, 32767)), 0.0, places=2)
 
+    def test_rms_ignores_incomplete_trailing_pcm_byte(self):
+        one_sample = struct.pack("<h", 12000)
+        two_samples = struct.pack("<2h", 12000, -12000)
+        self.assertIsNone(rms_dbfs(b"\x00"))
+        self.assertAlmostEqual(rms_dbfs(one_sample + b"\xff"), rms_dbfs(one_sample), places=12)
+        self.assertAlmostEqual(rms_dbfs(two_samples + b"\xff"), rms_dbfs(two_samples), places=12)
+
+    def test_silence_monitor_accepts_odd_length_pcm_chunk(self):
+        monitor = SilenceMonitor(threshold_dbfs=-50, hold_seconds=3)
+        result = monitor.observe(struct.pack("<h", 12000) + b"\xff", now=1)
+        self.assertIsNotNone(result["audio_level_dbfs"])
+        self.assertFalse(result["audio_warning"])
+
     def test_quiet_then_audio_resets_silence(self):
         monitor = SilenceMonitor(threshold_dbfs=-50, hold_seconds=3)
         quiet = struct.pack("<4h", 0, 0, 0, 0)
