@@ -1,3 +1,5 @@
+import json
+import os
 import sys
 import tempfile
 import unittest
@@ -25,6 +27,76 @@ class DeploymentPreflightTests(unittest.TestCase):
             "RF983_BACKUP_DIR": str(backups),
             "RF983_CORS_ORIGIN": "https://www.wikipedia.org",
         }
+
+    def production_environment(self, root):
+        env = self.valid_environment(root)
+        registry = root / "media-rights.json"
+        registry.write_text(json.dumps({"schema_version": 1, "assets": []}), encoding="utf-8")
+        registry.chmod(0o640)
+        env.update({
+            "RF983_PUBLIC_WEB_ORIGINS": "https://radio.rf983.in,https://www.radio.rf983.in",
+            "RF983_PUBLIC_WEBSITE_URL": "https://radio.rf983.in/",
+            "RF983_PUBLIC_STREAM_URL": "https://radio.rf983.in/stream",
+            "RF983_REQUIRE_MEDIA_RIGHTS": "1",
+            "RF983_MEDIA_RIGHTS_REGISTRY": str(registry),
+            "RF983_MEDIA_RIGHTS_TERRITORY": "IN",
+            "RF983_NETWORK_INTERFACE": "eth0",
+            "RF983_ICECAST_SOURCE_URL": "icecast://source:private-secret@127.0.0.1:8000/live",
+        })
+        env.pop("RF983_CORS_ORIGIN", None)
+        return env, registry
+
+    def test_complete_production_configuration_passes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            env, _ = self.production_environment(Path(temp))
+            self.assertEqual(validate_environment(env, production=True), [])
+
+    def test_production_requires_public_website_and_stream(self):
+        with tempfile.TemporaryDirectory() as temp:
+            env, _ = self.production_environment(Path(temp))
+            env.pop("RF983_PUBLIC_WEBSITE_URL")
+            env.pop("RF983_PUBLIC_STREAM_URL")
+            errors = validate_environment(env, production=True)
+            self.assertTrue(any("PUBLIC_WEBSITE_URL" in item for item in errors))
+            self.assertTrue(any("PUBLIC_STREAM_URL" in item for item in errors))
+
+    def test_production_requires_explicit_public_origins_and_website_origin_membership(self):
+        with tempfile.TemporaryDirectory() as temp:
+            env, _ = self.production_environment(Path(temp))
+            env.pop("RF983_PUBLIC_WEB_ORIGINS")
+            self.assertTrue(any("PUBLIC_WEB_ORIGINS is required" in item
+                                for item in validate_environment(env, production=True)))
+            env["RF983_PUBLIC_WEB_ORIGINS"] = "https://www.radio.rf983.in"
+            self.assertTrue(any("must include" in item
+                                for item in validate_environment(env, production=True)))
+
+    def test_production_requires_india_rights_enforcement_and_protected_registry(self):
+        with tempfile.TemporaryDirectory() as temp:
+            env, registry = self.production_environment(Path(temp))
+            env["RF983_REQUIRE_MEDIA_RIGHTS"] = "0"
+            env["RF983_MEDIA_RIGHTS_TERRITORY"] = "US"
+            registry.chmod(0o644)
+            errors = validate_environment(env, production=True)
+            self.assertTrue(any("REQUIRE_MEDIA_RIGHTS" in item for item in errors))
+            self.assertTrue(any("TERRITORY" in item for item in errors))
+            self.assertTrue(any("world-accessible" in item for item in errors))
+
+    def test_production_rejects_placeholder_interface_and_incomplete_icecast_source(self):
+        with tempfile.TemporaryDirectory() as temp:
+            env, _ = self.production_environment(Path(temp))
+            env["RF983_NETWORK_INTERFACE"] = "REPLACE_WITH_REAL_INTERFACE"
+            env["RF983_ICECAST_SOURCE_URL"] = ""
+            errors = validate_environment(env, production=True)
+            self.assertTrue(any("NETWORK_INTERFACE" in item for item in errors))
+            self.assertTrue(any("ICECAST_SOURCE_URL" in item for item in errors))
+            self.assertNotIn("private-secret", " ".join(errors))
+
+    def test_production_rejects_mismatched_legacy_stream_url(self):
+        with tempfile.TemporaryDirectory() as temp:
+            env, _ = self.production_environment(Path(temp))
+            env["STREAM_URL"] = "https://other.rf983.in/stream"
+            self.assertTrue(any("must exactly match" in item
+                                for item in validate_environment(env, production=True)))
 
     def test_valid_private_configuration_passes(self):
         with tempfile.TemporaryDirectory() as temp:
