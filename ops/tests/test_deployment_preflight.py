@@ -23,7 +23,7 @@ class DeploymentPreflightTests(unittest.TestCase):
             "RF983_AUTOMATION_DB": str(data / "automation.sqlite3"),
             "RF983_MEDIA_ROOT": str(media),
             "RF983_BACKUP_DIR": str(backups),
-            "RF983_CORS_ORIGIN": "https://radio.example",
+            "RF983_CORS_ORIGIN": "https://radio.example.org",
         }
 
     def test_valid_private_configuration_passes(self):
