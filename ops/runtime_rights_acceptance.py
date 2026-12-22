@@ -142,6 +142,13 @@ def audit_runtime_rights_configuration(
         if parsed_ok else "configured environment file is missing, unsafe or malformed",
     ))
 
+    approved = values.get("RF983_PRODUCTION_APPROVED", "").strip().lower() in _TRUTHY
+    checks.append(_check(
+        "production_approval", approved,
+        "RF983 production broadcast has explicit operator approval"
+        if approved else "RF983_PRODUCTION_APPROVED must be explicitly set to 1 before production acceptance",
+    ))
+
     enabled = values.get("RF983_REQUIRE_MEDIA_RIGHTS", "").strip().lower() in _TRUTHY
     checks.append(_check(
         "runtime_rights_enforcement_enabled", enabled,
