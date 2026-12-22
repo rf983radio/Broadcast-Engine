@@ -143,6 +143,8 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                         "assets_with_rights_records":0,"errors":1,"warnings":0},
                         "checked_assets":[],"findings":[]})
                     return 1
+                if name=="content_governance_preflight.py":
+                    stdout.write(json.dumps({"ok":True,"checks":[]})); return 0
                 if name=="production_gate.py":
                     self.assertEqual(command[command.index("--rights-territory")+1],"US")
                     _write_json(Path(command[command.index("--report")+1]),{
@@ -234,6 +236,8 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                 if name in {"stream_soak_test.py", "listener_load_test.py", "media_audit.py", "audio_stream_probe.py"}:
                     flag = "--json-out" if "--json-out" in command else "--report"
                     _write_json(Path(command[command.index(flag) + 1]), {"ok": True}); return 0
+                if name == "content_governance_preflight.py":
+                    stdout.write(json.dumps({"ok": True, "checks": []})); return 0
                 if name == "production_gate.py":
                     decision = {"schema_version": 3, "decision": "GO", "ok": True,
                                 "generated_at": "2026-12-20T00:00:00+00:00",
