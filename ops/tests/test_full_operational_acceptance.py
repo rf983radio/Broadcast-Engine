@@ -47,6 +47,7 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
         )
         self.release = Mock(return_value={"ok": True, "gate_exit_code": 0})
         self.runtime_rights = lambda **kwargs: {"schema_version": 1, "ok": True, "summary": {"passed": 8, "failed": 0, "total": 8}, "checks": []}
+        self.watchdog_status = lambda **kwargs: {"available": True, "stale": False, "state": "healthy", "age_seconds": 12, "last_probe": {"ok": True, "audio_decoded": True, "silence_checked": True}}
 
     def tearDown(self):
         self.temp.cleanup()
@@ -64,6 +65,7 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
             api_get_fn=self.api,
             release_fn=self.release,
             runtime_rights_fn=self.runtime_rights,
+            watchdog_status_fn=self.watchdog_status,
         )
         args.update(overrides)
         return run_operational_acceptance(**args)
@@ -71,11 +73,11 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
     def test_all_eight_operational_gates_must_pass_for_go(self):
         result = self.run_gate()
         self.assertEqual(result["decision"], "GO")
-        self.assertEqual(result["summary"], {"passed": 8, "failed": 0, "total": 8})
+        self.assertEqual(result["summary"], {"passed": 9, "failed": 0, "total": 9})
         self.assertEqual(self.release.call_count, 1)
         report = json.loads((Path(result["evidence_directory"]) / "acceptance-report.json").read_text())
         self.assertEqual(report["decision"], "GO")
-        self.assertEqual(len(report["artifacts"]), 8)
+        self.assertEqual(len(report["artifacts"]), 9)
         self.assertIn("state_recovery_drill", {item["name"] for item in report["artifacts"]})
 
     def test_runtime_rights_failure_blocks_public_release_checks(self):
@@ -222,6 +224,35 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
         result = self.run_gate(readiness_fn=lambda **kwargs: {"ready": False})
         self.assertEqual(result["decision"], "NO_GO")
         self.assertEqual(self.release.call_count, 0)
+
+
+    def test_stale_watchdog_blocks_public_release_even_when_incident_log_exists(self):
+        self.watchdog_status = lambda **kwargs: {
+            "available": True, "stale": True, "state": "healthy",
+            "age_seconds": 900,
+            "last_probe": {"ok": True, "audio_decoded": True, "silence_checked": True},
+        }
+        result = self.run_gate()
+        self.assertEqual(result["decision"], "NO_GO")
+        self.assertEqual(self.release.call_count, 0)
+        self.assertFalse(next(x for x in result["checks"] if x["name"] == "public_audio_watchdog_health")["ok"])
+
+    def test_unhealthy_or_non_decoding_watchdog_blocks_public_release(self):
+        invalid = [
+            {"available": True, "stale": False, "state": "offline",
+             "last_probe": {"ok": False, "audio_decoded": False, "silence_checked": False}},
+            {"available": True, "stale": False, "state": "healthy",
+             "last_probe": {"ok": True, "audio_decoded": False, "silence_checked": True}},
+            {"available": True, "stale": False, "state": "healthy",
+             "last_probe": {"ok": True, "audio_decoded": True, "silence_checked": False}},
+            {"available": False, "stale": True, "state": "unknown", "last_probe": {}},
+        ]
+        for report in invalid:
+            with self.subTest(report=report):
+                self.watchdog_status = lambda **kwargs: report
+                result = self.run_gate()
+                self.assertEqual(result["decision"], "NO_GO")
+                self.assertEqual(self.release.call_count, 0)
 
     def test_public_stream_no_go_propagates(self):
         self.release.return_value = {"ok": False, "gate_exit_code": 1}
