@@ -38,11 +38,24 @@ class HostBootstrapTests(unittest.TestCase):
         self.assertEqual(REPO_PATH.as_posix(), "/opt/rf983/Broadcast-Engine")
 
     def test_plan_installs_recovery_controller_as_root_owned_executable(self):
-        commands = build_plan(REPO_PATH)
-        expected = ["install", "-o", "root", "-g", "root", "-m", "0755",
-                    str(REPO_PATH / "ops" / "recovery_controller.py"),
-                    "/usr/local/libexec/rf983-recovery-controller.py"]
-        self.assertIn(expected, commands)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            required = [
+                root / "engine" / "server.py",
+                root / "engine" / "playout.py",
+                root / "ops" / "rf983.env.example",
+                root / "ops" / "recovery_controller.py",
+                *(root / "ops" / name for name in UNIT_NAMES),
+            ]
+            for path in required:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("# test fixture\\n", encoding="utf-8")
+            with unittest.mock.patch("host_bootstrap.REPO_PATH", root):
+                commands = build_plan(root)
+            expected = ["install", "-o", "root", "-g", "root", "-m", "0755",
+                        str(root / "ops" / "recovery_controller.py"),
+                        "/usr/local/libexec/rf983-recovery-controller.py"]
+            self.assertIn(expected, commands)
 
     def test_execute_plan_skips_existing_env_file(self):
         calls = []
