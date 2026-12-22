@@ -10,7 +10,7 @@ See [Self-hosted infrastructure blueprint](docs/self-hosted-infrastructure.md), 
 
 The local content governance domain layer and its unit tests are available in [Part 5 Content Governance Engine](docs/part5-content-governance-engine.md). It provides quarantined asset registration, SHA-256 change detection, rights/use/territory/expiry checks, source registry records, Malayalam-script news candidate checks, duplicate detection, human editorial/audio approval gates and a local audit trail.
 
-**Integration gate:** the current playout loop does not yet call the governance check. Existing catalogue entries are not automatically grandfathered or approved. The final decision gate must be wired into Part 4 immediately before decoder/handoff and validated end-to-end before production use. This module does not itself verify the authenticity or legal sufficiency of licences, establish factual truth, recognise spoken language, or approve any real content.
+**Integration gate:** Part 4 now exposes an optional per-decision gate controlled by `RF983_REQUIRE_CONTENT_GOVERNANCE=1`, immediately before decoder handoff. Production must enable this together with the existing station-wide `RF983_REQUIRE_MEDIA_RIGHTS=1` audit and register every eligible asset. Existing catalogue entries are not automatically grandfathered or approved. Target-host configuration and end-to-end validation remain outstanding. This module does not itself verify the authenticity or legal sufficiency of licences, establish factual truth, recognise spoken language, or approve any real content.
 
 ## Part 2 development status
 
