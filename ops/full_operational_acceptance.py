@@ -360,7 +360,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         report = run_operational_acceptance(
-            stream_url=os.environ.get("STREAM_URL", ""),
+            stream_url=(os.environ.get("RF983_PUBLIC_STREAM_URL") or os.environ.get("STREAM_URL", "")).strip(),
             media_root=Path(args.media_root),
             output_dir=Path(args.output_dir),
             soak_seconds=args.soak_seconds,

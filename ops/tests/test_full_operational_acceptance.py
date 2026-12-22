@@ -5,12 +5,12 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backup_bundle import create_bundle
 from backup_recovery_drill import run_recovery_drill
-from full_operational_acceptance import STATE_NAME, _api_get, _backup_classes_fresh, _newest, run_operational_acceptance
+from full_operational_acceptance import STATE_NAME, _api_get, _backup_classes_fresh, _newest, main, run_operational_acceptance
 
 
 class FullOperationalAcceptanceTests(unittest.TestCase):
@@ -256,6 +256,34 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
         linked_parent.symlink_to(real_parent, target_is_directory=True)
         with self.assertRaisesRegex(PermissionError, "symbolic links"):
             self.run_gate(output_dir=linked_parent / "evidence")
+
+
+    def test_cli_prefers_canonical_public_stream_url_and_supports_legacy_fallback(self):
+        cases = (
+            (
+                {"RF983_PUBLIC_STREAM_URL": "https://radio.rf983.in/stream"},
+                "https://radio.rf983.in/stream",
+            ),
+            (
+                {"STREAM_URL": "https://legacy.rf983.in/stream"},
+                "https://legacy.rf983.in/stream",
+            ),
+            (
+                {
+                    "RF983_PUBLIC_STREAM_URL": "https://radio.rf983.in/stream",
+                    "STREAM_URL": "https://legacy.rf983.in/stream",
+                },
+                "https://radio.rf983.in/stream",
+            ),
+        )
+        for environment, expected in cases:
+            with self.subTest(environment=environment):
+                with patch.dict(os.environ, environment, clear=True), patch("sys.argv", ["full_operational_acceptance.py"]), patch(
+                    "full_operational_acceptance.run_operational_acceptance",
+                    return_value={"ok": True, "decision": "GO"},
+                ) as runner:
+                    self.assertEqual(main(), 0)
+                    self.assertEqual(runner.call_args.kwargs["stream_url"], expected)
 
 
 if __name__ == "__main__":
