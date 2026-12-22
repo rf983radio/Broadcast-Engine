@@ -329,8 +329,12 @@ class ContentGovernanceStore:
                     if _normalise_headline(existing["headline_ml"]) == normalized:
                         duplicate = existing
                         break
-            if duplicate:
+            if duplicate and (not correction_of or duplicate["news_id"] != correction_of):
                 raise GovernanceError("possible_duplicate:" + duplicate["news_id"])
+            if correction_of and not db.execute(
+                "SELECT 1 FROM news_items WHERE news_id=?", (correction_of,)
+            ).fetchone():
+                raise GovernanceError("correction_of must reference an existing news item")
             db.execute("""INSERT INTO news_items
                 (news_id,asset_id,headline_ml,script_ml,source_id,source_url,source_published_at,
                  retrieved_at,evidence_ref,evidence_sha256,correction_of,created_at)
@@ -367,12 +371,27 @@ class ContentGovernanceStore:
                 raise GovernanceError("news evidence is incomplete")
             if not _is_malayalam_script(row["headline_ml"]) or not _is_malayalam_script(row["script_ml"]):
                 raise GovernanceError("news is not Malayalam-script compliant")
+            if row["correction_of"]:
+                db.execute("UPDATE news_items SET editorial_status='corrected' WHERE news_id=?",
+                           (row["correction_of"],))
+                self._audit(db, "news.corrected", row["correction_of"], editor,
+                            {"replacement_news_id": news_id})
             db.execute("""UPDATE news_items SET editorial_status='approved',editor=?,editorially_verified_at=?,
                 audio_reviewed=1,audio_reviewer=?,scheduled_start=?,scheduled_end=?,expires_at=? WHERE news_id=?""",
                 (editor, _now(), listener, start.isoformat(), end.isoformat(), expiry.isoformat(), news_id))
             self._audit(db, "news.editorially_approved", news_id, editor,
                         {"audio_reviewed": True, "audio_reviewer": listener,
                          "scheduled_start": start.isoformat(), "scheduled_end": end.isoformat()})
+
+    def withdraw_news(self, news_id: str, actor: str, reason: str) -> None:
+        reason = _text(reason, "reason", 1000)
+        with self._connect() as db:
+            row = db.execute("SELECT news_id FROM news_items WHERE news_id=?", (news_id,)).fetchone()
+            if not row:
+                raise GovernanceError("unknown news_id")
+            db.execute("UPDATE news_items SET editorial_status='withdrawn' WHERE news_id=?",
+                       (news_id,))
+            self._audit(db, "news.withdrawn", news_id, actor, {"reason": reason})
 
     def news_eligibility(self, news_id: str, territory: str = "IN",
                          at: str | None = None) -> Eligibility:
