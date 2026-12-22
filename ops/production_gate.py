@@ -172,8 +172,26 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
         _fresh(soak.get("generated_at"), "stream soak", current, max_age)
         duration = _finite_number(soak.get("duration_seconds"), "stream soak duration")
         received = _count(soak.get("bytes_received"), "stream bytes_received")
-        soak_ok = soak.get("ok") is True and received > 0 and duration >= min_soak_seconds
-        add("continuous_stream_soak", soak_ok, "continuous byte delivery met the configured duration" if soak_ok else "stream soak failed, received no bytes, or was shorter than required")
+        status = _count(soak.get("http_status"), "stream HTTP status")
+        connections = _count(soak.get("connections"), "stream connection count")
+        reads = _count(soak.get("read_operations"), "stream read operations")
+        content_type = soak.get("content_type")
+        if not isinstance(content_type, str) or not content_type or content_type != content_type.strip().lower():
+            raise ValueError("stream content_type must be a normalized media type")
+        media_type = content_type.split(";", 1)[0]
+        accepted_application_types = {"application/ogg", "application/x-ogg", "application/octet-stream"}
+        audio_type_ok = (media_type.startswith("audio/") and len(media_type) > len("audio/")) or media_type in accepted_application_types
+        soak_ok = (
+            soak.get("ok") is True and 200 <= status < 300 and audio_type_ok
+            and received > 0 and reads > 0 and connections == 1
+            and duration >= min_soak_seconds
+        )
+        add(
+            "continuous_stream_soak", soak_ok,
+            "one continuous HTTPS audio-media response delivered bytes for the configured duration"
+            if soak_ok else
+            "stream soak lacks a successful audio response, one-connection continuity, bytes, or the required duration",
+        )
     except (TypeError, ValueError, OverflowError):
         add("continuous_stream_soak", False, "stream soak metrics or timestamp are invalid")
 
