@@ -2,7 +2,7 @@ name: Broadcast Engine tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/rf983-cloud-foundation]
   pull_request:
     branches: [main]
 
@@ -24,7 +24,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Compile engine and operational tools
-        run: python -m compileall -q engine ops
+        run: python -m compileall -q engine ops cloud
       - name: Run engine unit tests
         env:
           PYTHONDONTWRITEBYTECODE: "1"
@@ -33,3 +33,9 @@ jobs:
         env:
           PYTHONDONTWRITEBYTECODE: "1"
         run: python -m unittest discover -s ops/tests -v
+      - name: Validate RF983 Cloud shell scripts
+        run: bash -n cloud/ops/*.sh
+      - name: Run RF983 Cloud tests
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python -m unittest discover -s cloud/tests -v
