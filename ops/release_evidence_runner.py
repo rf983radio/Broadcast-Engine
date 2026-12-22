@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run RF983's seven production evidence checks and produce one redacted decision."""
 from __future__ import annotations
-import argparse, hashlib, json, math, os, stat, subprocess, sys
+import argparse, hashlib, ipaddress, json, math, os, re, stat, subprocess, sys
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -103,14 +103,47 @@ def _artifact_manifest(files:dict,*,gate_code:int,decision:dict,steps:list)->dic
         "steps":steps,"artifacts":artifacts,
         "scope":"SHA-256 integrity manifest for these local evidence files; hashes do not prove report authenticity or live service health"}
 
+_HOST_LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+_PLACEHOLDER_HOSTS = {"example.com", "example.org", "example.net"}
+
+
+def _validate_public_stream_url(value: str) -> None:
+    """Require the exact public HTTPS listener contract before production probes."""
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("RF983_PUBLIC_STREAM_URL must be a non-empty HTTPS /stream URL")
+    try:
+        parsed = urlsplit(value.strip())
+        port = parsed.port
+    except (TypeError, ValueError):
+        raise ValueError("RF983_PUBLIC_STREAM_URL is malformed") from None
+    if parsed.scheme.lower() != "https" or not parsed.hostname:
+        raise ValueError("RF983_PUBLIC_STREAM_URL must use HTTPS and include a public hostname")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("RF983_PUBLIC_STREAM_URL must not contain embedded credentials")
+    if parsed.query or parsed.fragment:
+        raise ValueError("RF983_PUBLIC_STREAM_URL must not contain a query or fragment")
+    if parsed.path != "/stream":
+        raise ValueError("RF983_PUBLIC_STREAM_URL path must be exactly /stream")
+    if port not in (None, 443):
+        raise ValueError("RF983_PUBLIC_STREAM_URL must use standard HTTPS port 443")
+    host = parsed.hostname.rstrip(".").lower()
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        labels = host.split(".")
+        if (host in _PLACEHOLDER_HOSTS or host.endswith((".example", ".invalid", ".test", ".localhost", ".local"))
+                or len(labels) < 2 or any(not _HOST_LABEL.fullmatch(label) for label in labels)):
+            raise ValueError("RF983_PUBLIC_STREAM_URL must use a valid, non-placeholder public DNS hostname")
+    else:
+        if not address.is_global:
+            raise ValueError("RF983_PUBLIC_STREAM_URL must not use a private or non-global IP address")
+
+
 def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
         soak_seconds:int=300,listeners:int=5,audio_seconds:int=30,
         command_timeout:int=7200,env:dict[str,str]|None=None)->dict:
     """Run all evidence producers in a fresh private directory and invoke the gate."""
-    parsed=urlsplit(stream_url)
-    if parsed.scheme not in {"http","https"} or not parsed.hostname:
-        raise ValueError("STREAM_URL must be an absolute HTTP(S) listener URL")
-    if parsed.username or parsed.password: raise ValueError("STREAM_URL must not contain embedded credentials")
+    _validate_public_stream_url(stream_url)
     child_env=dict(os.environ if env is None else env)
     rights_required=child_env.get("RF983_REQUIRE_MEDIA_RIGHTS","").strip().lower()
     if rights_required not in {"1","true","yes","on"}:
