@@ -1,6 +1,6 @@
 # RF983 RADIO — Production release gate
 
-`ops/production_gate.py` is the final evidence aggregator for a release decision. It consumes reports produced by the existing host acceptance, independent monitor, stream soak, concurrent-listener smoke test, media decode audit, India broadcast-rights audit and independent public audio decode probe tools. It does not start services, contact a provider, or create evidence itself.
+`ops/production_gate.py` is the final evidence aggregator for a release decision. It consumes reports produced by host acceptance, independent monitor, stream soak, concurrent-listener smoke test, media decode audit, India broadcast-rights audit, independent public audio decode and the Part 5 full-catalogue content-governance preflight. It does not start services, contact a provider, or create evidence itself.
 
 ## Mandatory broadcast-rights evidence
 
