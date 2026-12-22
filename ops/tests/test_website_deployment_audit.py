@@ -66,6 +66,19 @@ class WebsiteDeploymentAuditTests(unittest.TestCase):
         check = next(x for x in report["checks"] if x["name"] == "public_stream_endpoint_alignment")
         self.assertFalse(check["ok"])
 
+    def test_duplicate_stream_endpoint_setting_is_rejected(self):
+        config = (self.root / "config.js").read_text(encoding="utf-8")
+        config = config.replace(
+            'apiBaseUrl: "https://radio.rf983.in",',
+            'streamUrl: "https://attacker.invalid/stream",\n apiBaseUrl: "https://radio.rf983.in",',
+        )
+        (self.root / "config.js").write_text(config, encoding="utf-8")
+        report = audit_site(self.root)
+        self.assertFalse(report["ok"])
+        endpoint = next(x for x in report["checks"] if x["name"] == "public_endpoint_configuration")
+        self.assertFalse(endpoint["ok"])
+        self.assertNotIn("attacker.invalid", json.dumps(report))
+
     def test_unconfigured_endpoint_blocks_launch(self):
         self.write_config(stream="", api="")
         report = audit_site(self.root)
