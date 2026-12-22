@@ -17,7 +17,7 @@ from urllib.request import HTTPSHandler, HTTPRedirectHandler, Request, build_ope
 
 _MAX_BODY = 64 * 1024
 _ALLOWED_FIELDS = {
-    "status", "title", "kind", "item_id", "timestamp", "stale",
+    "status", "title", "kind", "item_id", "updated_at", "stale",
     "listener_status", "listener_verified", "listener_checked_at",
 }
 _LISTENER_STATES = {
@@ -54,14 +54,14 @@ def _validate_payload(payload: object) -> tuple[bool, str]:
     unexpected = set(payload) - _ALLOWED_FIELDS
     if unexpected:
         return False, "public live API response contains fields outside the documented public allowlist"
-    required = {"status", "timestamp", "stale", "listener_status", "listener_verified", "listener_checked_at"}
+    required = {"status", "updated_at", "stale", "listener_status", "listener_verified", "listener_checked_at"}
     missing = required - set(payload)
     if missing:
         return False, "public live API response is missing required contract fields"
     if not isinstance(payload["status"], str) or not payload["status"].strip():
         return False, "public live API status must be a non-empty string"
-    if not isinstance(payload["timestamp"], (str, int, float)) or isinstance(payload["timestamp"], bool):
-        return False, "public live API timestamp has an invalid type"
+    if payload["updated_at"] is not None and not isinstance(payload["updated_at"], str):
+        return False, "public live API update timestamp has an invalid type"
     if not isinstance(payload["stale"], bool):
         return False, "public live API stale flag must be boolean"
     if payload["listener_status"] not in _LISTENER_STATES:
