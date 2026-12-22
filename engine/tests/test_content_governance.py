@@ -97,6 +97,22 @@ class ContentGovernanceTests(unittest.TestCase):
         after = self.store.news_eligibility(news_id, at=self.now.isoformat())
         self.assertTrue(after.eligible)
 
+    def test_news_source_url_must_match_registered_domain(self):
+        source = self.store.register_news_source("Publisher", "https://news.example.org", "primary",
+            True, "permission ref", "editor", (self.now + timedelta(days=2)).isoformat())
+        with self.assertRaisesRegex(GovernanceError, "does not match"):
+            self.store.create_news_candidate(self.news_asset["asset_id"], "മലയാളം വാർത്ത",
+                "കേരളത്തിൽ പുതിയ അറിയിപ്പ് പ്രസിദ്ധീകരിച്ചു.", source,
+                "https://unrelated.example.net/story", self.now.isoformat(),
+                "evidence/story", self.evidence_hash)
+
+    def test_final_decision_gate_requires_registered_rights(self):
+        from types import SimpleNamespace
+        decision = SimpleNamespace(kind="music", item_id=self.song["asset_id"])
+        self.assertTrue(self.store.decision_eligibility(decision).eligible)
+        unknown = SimpleNamespace(kind="music", item_id="not-registered")
+        self.assertFalse(self.store.decision_eligibility(unknown).eligible)
+
     def test_duplicate_source_url_rejected(self):
         source, _, _ = self._news_source_and_candidate()
         with self.assertRaisesRegex(GovernanceError, "possible_duplicate"):
