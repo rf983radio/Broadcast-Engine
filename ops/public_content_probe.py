@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""Probe the public schedule and Malayalam-news feeds over verified HTTPS.
+
+The probe is read-only, bounded, does not follow redirects, sends no credentials,
+and reports schema failures without echoing URLs or feed content.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import ssl
+import sys
+from datetime import datetime, timedelta, timezone
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode, urlsplit
+from urllib.request import HTTPSHandler, HTTPRedirectHandler, Request, build_opener
+from typing import Callable
+
+_MAX_BODY = 256 * 1024
+_ALLOWED_ITEM_FIELDS = {"id", "kind", "title", "start_at", "end_at", "timezone", "language"}
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _valid_base_url(value: str) -> bool:
+    try:
+        parsed = urlsplit(value)
+        return (
+            parsed.scheme == "https" and bool(parsed.hostname)
+            and parsed.username is None and parsed.password is None
+            and parsed.port in (None, 443) and parsed.path in ("", "/")
+            and not parsed.query and not parsed.fragment
+        )
+    except (TypeError, ValueError):
+        return False
+
+
+def _aware_timestamp(value: object) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value)
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            return None
+        return parsed
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _validate_feed(payload: object, expected_kind: str) -> tuple[bool, str]:
+    if not isinstance(payload, dict) or set(payload) != {"items", "range"}:
+        return False, "public feed must contain only items and range fields"
+    items, date_range = payload.get("items"), payload.get("range")
+    if not isinstance(items, list) or len(items) > 500:
+        return False, "public feed items must be an array of at most 500 entries"
+    if not isinstance(date_range, dict) or set(date_range) != {"from", "to"}:
+        return False, "public feed range has an invalid schema"
+    start, end = _aware_timestamp(date_range.get("from")), _aware_timestamp(date_range.get("to"))
+    if start is None or end is None or end <= start:
+        return False, "public feed range must contain ordered timezone-aware timestamps"
+
+    seen_ids: set[str] = set()
+    for item in items:
+        if not isinstance(item, dict) or set(item) - _ALLOWED_ITEM_FIELDS:
+            return False, "public feed item contains an invalid schema or private fields"
+        required = {"id", "kind", "title", "start_at", "end_at", "timezone"}
+        if not required.issubset(item):
+            return False, "public feed item is missing required fields"
+        item_id, title = item["id"], item["title"]
+        if not isinstance(item_id, str) or not item_id.strip() or len(item_id) > 128:
+            return False, "public feed item identifier is invalid"
+        if item_id in seen_ids:
+            return False, "public feed contains duplicate item identifiers"
+        seen_ids.add(item_id)
+        if item["kind"] != expected_kind:
+            return False, "public feed item kind does not match its endpoint"
+        if not isinstance(title, str) or not title.strip() or len(title) > 200:
+            return False, "public feed item title is invalid"
+        item_start = _aware_timestamp(item["start_at"])
+        item_end = _aware_timestamp(item["end_at"])
+        if item_start is None or item_end is None or item_end <= item_start:
+            return False, "public feed item timestamps must be ordered and timezone-aware"
+        zone = item["timezone"]
+        if zone is not None and (not isinstance(zone, str) or not zone.strip() or len(zone) > 64):
+            return False, "public feed item timezone is invalid"
+        if expected_kind == "news" and item.get("language") != "ml":
+            return False, "public news feed contains a non-Malayalam item"
+        if expected_kind == "programme" and "language" in item:
+            return False, "public programme feed contains an unexpected language field"
+    return True, "public feed matches its documented read-only contract"
+
+
+def probe_public_content(
+    api_base_url: str,
+    *,
+    opener_factory: Callable | None = None,
+    timeout: float = 10.0,
+    now: datetime | None = None,
+) -> dict:
+    """Probe both public content endpoints for a rolling seven-day window."""
+    checks: list[dict] = []
+
+    def add(name: str, ok: bool, detail: str) -> None:
+        checks.append({"name": name, "ok": bool(ok), "detail": detail})
+
+    if not isinstance(api_base_url, str) or not _valid_base_url(api_base_url.strip()):
+        add("public_content_api_url", False,
+            "public API base URL must be an origin-only HTTPS URL on port 443")
+        return _report(checks)
+
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None or current.utcoffset() is None:
+        add("public_content_probe_clock", False, "probe clock must be timezone-aware")
+        return _report(checks)
+    start = current.astimezone(timezone.utc)
+    end = start + timedelta(days=7)
+    query = urlencode({"from": start.isoformat(), "to": end.isoformat()})
+    try:
+        opener = (build_opener(_NoRedirect(), HTTPSHandler(context=ssl.create_default_context()))
+                  if opener_factory is None else opener_factory())
+    except Exception:
+        add("public_content_transport", False, "public content probe could not initialise HTTPS")
+        return _report(checks)
+
+    for endpoint, expected_kind in (("/api/public/schedule", "programme"),
+                                    ("/api/public/news", "news")):
+        request = Request(api_base_url.strip().rstrip("/") + endpoint + "?" + query, headers={
+            "Accept": "application/json",
+            "User-Agent": "RF983-Launch-Acceptance/1",
+            "Cache-Control": "no-cache",
+        }, method="GET")
+        prefix = "public_schedule" if expected_kind == "programme" else "public_malayalam_news"
+        try:
+            with opener.open(request, timeout=timeout) as response:
+                status = getattr(response, "status", response.getcode())
+                if status != 200:
+                    add(prefix + "_http_status", False, "public content endpoint did not return HTTP 200")
+                    continue
+                add(prefix + "_http_status", True, "public content endpoint returned HTTP 200")
+                content_type = response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+                if content_type != "application/json":
+                    add(prefix + "_content_type", False, "public content endpoint did not return application/json")
+                    continue
+                add(prefix + "_content_type", True, "public content endpoint returned application/json")
+                body = response.read(_MAX_BODY + 1)
+                if len(body) > _MAX_BODY:
+                    add(prefix + "_response_size", False, "public content response exceeded the 256 KiB safety limit")
+                    continue
+                try:
+                    payload = json.loads(body.decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    add(prefix + "_json", False, "public content endpoint did not return valid UTF-8 JSON")
+                    continue
+                valid, detail = _validate_feed(payload, expected_kind)
+                add(prefix + "_contract", valid, detail)
+        except HTTPError:
+            add(prefix + "_http_status", False, "public content endpoint returned a non-success HTTP response")
+        except (URLError, TimeoutError, OSError, ValueError):
+            add(prefix + "_reachable", False, "public content endpoint could not be reached over verified HTTPS")
+        except Exception:
+            add(prefix + "_reachable", False, "public content probe failed unexpectedly")
+    return _report(checks)
+
+
+def _report(checks: list[dict]) -> dict:
+    failed = sum(not item["ok"] for item in checks)
+    return {
+        "schema_version": 1,
+        "decision": "GO" if failed == 0 else "NO_GO",
+        "ok": failed == 0,
+        "summary": {"passed": len(checks) - failed, "failed": failed, "total": len(checks)},
+        "checks": checks,
+        "scope": "read-only HTTPS contract probes of public schedule and Malayalam-news feeds; not editorial or rights approval",
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--api-base-url", required=True, help="origin-only public HTTPS API base URL")
+    parser.add_argument("--json", action="store_true", help="print a redacted JSON report")
+    args = parser.parse_args()
+    report = probe_public_content(args.api_base_url)
+    if args.json:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    else:
+        print("RF983 PUBLIC CONTENT: " + report["decision"])
+        for check in report["checks"]:
+            print(("[PASS] " if check["ok"] else "[FAIL] ") + check["name"] + ": " + check["detail"])
+    return 0 if report["ok"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
