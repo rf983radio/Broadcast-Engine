@@ -105,6 +105,6 @@ responses, a valid range, and well-formed schedule/news items. Programme items
 must be `programme`; news items must be Malayalam (`ml`). Empty feeds are valid
 before programmes or bulletins are published; the gate proves endpoint/schema
 readiness, not that editorial content exists, is accurate, or is rights-cleared.
-Redirects, malformed timestamps, duplicate IDs, private fields, and non-
+Redirects, malformed timestamps, duplicate scheduled occurrences, private fields, and non-
 Malayalam news entries fail closed. The probe sends no operator token and does
 not echo URLs or feed content in its report.
