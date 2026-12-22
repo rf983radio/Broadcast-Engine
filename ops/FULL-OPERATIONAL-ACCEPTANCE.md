@@ -12,7 +12,7 @@ For a longer public-stream acceptance window:
 sudo -u rf983 sh -c '. /etc/rf983/rf983.env; export STREAM_URL; python3 /opt/rf983/Broadcast-Engine/ops/full_operational_acceptance.py --soak-seconds 3600 --listeners 10 --audio-seconds 60'
 ```
 
-The command combines eight fail-closed gates:
+The command combines eight fail-closed local and live gates; its final release gate now requires eight independent evidence checks, including the Part 5 full-catalogue content-governance audit:
 
 1. Local deployment and active systemd runtime readiness (`readiness_report.py --require-running`).
 2. Runtime broadcast-rights enforcement: the playout unit must reference the configured private environment file, the gate must be explicitly enabled, and every enabled catalogue asset must have current broadcast permission for the configured territory.
@@ -21,9 +21,9 @@ The command combines eight fail-closed gates:
 5. Full media archive verification plus isolated temporary restore and restored-content checksum checks.
 6. Authenticated local operator audit-chain verification.
 7. Availability of all three local incident timeline sources: engine health, independent monitor and public-audio watchdog.
-8. The existing independent public-stream release gate: host acceptance, monitor, stream soak, concurrent listener smoke test, media audit and FFmpeg decode/silence probe.
+8. The independent public-stream release gate: host acceptance, monitor, stream soak, concurrent listener smoke test, media audit, broadcast-rights clearance, full-catalogue Part 5 content-governance clearance and FFmpeg decode/silence probe.
 
-The live public-stream checks run only after all seven local prerequisite gates pass. The final report is GO only when every gate passes. Disabled runtime rights enforcement, missing or unsafe rights inputs, incomplete catalogue rights, missing backups, unavailable incident sources, a corrupt archive, failed state or media restore, invalid audit chain or public audio NO-GO always produce NO_GO.
+The live public-stream checks run only after all seven local prerequisite gates pass. The final report is GO only when every gate passes. Disabled runtime rights enforcement or content governance, missing or unsafe rights inputs, incomplete catalogue rights or Part 5 approvals, missing backups, unavailable incident sources, a corrupt archive, failed state or media restore, invalid audit chain or public audio NO-GO always produce NO_GO.
 
 ## Security and side effects
 
