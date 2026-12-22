@@ -52,6 +52,21 @@ python3 ops/content_governance_preflight.py \
 
 Official news domains in the source register are candidate research channels only; no reuse or broadcast permission is claimed. Unicode checks do not prove Malayalam meaning or spoken language; human editorial and audio review remain mandatory. Documentation and tests do not constitute launch approval. Do not start live broadcasting until all Parts 1–6 release gates and target-host/listener checks pass.
 
+### Part 5.5 daily operations control
+
+Run the read-only daily Part 5 and schedule audit on the RF983-controlled host. It checks runtime governance/rights readiness, expiry findings, enabled programme timestamps/timezones, overlap warnings and scheduled Malayalam-news media paths. It writes a private JSON report and never authorises or starts playout. See [Part 5.5 Daily Operations Control](docs/part5-daily-operations-control.md).
+
+```sh
+python3 ops/daily_operations_report.py \
+  --database /var/lib/rf983/automation.sqlite3 \
+  --media-root /var/lib/rf983/media \
+  --rights-registry /etc/rf983/media-rights.json \
+  --territory IN --within-days 14 \
+  --report /var/lib/rf983/reports/daily-operations.json
+```
+
+A passing report is not whole-project launch approval or proof of public listener audio. Programme overlaps remain operator-review warnings, and Malayalam editorial/audio approval remains human-controlled.
+
 ## Part 2 development status
 
 The repository contains a dependency-free operator control API, SQLite automation domain and an FFmpeg/Icecast continuous playout runtime. The runtime can publish when a real Icecast source and valid media library are configured; this repository does not provision the Icecast server, credentials, cloud host or public listener endpoint.
