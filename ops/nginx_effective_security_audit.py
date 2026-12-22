@@ -12,7 +12,11 @@ from pathlib import Path
 def _blocks(source: str, keyword: str) -> list[str]:
     """Extract balanced Nginx blocks while ignoring braces in strings and comments."""
     found: list[str] = []
-    pattern = re.compile(r"(?m)^\s*" + re.escape(keyword) + r"\s*\{")
+    if keyword == "location":
+        # A location directive includes a modifier/path before its opening brace.
+        pattern = re.compile(r"(?m)^\s*location\s+[^{};]*\{")
+    else:
+        pattern = re.compile(r"(?m)^\s*" + re.escape(keyword) + r"\s*\{")
     for match in pattern.finditer(source):
         start = match.end() - 1
         depth = 0
