@@ -56,7 +56,7 @@ Do not silently switch to a third-party hosted server or create external service
 ### Initial read-only tools
 
 - `rf983.system.health`: return sanitized component health and version state.
-- `rf983.server.inventory`: return allowlisted host capacity and service inventory; omit secrets and sensitive identifiers.
+- `rf983.server.inventory`: return validated operator-maintained node capacity and service inventory; omit secrets and private network identifiers. This is not live host discovery.
 - `rf983.deployments.list`: list deployment identifiers, status, timestamps, and sanitized log summaries.
 - `rf983.cloud.storage.summary`: return aggregate storage capacity and usage, not file contents.
 - `rf983.backups.status`: report backup freshness and verification status.

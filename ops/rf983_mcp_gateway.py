@@ -33,6 +33,11 @@ TOOLS: dict[str, dict[str, Any]] = {
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
         "path": "/api/v2/diagnostics",
     },
+    "rf983.server.inventory": {
+        "description": "Read the sanitized, operator-maintained RF983 node and service inventory. This is configuration, not live host discovery.",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+        "path": "/api/v2/infrastructure/inventory",
+    },
     "rf983.monitor.status": {
         "description": "Read the latest independent RF983 infrastructure monitor status.",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
