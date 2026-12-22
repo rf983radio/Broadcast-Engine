@@ -73,6 +73,38 @@ class PublicApiProbeTests(unittest.TestCase):
         payload["listener_verified"] = False
         self.assertTrue(_validate_payload(payload)[0])
 
+    def test_launch_probe_rejects_stale_playout_even_when_listener_reports_healthy(self):
+        payload = good_payload()
+        payload["stale"] = True
+        opener = FakeOpener(FakeResponse(payload))
+        report = probe_public_api("https://radio.rf983.in", opener_factory=lambda: opener)
+        self.assertFalse(report["ok"])
+        self.assertIn("public_api_on_air_state", {item["name"] for item in report["checks"]})
+
+    def test_launch_probe_rejects_non_playing_status(self):
+        payload = good_payload()
+        payload["status"] = "offline"
+        opener = FakeOpener(FakeResponse(payload))
+        report = probe_public_api("https://radio.rf983.in", opener_factory=lambda: opener)
+        self.assertFalse(report["ok"])
+
+    def test_launch_probe_rejects_unverified_listener(self):
+        payload = good_payload()
+        payload["listener_status"] = "offline"
+        payload["listener_verified"] = False
+        opener = FakeOpener(FakeResponse(payload))
+        report = probe_public_api("https://radio.rf983.in", opener_factory=lambda: opener)
+        self.assertFalse(report["ok"])
+
+    def test_launch_probe_requires_both_live_heartbeat_timestamps(self):
+        for field in ("updated_at", "listener_checked_at"):
+            with self.subTest(field=field):
+                payload = good_payload()
+                payload[field] = None
+                opener = FakeOpener(FakeResponse(payload))
+                report = probe_public_api("https://radio.rf983.in", opener_factory=lambda: opener)
+                self.assertFalse(report["ok"])
+
     def test_unknown_fields_fail_closed(self):
         payload = good_payload()
         payload["operator_token"] = "do-not-leak"
