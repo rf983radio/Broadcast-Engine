@@ -58,9 +58,10 @@ registry for India (`IN`).
    news language. Empty feeds are allowed; endpoint failures or malformed data
    stop the sequence.
 6. Only after all four public-facing gates pass, run the existing full
-   operational acceptance: host/runtime readiness, runtime rights enforcement,
-   fresh state and media backups, isolated recovery drills, operator audit-chain
-   integrity, incident source availability, and the full production release gate.
+   operational acceptance: synchronized host clock, host/runtime readiness,
+   runtime rights enforcement, fresh decoded-audio watchdog health, fresh state
+   and media backups, isolated recovery drills, operator audit-chain integrity,
+   incident source availability, and the full production release gate.
 7. Return one combined GO/NO_GO JSON result. The output omits private evidence
    directory paths and does not echo stream URLs or credentials.
 
