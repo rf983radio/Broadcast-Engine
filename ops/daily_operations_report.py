@@ -83,8 +83,8 @@ def audit_schedule(database: str | Path, media_root: str | Path,
             if other[0] >= current[1]:
                 break
             overlaps.append({"programme_ids": [current[2], other[2]],
-                             "severity": "warning",
-                             "detail": "enabled programme windows overlap; operator review required"})
+                             "severity": "blocker",
+                             "detail": "enabled programme windows overlap; resolve the single-station schedule before release"})
     for row in news:
         try:
             start = _aware(row["start_at"], "news_start")
@@ -102,6 +102,13 @@ def audit_schedule(database: str | Path, media_root: str | Path,
                 raise ValueError("news_media_missing_or_empty")
         except (ValueError, OSError, TypeError) as exc:
             failures.append({"id": row["id"], "reason": str(exc)})
+    # A single-station playout cannot execute two enabled programme windows
+    # simultaneously. Keep detailed overlap evidence, but make every unresolved
+    # overlap a release-blocking schedule failure.
+    failures.extend({
+        "id": ",".join(str(value) for value in item["programme_ids"]),
+        "reason": "programme_overlap_requires_operator_resolution",
+    } for item in overlaps)
     return {
         "ok": not failures,
         "checked_at": now.isoformat(),
@@ -110,7 +117,7 @@ def audit_schedule(database: str | Path, media_root: str | Path,
         "failures": failures,
         "overlaps": overlaps,
         "warnings": [item["detail"] for item in overlaps],
-        "scope": "read-only schedule structure and news media-path check; overlap warnings require human resolution",
+        "scope": "read-only schedule structure and news media-path check; unresolved programme overlaps block daily readiness",
     }
 
 
@@ -138,7 +145,7 @@ def build_daily_report(database: str | Path, media_root: str | Path,
         "checks": checks,
         "limitations": [
             "Read-only report; it never starts, stops, restarts or authorises playout.",
-            "Programme overlaps are warnings and require an authorised operator decision.",
+            "Unresolved programme overlaps block daily readiness and must be corrected before release.",
             "Rights evidence, Malayalam editorial/audio approval and source permissions require human review.",
             "A passing daily report is not whole-project launch approval or proof of public listener audio.",
         ],

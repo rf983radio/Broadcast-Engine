@@ -4,10 +4,11 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from daily_operations_report import audit_schedule, write_private_report
+from daily_operations_report import audit_schedule, build_daily_report, write_private_report
 
 
 class DailyOperationsReportTests(unittest.TestCase):
@@ -41,14 +42,52 @@ class DailyOperationsReportTests(unittest.TestCase):
         self.assertTrue(report["ok"])
         self.assertEqual(report["enabled_news_items"], 1)
 
-    def test_overlaps_are_warnings_not_silent_passes(self):
+    def test_overlaps_are_release_blockers_not_warnings(self):
         self.add_programme(("p1", "A", "2026-12-23T08:00:00+00:00",
                             "2026-12-23T10:00:00+00:00", "UTC"))
         self.add_programme(("p2", "B", "2026-12-23T09:00:00+00:00",
                             "2026-12-23T11:00:00+00:00", "UTC"))
         report = audit_schedule(self.db, self.media)
-        self.assertTrue(report["ok"])
+        self.assertFalse(report["ok"])
         self.assertEqual(len(report["overlaps"]), 1)
+        self.assertEqual(report["overlaps"][0]["severity"], "blocker")
+        self.assertIn("programme_overlap_requires_operator_resolution",
+                      [item["reason"] for item in report["failures"]])
+
+    def test_adjacent_programmes_do_not_overlap(self):
+        self.add_programme(("p1", "A", "2026-12-23T08:00:00+00:00",
+                            "2026-12-23T09:00:00+00:00", "UTC"))
+        self.add_programme(("p2", "B", "2026-12-23T09:00:00+00:00",
+                            "2026-12-23T10:00:00+00:00", "UTC"))
+        report = audit_schedule(self.db, self.media)
+        self.assertTrue(report["ok"])
+        self.assertEqual(report["overlaps"], [])
+
+    def test_nested_programme_windows_are_blocked(self):
+        self.add_programme(("outer", "A", "2026-12-23T08:00:00+00:00",
+                            "2026-12-23T12:00:00+00:00", "UTC"))
+        self.add_programme(("inner", "B", "2026-12-23T09:00:00+00:00",
+                            "2026-12-23T10:00:00+00:00", "UTC"))
+        report = audit_schedule(self.db, self.media)
+        self.assertFalse(report["ok"])
+        self.assertEqual(len(report["overlaps"]), 1)
+        self.assertEqual(set(report["overlaps"][0]["programme_ids"]),
+                         {"outer", "inner"})
+
+    def test_overlap_blocks_combined_daily_operations_readiness(self):
+        self.add_programme(("p1", "A", "2026-12-23T08:00:00+00:00",
+                            "2026-12-23T10:00:00+00:00", "UTC"))
+        self.add_programme(("p2", "B", "2026-12-23T09:00:00+00:00",
+                            "2026-12-23T11:00:00+00:00", "UTC"))
+        with patch("daily_operations_report.run_readiness",
+                   return_value={"part5_ready": True,
+                                 "checked_at": "2026-12-22T12:00:00+00:00"}):
+            report = build_daily_report(
+                self.db, self.media, self.root / "rights.json",
+                at="2026-12-22T12:00:00+00:00", environ={})
+        self.assertFalse(report["daily_operations_ready"])
+        self.assertFalse(report["checks"]["schedule_integrity"]["ok"])
+        self.assertFalse(report["broadcast_authorized"])
 
     def test_naive_timestamps_fail_closed(self):
         self.add_programme(("p1", "A", "2026-12-23T08:00:00",
