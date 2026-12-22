@@ -72,7 +72,7 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--" + name, required=True)
 
     p = commands.add_parser("set-rights-status")
-    for name in ("rights-id", "status", "actor"):
+    for name in ("rights-id", "actor"):
         p.add_argument("--" + name, required=True)
     p.add_argument("--status", choices=["pending", "approved", "rejected", "expired", "revoked", "needs_review"],
                    dest="rights_status", required=True)
