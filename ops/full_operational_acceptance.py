@@ -32,6 +32,7 @@ from readiness_report import collect_readiness
 from release_evidence_runner import run_release_checks
 from backup_recovery_drill import run_recovery_drill
 from runtime_rights_acceptance import audit_runtime_rights_configuration
+from host_clock_sync_audit import audit_clock_sync
 
 STATE_NAME = re.compile(r"^rf983-backup-\d{8}T\d{12}Z\.zip$")
 MEDIA_NAME = re.compile(r"^rf983-media-\d{8}T\d{12}Z\.tar$")
@@ -165,6 +166,7 @@ def run_operational_acceptance(
     api_get_fn=_api_get,
     release_fn=run_release_checks,
     runtime_rights_fn=audit_runtime_rights_configuration,
+    clock_sync_fn=audit_clock_sync,
 ) -> dict:
     """Produce one fail-closed report across host, recovery, audit and live audio."""
     environment = dict(os.environ if env is None else env)
@@ -174,6 +176,24 @@ def run_operational_acceptance(
     _private_dir(run_dir)
     checks: list[dict] = []
     artifacts: dict[str, Path] = {}
+
+    try:
+        clock_report = clock_sync_fn()
+        if not isinstance(clock_report, dict) or not isinstance(clock_report.get("ok"), bool):
+            raise ValueError("clock synchronization audit returned an invalid report")
+    except Exception as exc:
+        clock_report = {
+            "schema_version": 1, "ok": False,
+            "checks": [{"name": "system_clock_synchronized", "ok": False,
+                        "detail": "clock synchronization audit failed (" + type(exc).__name__ + ")"}],
+        }
+    _write_json(run_dir / "host-clock-sync.json", clock_report)
+    artifacts["host_clock_sync"] = run_dir / "host-clock-sync.json"
+    checks.append(_check(
+        "host_clock_synchronization", clock_report.get("ok") is True,
+        "host clock synchronization passed" if clock_report.get("ok") is True
+        else "host clock synchronization is unavailable or outside policy",
+    ))
 
     try:
         readiness = readiness_fn(

@@ -64,19 +64,46 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
             api_get_fn=self.api,
             release_fn=self.release,
             runtime_rights_fn=self.runtime_rights,
+            clock_sync_fn=lambda: {"schema_version": 1, "ok": True, "checks": [{"name": "system_clock_synchronized", "ok": True}]},
         )
         args.update(overrides)
         return run_operational_acceptance(**args)
 
-    def test_all_eight_operational_gates_must_pass_for_go(self):
+    def test_all_nine_operational_gates_must_pass_for_go(self):
         result = self.run_gate()
         self.assertEqual(result["decision"], "GO")
-        self.assertEqual(result["summary"], {"passed": 8, "failed": 0, "total": 8})
+        self.assertEqual(result["summary"], {"passed": 9, "failed": 0, "total": 9})
         self.assertEqual(self.release.call_count, 1)
         report = json.loads((Path(result["evidence_directory"]) / "acceptance-report.json").read_text())
         self.assertEqual(report["decision"], "GO")
-        self.assertEqual(len(report["artifacts"]), 8)
+        self.assertEqual(len(report["artifacts"]), 9)
         self.assertIn("state_recovery_drill", {item["name"] for item in report["artifacts"]})
+
+
+    def test_unsynchronized_host_clock_blocks_public_release_checks(self):
+        result = self.run_gate(clock_sync_fn=lambda: {
+            "schema_version": 1, "ok": False,
+            "checks": [{"name": "system_clock_synchronized", "ok": False,
+                        "detail": "system clock is not synchronized"}],
+        })
+        self.assertEqual(result["decision"], "NO_GO")
+        self.assertEqual(self.release.call_count, 0)
+        check = next(x for x in result["checks"] if x["name"] == "host_clock_synchronization")
+        self.assertFalse(check["ok"])
+        evidence = Path(result["evidence_directory"]) / "host-clock-sync.json"
+        self.assertFalse(json.loads(evidence.read_text())["ok"])
+
+
+    def test_clock_audit_exception_fails_closed_without_leaking_details(self):
+        def broken():
+            raise RuntimeError("private host details")
+        result = self.run_gate(clock_sync_fn=broken)
+        self.assertEqual(result["decision"], "NO_GO")
+        self.assertEqual(self.release.call_count, 0)
+        evidence = Path(result["evidence_directory"]) / "host-clock-sync.json"
+        report = json.loads(evidence.read_text())
+        self.assertFalse(report["ok"])
+        self.assertNotIn("private host details", str(report))
 
     def test_runtime_rights_failure_blocks_public_release_checks(self):
         self.runtime_rights = lambda **kwargs: {
