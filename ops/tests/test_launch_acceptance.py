@@ -40,6 +40,9 @@ class LaunchAcceptanceTests(unittest.TestCase):
         self.api_probe_patch = patch("launch_acceptance.probe_public_api", return_value=site_report(True))
         self.api_probe_patch.start()
         self.addCleanup(self.api_probe_patch.stop)
+        self.content_probe_patch = patch("launch_acceptance.probe_public_content", return_value=site_report(True))
+        self.content_probe_patch.start()
+        self.addCleanup(self.content_probe_patch.stop)
         self.site = Path("/srv/rf983/site")
         self.media = Path("/srv/rf983/media")
         self.output = Path("/var/lib/rf983/acceptance")
@@ -164,7 +167,7 @@ class LaunchAcceptanceTests(unittest.TestCase):
             operational_fn=lambda **_kwargs: operational_report(False),
         )
         self.assertEqual(report["decision"], "NO_GO")
-        self.assertFalse(report["checks"][3]["ok"])
+        self.assertFalse(report["checks"][4]["ok"])
 
     def test_site_audit_exception_fails_closed_and_skips_live_work(self):
         operational = Mock()
@@ -322,6 +325,40 @@ class LaunchAcceptanceTests(unittest.TestCase):
         )
         self.assertTrue(report["ok"])
         self.assertEqual(order, ["api", "operational"])
+
+    def test_public_content_no_go_blocks_operational_acceptance(self):
+        operational = Mock(return_value=operational_report(True))
+        report = run_launch_acceptance(
+            site_root=self.site, media_root=self.media, output_dir=self.output,
+            site_audit_fn=lambda _root, **_kwargs: site_report(True),
+            website_probe_fn=lambda _url: site_report(True),
+            public_api_probe_fn=lambda _url: site_report(True),
+            public_content_probe_fn=lambda _url: site_report(False),
+            operational_fn=operational,
+        )
+        self.assertEqual(report["decision"], "NO_GO")
+        self.assertFalse(report["public_content_feeds"]["ok"])
+        self.assertTrue(report["operational_acceptance"]["skipped"])
+        operational.assert_not_called()
+
+    def test_public_content_probe_runs_before_operational_acceptance(self):
+        order = []
+        def content(_url):
+            order.append("content")
+            return site_report(True)
+        def operational(**_kwargs):
+            order.append("operational")
+            return operational_report(True)
+        report = run_launch_acceptance(
+            site_root=self.site, media_root=self.media, output_dir=self.output,
+            site_audit_fn=lambda _root, **_kwargs: site_report(True),
+            website_probe_fn=lambda _url: site_report(True),
+            public_api_probe_fn=lambda _url: site_report(True),
+            public_content_probe_fn=content,
+            operational_fn=operational,
+        )
+        self.assertTrue(report["ok"])
+        self.assertEqual(order, ["content", "operational"])
 
     def test_summary_omits_private_evidence_directory(self):
         rendered = str(_summary(operational_report(True)))
