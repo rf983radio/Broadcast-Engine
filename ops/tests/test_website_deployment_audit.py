@@ -70,7 +70,7 @@ class WebsiteDeploymentAuditTests(unittest.TestCase):
         config = (self.root / "config.js").read_text(encoding="utf-8")
         config = config.replace(
             'apiBaseUrl: "https://radio.rf983.in",',
-            'streamUrl: "https://attacker.invalid/stream",\\n apiBaseUrl: "https://radio.rf983.in",',
+            'streamUrl: "https://attacker.invalid/stream",\n apiBaseUrl: "https://radio.rf983.in",',
         )
         (self.root / "config.js").write_text(config, encoding="utf-8")
         report = audit_site(self.root)
