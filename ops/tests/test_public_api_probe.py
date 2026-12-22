@@ -49,7 +49,7 @@ def good_payload():
         "title": "Test track",
         "kind": "music",
         "item_id": "track-1",
-        "timestamp": "2026-12-22T10:00:00Z",
+        "updated_at": "2026-12-22T10:00:00Z",
         "stale": False,
         "listener_status": "healthy",
         "listener_verified": True,
@@ -85,9 +85,9 @@ class PublicApiProbeTests(unittest.TestCase):
         del payload["listener_verified"]
         self.assertFalse(_validate_payload(payload)[0])
 
-    def test_boolean_timestamp_is_rejected(self):
+    def test_non_string_update_timestamp_is_rejected(self):
         payload = good_payload()
-        payload["timestamp"] = True
+        payload["updated_at"] = True
         self.assertFalse(_validate_payload(payload)[0])
 
     def test_non_boolean_stale_flag_is_rejected(self):
