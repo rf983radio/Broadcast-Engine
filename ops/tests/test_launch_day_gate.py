@@ -1,10 +1,13 @@
+import json
+import os
 import sys
+import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from launch_day_gate import validate_launch_report
+from launch_day_gate import MAX_REPORT_BYTES, _read_report, validate_launch_report
 
 
 NOW = datetime(2026, 12, 27, 10, 0, tzinfo=timezone.utc)
@@ -114,6 +117,64 @@ class LaunchDayGateTests(unittest.TestCase):
     def test_age_policy_bounds_are_enforced(self):
         with self.assertRaisesRegex(ValueError, "between"):
             validate_launch_report(launch_report(), now=NOW, max_age_seconds=30)
+
+    def test_reader_accepts_regular_absolute_json_report(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "launch.json"
+            path.write_text(json.dumps(launch_report()), encoding="utf-8")
+            self.assertEqual(_read_report(path)["schema_version"], 2)
+
+    def test_reader_rejects_relative_path(self):
+        with self.assertRaisesRegex(ValueError, "absolute"):
+            _read_report(Path("launch.json"))
+
+    def test_reader_rejects_final_symlink(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            target = root / "target.json"
+            target.write_text(json.dumps(launch_report()), encoding="utf-8")
+            link = root / "link.json"
+            try:
+                link.symlink_to(target)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks are unavailable")
+            with self.assertRaisesRegex(ValueError, "symbolic links"):
+                _read_report(link)
+
+    def test_reader_rejects_symlinked_parent(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            real = root / "real"
+            real.mkdir()
+            (real / "launch.json").write_text(json.dumps(launch_report()), encoding="utf-8")
+            link = root / "linked"
+            try:
+                link.symlink_to(real, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks are unavailable")
+            with self.assertRaisesRegex(ValueError, "symbolic links"):
+                _read_report(link / "launch.json")
+
+    def test_reader_rejects_oversized_report(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "large.json"
+            path.write_bytes(b" " * (MAX_REPORT_BYTES + 1))
+            with self.assertRaisesRegex(ValueError, "1 MiB"):
+                _read_report(path)
+
+    def test_reader_rejects_non_regular_target(self):
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaisesRegex(ValueError, "regular file"):
+                _read_report(Path(temp))
+
+    def test_reader_rejects_malformed_json_and_non_object(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "launch.json"
+            for content in ("{bad", "[]"):
+                with self.subTest(content=content):
+                    path.write_text(content, encoding="utf-8")
+                    with self.assertRaises((ValueError, json.JSONDecodeError)):
+                        _read_report(path)
 
 
 if __name__ == "__main__":
