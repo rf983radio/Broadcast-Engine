@@ -251,9 +251,20 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
             _write_json(files[name],report)
         except (OSError,ValueError,json.JSONDecodeError): _write_json(files[name],_failed_report(name,code))
         steps.append({"name":name,"exit_code":code})
-    # Eight evidence producers run sequentially. Keep the earliest reports fresh
-    # across their worst-case bounded timeouts plus a one-hour safety cushion.
-    estimated_run_seconds = (8 * command_timeout) + 180
+    # Evidence producers run sequentially. Estimate their actual bounded
+    # timeouts so a long audio soak does not make unrelated reports appear fresh
+    # for eight full command_timeout windows.
+    producer_timeouts = (
+        min(command_timeout, 120),                 # host acceptance
+        60,                                        # broadcast rights
+        60,                                        # content governance
+        120,                                       # independent monitor
+        min(command_timeout, soak_seconds + 45),  # stream soak
+        min(command_timeout, 120),                 # listener smoke
+        command_timeout,                           # media audit
+        min(command_timeout, audio_seconds + 30),  # public audio decode
+    )
+    estimated_run_seconds = sum(producer_timeouts) + 180
     max_age_hours = min(720, max(24, (estimated_run_seconds + 3599) // 3600 + 1))
     gate=[py,str(OPS/"production_gate.py"),
       "--host-report",str(files["host"]),"--monitor-report",str(files["monitor"]),
