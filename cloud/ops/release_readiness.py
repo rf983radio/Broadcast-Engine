@@ -3,33 +3,39 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+import re
 import shutil
 import socket
 import ssl
 import subprocess
-import sys
 import time
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "cloud" / "compose.yaml"
+_SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+_MAX_MANIFEST_BYTES = 1024 * 1024
+_HASH_CHUNK_BYTES = 1024 * 1024
 
 
-def parse_compose_services(output: str) -> dict[str, str]:
-    """Parse Docker Compose's JSON-lines output into service -> state."""
-    states: dict[str, str] = {}
+def parse_compose_services(output: str) -> dict[str, dict[str, str]]:
+    """Parse Docker Compose JSON-lines output, retaining health separately."""
+    services: dict[str, dict[str, str]] = {}
     for line in output.splitlines():
         if not line.strip():
             continue
         item = json.loads(line)
-        service = str(item.get("Service") or item.get("Name") or "unknown")
-        state = str(item.get("State") or item.get("Status") or "unknown").lower()
-        states[service] = state
-    return states
+        name = str(item.get("Service") or item.get("Name") or "unknown")
+        services[name] = {
+            "state": str(item.get("State") or item.get("Status") or "unknown").lower(),
+            "health": str(item.get("Health") or "").lower(),
+        }
+    return services
 
 
 def inspect_compose(docker: str = "docker") -> tuple[bool, str]:
@@ -43,13 +49,16 @@ def inspect_compose(docker: str = "docker") -> tuple[bool, str]:
     if result.returncode:
         return False, "Docker Compose could not read the project status."
     try:
-        states = parse_compose_services(result.stdout)
+        services = parse_compose_services(result.stdout)
     except (json.JSONDecodeError, TypeError):
         return False, "Docker Compose returned an unreadable status response."
     required = {"database", "redis", "nextcloud", "cron"}
-    missing = sorted(required - states.keys())
-    unhealthy = sorted(name for name in required & states.keys()
-                       if not any(token in states[name] for token in ("running", "healthy")))
+    missing = sorted(required - services.keys())
+    unhealthy = []
+    for name in sorted(required & services.keys()):
+        item = services[name]
+        if item["state"] != "running" or item["health"] == "unhealthy":
+            unhealthy.append(name)
     if missing or unhealthy:
         details = []
         if missing:
@@ -57,7 +66,7 @@ def inspect_compose(docker: str = "docker") -> tuple[bool, str]:
         if unhealthy:
             details.append("not running/healthy: " + ", ".join(unhealthy))
         return False, "; ".join(details)
-    return True, "All required Compose services report running/healthy."
+    return True, "All required Compose services report running and no unhealthy health state."
 
 
 def check_http(url: str, timeout: float = 8.0) -> tuple[bool, str]:
@@ -87,28 +96,53 @@ def check_tls(hostname: str, port: int = 443, timeout: float = 5.0) -> tuple[boo
         return False, "TLS handshake or certificate validation failed."
 
 
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(_HASH_CHUNK_BYTES), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def check_backup(path: Path, max_age_hours: float = 26.0) -> tuple[bool, str]:
-    manifest = path / "SHA256SUMS"
-    if not path.is_dir() or not manifest.is_file():
-        return False, "Backup directory or SHA256SUMS manifest is missing."
+    """Verify a fresh checksum manifest without following unsafe paths or loading files into RAM."""
     try:
+        root = path.resolve(strict=True)
+        if not root.is_dir():
+            return False, "Backup path is not a directory."
+        manifest = root / "SHA256SUMS"
+        if manifest.is_symlink() or not manifest.is_file():
+            return False, "Backup directory or regular SHA256SUMS manifest is missing."
+        if manifest.stat().st_size > _MAX_MANIFEST_BYTES:
+            return False, "Backup checksum manifest exceeds the allowed size."
         age = (time.time() - manifest.stat().st_mtime) / 3600
         if age < 0 or age > max_age_hours:
             return False, f"Latest backup manifest is {age:.1f} hours old."
-        for line in manifest.read_text(encoding="utf-8").splitlines():
+        entries = manifest.read_text(encoding="utf-8").splitlines()
+        if not entries:
+            return False, "Backup checksum manifest contains no files."
+        seen: set[str] = set()
+        for line in entries:
             digest, separator, filename = line.partition("  ")
-            if not separator or len(digest) != 64 or not filename:
+            if not separator or not _SHA256_RE.fullmatch(digest) or not filename:
                 return False, "Backup checksum manifest has an invalid entry."
-            target = path / filename
-            if not target.is_file():
-                return False, "A file listed in the backup manifest is missing."
-            import hashlib
-            actual = hashlib.sha256(target.read_bytes()).hexdigest()
-            if actual != digest:
+            relative = PurePosixPath(filename)
+            if relative.is_absolute() or any(part in ("", ".", "..") for part in relative.parts):
+                return False, "Backup checksum manifest contains an unsafe path."
+            if filename in seen:
+                return False, "Backup checksum manifest contains a duplicate path."
+            seen.add(filename)
+            target = root.joinpath(*relative.parts)
+            if target.is_symlink():
+                return False, "A backup entry is a symbolic link and cannot be verified safely."
+            resolved = target.resolve(strict=True)
+            if not resolved.is_relative_to(root) or not resolved.is_file():
+                return False, "A backup entry is missing or resolves outside the backup directory."
+            if _sha256_file(resolved) != digest.lower():
                 return False, "A backup checksum does not match."
-        return True, f"Backup checksum verification passed; manifest age {age:.1f} hours."
-    except (OSError, UnicodeError):
-        return False, "Backup manifest could not be read or verified."
+        return True, f"Backup checksum verification passed for {len(entries)} file(s); manifest age {age:.1f} hours."
+    except (OSError, UnicodeError, ValueError, RuntimeError):
+        return False, "Backup manifest or one of its files could not be read or verified."
 
 
 def main() -> int:
@@ -124,11 +158,16 @@ def main() -> int:
     if args.public_url:
         from urllib.parse import urlparse
         parsed = urlparse(args.public_url)
-        if parsed.scheme != "https" or not parsed.hostname:
-            results.append(("Public HTTPS", False, "Public URL must be a valid https:// URL."))
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+            results.append(("Public HTTPS", False, "Public URL must be https:// and must not contain user information."))
         else:
             results.append(("Public HTTPS", *check_http(args.public_url)))
-            results.append(("TLS certificate", *check_tls(parsed.hostname, parsed.port or 443)))
+            try:
+                port = parsed.port or 443
+            except ValueError:
+                results.append(("TLS certificate", False, "Public URL contains an invalid port."))
+            else:
+                results.append(("TLS certificate", *check_tls(parsed.hostname, port)))
     else:
         results.append(("Public HTTPS", False, "Not configured; public hostname is not verified."))
     if args.backup_dir:
