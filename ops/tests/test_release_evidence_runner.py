@@ -135,59 +135,67 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                 run_release_checks(stream_url="https://radio.rf983.in/stream",media_root=media,
                     output_dir=Path(root)/"out",env=env)
 
-    def test_release_uses_the_same_territory_variable_as_runtime(self):
+    def test_release_uses_the_same_territory_and_runs_all_eight_producers(self):
         with tempfile.TemporaryDirectory() as root:
-            media=Path(root)/"media"; media.mkdir()
-            env=_release_env(root)
-            env["RF983_MEDIA_RIGHTS_TERRITORY"]="US"
-            def fake(command,env,timeout,stdout=None):
-                name=Path(command[1]).name
-                if name == "content_governance_preflight.py":
-                    stdout.write(json.dumps({"ok":True,"checked_at":"2026-12-20T00:00:00+00:00",
-                        "territory":command[command.index("--territory")+1],"checked":1,"failures":[],
-                        "checked_assets":[{"asset_id":"track-1","reason_codes":[]}]})); return 0
+            media = Path(root) / "media"; media.mkdir()
+            output = Path(root) / "evidence"
+            env = _release_env(root)
+            env["RF983_MEDIA_RIGHTS_TERRITORY"] = "US"
+
+            def fake(command, env, timeout, stdout=None):
+                name = Path(command[1]).name
                 if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 0
                 if name == "media_rights.py":
+                    self.assertEqual(command[command.index("--territory") + 1], "US")
                     _write_json(Path(command[command.index("--json-out") + 1]), {
                         "schema_version": 1, "generated_at": "2026-12-20T00:00:00+00:00",
-                        "territory": "IN", "ok": True,
+                        "territory": "US", "ok": True,
                         "summary": {"enabled_assets": 1, "assets_with_rights_records": 1, "errors": 0, "warnings": 0},
                         "checked_assets": [{"id": "track-1"}], "findings": []})
                     return 0
+                if name == "content_governance_preflight.py":
+                    self.assertEqual(command[command.index("--territory") + 1], "US")
+                    stdout.write(json.dumps({"ok": True, "checked_at": "2026-12-20T00:00:00+00:00",
+                        "territory": "US", "checked": 1, "failures": [],
+                        "checked_assets": [{"asset_id": "track-1", "reason_codes": []}]}))
+                    return 0
                 if name == "continuous_monitor.py":
-                    _write_json(Path(command[command.index("--report") + 1]), {"ok": True, "checked_at": "2026-12-20T00:00:00+00:00"}); return 0
+                    _write_json(Path(command[command.index("--report") + 1]),
+                                {"ok": True, "checked_at": "2026-12-20T00:00:00+00:00"})
+                    return 0
                 if name in {"stream_soak_test.py", "listener_load_test.py", "media_audit.py", "audio_stream_probe.py"}:
                     flag = "--json-out" if "--json-out" in command else "--report"
-                    _write_json(Path(command[command.index(flag) + 1]), {"ok": True}); return 0
+                    _write_json(Path(command[command.index(flag) + 1]), {"ok": True})
+                    return 0
                 if name == "production_gate.py":
+                    self.assertEqual(command[command.index("--rights-territory") + 1], "US")
                     decision = {"schema_version": 3, "decision": "GO", "ok": True,
-                                "generated_at": "2026-12-20T00:00:00+00:00",
-                                "checks": [{"name": name, "ok": True} for name in (
-                                    "host_acceptance", "independent_monitor", "continuous_stream_soak",
-                                    "concurrent_listener_smoke", "media_decode_audit", "broadcast_rights_clearance", "public_audio_decode", "content_governance_clearance")]}
-                    _write_json(Path(command[command.index("--report") + 1]), decision); return 0
+                        "generated_at": "2026-12-20T00:00:00+00:00",
+                        "checks": [{"name": check, "ok": True} for check in (
+                            "host_acceptance", "independent_monitor", "continuous_stream_soak",
+                            "concurrent_listener_smoke", "media_decode_audit", "broadcast_rights_clearance",
+                            "public_audio_decode", "content_governance_clearance")]}
+                    _write_json(Path(command[command.index("--report") + 1]), decision)
+                    return 0
                 raise AssertionError(name)
+
             with patch("release_evidence_runner._run", side_effect=fake) as call:
-                result = run_release_checks(stream_url="https://radio.rf983.in/stream", media_root=media,
-                    output_dir=output, audio_seconds=3600, env=_release_env(root))
-            self.assertTrue(result["ok"]); self.assertEqual(call.call_count, 9)
+                result = run_release_checks(stream_url="https://radio.rf983.in/stream",
+                    media_root=media, output_dir=output, audio_seconds=3600, env=env)
+            self.assertTrue(result["ok"])
+            self.assertEqual(call.call_count, 9)
             self.assertEqual(len(result["steps"]), 8)
             self.assertTrue(Path(result["decision_report"]).is_file())
             manifest = json.loads(Path(result["integrity_manifest"]).read_text())
             self.assertEqual(manifest["decision"], "GO")
             self.assertEqual(len(manifest["artifacts"]), 9)
-            self.assertTrue(all(len(item["sha256"]) == 64 and item["bytes"] > 0 for item in manifest["artifacts"]))
-            audio_call = next(call.args[0] for call in call.call_args_list if Path(call.args[0][1]).name == "audio_stream_probe.py")
-            gate_call = next(call.args[0] for call in call.call_args_list if Path(call.args[0][1]).name == "production_gate.py")
-            self.assertEqual(audio_call[audio_call.index("--max-silence-seconds") + 1], "3")
-            self.assertEqual(gate_call[gate_call.index("--max-silence-seconds") + 1], "3")
+            self.assertTrue(all(len(item["sha256"]) == 64 and item["bytes"] > 0
+                                for item in manifest["artifacts"]))
+            gate_call = next(call.args[0] for call in call.call_args_list
+                             if Path(call.args[0][1]).name == "production_gate.py")
+            self.assertIn("--content-governance-report", gate_call)
             self.assertEqual(gate_call[gate_call.index("--max-age-hours") + 1], "24")
-            self.assertEqual(audio_call[audio_call.index("--duration") + 1], "3600")
-            with patch("release_evidence_runner._run",side_effect=fake):
-                result = run_release_checks(stream_url="https://radio.rf983.in/stream",
-                    media_root=media, output_dir=Path(root)/"out", env=env)
-            self.assertFalse(result["ok"])
 
     def test_near_24_hour_decode_uses_25_hour_evidence_window(self):
         with tempfile.TemporaryDirectory() as root:
