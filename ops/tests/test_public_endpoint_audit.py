@@ -7,6 +7,16 @@ from public_endpoint_audit import audit_public_endpoints, _parse_public_https_ur
 
 
 class PublicEndpointAuditTests(unittest.TestCase):
+    def test_deployment_guides_document_public_api_contract(self):
+        root = Path(__file__).resolve().parents[1]
+        self_hosted = (root / "SELF-HOSTED-DEPLOYMENT.md").read_text(encoding="utf-8")
+        deployment = (root / "DEPLOYMENT.md").read_text(encoding="utf-8")
+        for document in (self_hosted, deployment):
+            self.assertIn("RF983_PUBLIC_API_BASE_URL", document)
+            self.assertIn("RF983_PUBLIC_WEB_ORIGINS", document)
+        self.assertIn("config.js", self_hosted)
+        self.assertIn("apiBaseUrl", self_hosted)
+
     def setUp(self):
         self.env = {
             "RF983_PUBLIC_STREAM_URL": "https://radio.example.org/stream",

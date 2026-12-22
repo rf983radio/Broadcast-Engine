@@ -75,6 +75,8 @@ python3 -c 'import secrets; print(secrets.token_urlsafe(48))'
 ```
 
 The bootstrap installs the environment file as `root:rf983` mode `0640`. Set `RF983_PUBLIC_STREAM_URL` in that file to the actual public Nginx listener route (`https://YOUR-RF983-HOST/stream`) before enabling the independent monitor or watchdog. Nginx maps this public route to the private Icecast mount `/rf983.mp3`; keep the Icecast source URL on that internal mount. Both services use this shared URL; the watchdog also accepts legacy `STREAM_URL` as a fallback.
+
+Set `RF983_PUBLIC_API_BASE_URL` to the origin-only public API base (for a same-origin deployment, `https://YOUR-RF983-HOST`). It must exactly match the website deployment's `config.js` `apiBaseUrl`, and its origin must be present in `RF983_PUBLIC_WEB_ORIGINS`. Set `RF983_PUBLIC_WEBSITE_URL` to the actual deployed website URL for ordered launch acceptance. These values are public endpoint configuration, not secrets; never put operator tokens or Icecast source credentials in browser configuration.
 Keep it root-owned and readable only by the dedicated service group; this
 matches the documented preflight commands run as `rf983`. Never make it
 world-readable or writable, and never commit the populated file.
