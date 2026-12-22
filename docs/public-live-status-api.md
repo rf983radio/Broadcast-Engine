@@ -26,6 +26,8 @@ The response also includes three independent-listener fields:
 - listener_verified: true only when the independent watchdog is fresh, reports healthy, and its last probe confirms decoded audio.
 - listener_checked_at: the watchdog's last check timestamp, or null when unavailable.
 
+The launch probe validates `listener_checked_at` as a timezone-aware ISO-8601 timestamp or null. It also requires `listener_verified` to be true exactly when `listener_status` is `healthy`; contradictory combinations fail the public API contract gate.
+
 The listener fields come from the credential-safe watchdog status reader. A
 missing, stale, malformed or non-decoding report fails closed to unverified.
 The public response never includes the listener URL, source credentials,
