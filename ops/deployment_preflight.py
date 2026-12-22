@@ -95,7 +95,9 @@ def _valid_public_origin(value: str) -> bool:
                 return False
         elif not local and not _valid_public_dns_hostname(host):
             return False
-        return scheme == "https" or local
+        # HTTPS origins are public-facing: loopback is never a valid production host.
+        # Plain HTTP remains limited to local development origins.
+        return (scheme == "https" and not local) or (scheme == "http" and local)
     except ValueError:
         return False
 
@@ -147,6 +149,16 @@ def _production_configuration_problems(values: Mapping[str, str]) -> list[str]:
         origins: list[str] = []
     else:
         origins = [item.strip() for item in origins_raw.split(",")]
+        # The general origin validator permits local HTTP origins for development.
+        # The production profile must contain only public HTTPS origins.
+        for origin in origins:
+            try:
+                if urlsplit(origin).scheme.lower() != "https" or not _valid_public_origin(origin):
+                    problems.append("RF983_PUBLIC_WEB_ORIGINS must contain only public HTTPS origins for production")
+                    break
+            except (ValueError, UnicodeError):
+                problems.append("RF983_PUBLIC_WEB_ORIGINS must contain only public HTTPS origins for production")
+                break
 
     website_url = values.get("RF983_PUBLIC_WEBSITE_URL", "")
     website_origin = ""
