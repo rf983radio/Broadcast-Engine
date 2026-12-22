@@ -59,7 +59,7 @@ def _aware_timestamp(value: object) -> datetime | None:
         return None
 
 
-def _validate_feed(payload: object, expected_kind: str,\n                   requested_start: datetime | None = None,\n                   requested_end: datetime | None = None) -> tuple[bool, str]:
+def _validate_feed(\n    payload: object,\n    expected_kind: str,\n    requested_start: datetime | None = None,\n    requested_end: datetime | None = None,\n) -> tuple[bool, str]:
     if not isinstance(payload, dict) or set(payload) != {"items", "range"}:
         return False, "public feed must contain only items and range fields"
     items, date_range = payload.get("items"), payload.get("range")
