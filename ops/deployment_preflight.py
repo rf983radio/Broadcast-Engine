@@ -44,7 +44,10 @@ def _valid_public_origin(value: str) -> bool:
                 ascii_host = host.encode("idna").decode("ascii")
             except UnicodeError:
                 return False
-            if len(ascii_host) > 253 or "." not in ascii_host:
+            if (len(ascii_host) > 253 or "." not in ascii_host
+                    or ascii_host.rsplit(".", 1)[-1] in {
+                        "example", "invalid", "localhost", "local", "internal", "test"
+                    }):
                 return False
             labels = ascii_host.split(".")
             if any(
@@ -70,7 +73,17 @@ def _origin_configuration_problems(values: Mapping[str, str]) -> list[str]:
         return ["RF983_PUBLIC_WEB_ORIGINS must contain 1–20 non-empty exact origins"]
     if any(not _valid_public_origin(entry) for entry in entries):
         return ["RF983_PUBLIC_WEB_ORIGINS must contain exact HTTPS public origins (or local HTTP origins), without credentials, paths, queries, fragments, wildcards or non-standard ports"]
-    if len(set(entry.lower().rstrip("/") for entry in entries)) != len(entries):
+    canonical = []
+    for entry in entries:
+        parsed = urlsplit(entry)
+        host = (parsed.hostname or "").encode("idna").decode("ascii").lower().rstrip(".")
+        port = parsed.port
+        if ":" in host:
+            host = f"[{host}]"
+        if port in {80, 443}:
+            port = None
+        canonical.append(f"{parsed.scheme.lower()}://{host}" + (f":{port}" if port else ""))
+    if len(set(canonical)) != len(canonical):
         return ["RF983_PUBLIC_WEB_ORIGINS must not contain duplicate origins"]
     return []
 
