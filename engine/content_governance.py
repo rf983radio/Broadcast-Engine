@@ -316,6 +316,10 @@ class ContentGovernanceStore:
                 raise GovernanceError("news candidate requires a registered news audio asset")
             if not source:
                 raise GovernanceError("news source is not registered and enabled")
+            source_host = source["canonical_domain"].lower()
+            candidate_host = parsed.hostname.lower()
+            if candidate_host != source_host and not candidate_host.endswith("." + source_host):
+                raise GovernanceError("source_url host does not match the registered source domain")
             duplicate = db.execute(
                 "SELECT news_id FROM news_items WHERE source_url=? OR lower(headline_ml)=lower(?) LIMIT 1",
                 (url, headline),
