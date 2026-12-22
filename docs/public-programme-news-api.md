@@ -13,7 +13,11 @@ The schedule endpoint returns enabled one-off programmes and expanded enabled
 recurring programme occurrences. Authenticated operators can use the separate
 unified schedule-intelligence endpoint to analyse programme, recurring-show and
 Malayalam news overlaps together; see [Unified schedule intelligence](schedule-intelligence.md). The news endpoint returns enabled scheduled
-news whose stored language is Malayalam (`ml`) only.
+news whose stored language is Malayalam (`ml`) only. News timestamps are
+projected into the station's `Asia/Kolkata` timezone and carry that explicit
+IANA timezone identifier, regardless of the input offset stored with the
+original news start time. The end timestamp is calculated from the exact
+duration before conversion, avoiding floating-point timestamp arithmetic.
 
 Responses are projections, not raw database rows. They include only IDs,
 display titles, kinds, start/end timestamps and timezone; news additionally
