@@ -125,6 +125,17 @@ station can run continuously.
 - Use a TLS certificate and domain whose provisioning and renewal path has
   been reviewed. A certificate authority or domain registrar may still be an
   external dependency even when no application account is needed.
+The HTTPS server in `ops/nginx-rf983.conf.example` also applies a strict
+same-origin Content Security Policy, disables unused browser capabilities,
+and sets same-origin opener/resource policies. The website is designed to use
+same-origin assets, API and audio, with no inline scripts/styles or third-party
+runtime origins. Preserve these headers when adapting the virtual host. In
+particular, Nginx `add_header` directives declared inside a nested
+`location` can replace inherited server-level headers; do not add nested
+header directives without repeating and reviewing the complete security
+header set. Validate the adapted configuration with `nginx -t` and inspect
+the effective configuration before reloading Nginx.
+
 - Restrict SSH to administrator access and use key-based authentication.
 - Keep source passwords, operator tokens and private keys out of Git.
 - Monitor disk, CPU, memory, bandwidth, service restarts and backup results.
