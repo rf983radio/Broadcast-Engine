@@ -61,6 +61,16 @@ A nonzero one-shot exit means at least one required signal failed. A running
 service reports `healthy` or `degraded` in its private JSON file and emits
 only a short state line to the service journal.
 
+## Protected report destination
+
+The report path must be absolute and must not contain symlink components. An
+existing target must be a regular file. The monitor rejects a report path that
+resolves to the same file as `RF983_PLAYOUT_STATUS_FILE`; this prevents a
+configuration mistake from replacing the heartbeat that the monitor reads.
+The destination is checked before prior history is read and again immediately
+before the atomic report replacement. Keep the report directory writable only
+by the RF983 service account.
+
 ## Scope and limitations
 
 The Part 7 monitor's stream probe validates a bounded HTTP audio signature
