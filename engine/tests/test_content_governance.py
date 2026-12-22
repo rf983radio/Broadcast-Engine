@@ -97,6 +97,14 @@ class ContentGovernanceTests(unittest.TestCase):
         after = self.store.news_eligibility(news_id, at=self.now.isoformat())
         self.assertTrue(after.eligible)
 
+    def test_final_decision_gate_rejects_path_mismatch(self):
+        from types import SimpleNamespace
+        decision = SimpleNamespace(kind="music", item_id=self.song["asset_id"],
+                                   media_path="other-file.mp3")
+        result = self.store.decision_eligibility(decision)
+        self.assertFalse(result.eligible)
+        self.assertIn("asset_path_mismatch", result.reason_codes)
+
     def test_news_source_url_must_match_registered_domain(self):
         source = self.store.register_news_source("Publisher", "https://news.example.org", "primary",
             True, "permission ref", "editor", (self.now + timedelta(days=2)).isoformat())
