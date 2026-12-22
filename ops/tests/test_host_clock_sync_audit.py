@@ -26,7 +26,7 @@ class HostClockSyncAuditTests(unittest.TestCase):
         runner, calls = self.runner_for({"timedatectl": self.result("yes\n")})
         report = audit_clock_sync(runner=runner)
         self.assertTrue(report["ok"])
-        self.assertEqual(report["source"], "systemd-timesyncd")
+        self.assertEqual(report["source"], "timedatectl")
         self.assertEqual(calls, [["timedatectl", "show", "--property=NTPSynchronized", "--value"]])
 
     def test_systemd_unsynchronized_clock_fails_closed(self):
