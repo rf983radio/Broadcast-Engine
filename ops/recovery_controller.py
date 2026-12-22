@@ -158,6 +158,14 @@ def run_controller(*, apply: bool = False, automatic: bool = False,
         active_state = _systemd_active_state(unit, runner=runner)
         now = now_fn()
         decision = recovery_decision(state, active_state, now)
+        # An inactive unit may have been deliberately stopped by an operator.
+        # Scheduled recovery may only recover a failed unit, never undo a stop.
+        if automatic and active_state == "inactive":
+            decision = {
+                "eligible": False,
+                "reason": "inactive_service_not_auto_restarted",
+                "retry_after": 0,
+            }
         result = {
             "ok": not decision["eligible"] or not apply,
             "mode": "automatic_apply" if automatic and apply else "apply" if apply else "dry_run",
