@@ -3,15 +3,38 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 from pathlib import Path
 from datetime import datetime, timezone
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from continuous_monitor import evaluate_snapshot, run_once, update_history, write_report
+from continuous_monitor import _RejectControlRedirects, evaluate_snapshot, probe_control, run_once, update_history, write_report
 from playout_status import RuntimeStatus
 
 
 class ContinuousMonitorTests(unittest.TestCase):
+    def test_control_probe_uses_redirect_rejecting_opener(self):
+        response = Mock()
+        response.status = 200
+        response.read.return_value = b'{"ok":true,"live_status":"playing","audio_pipeline":"connected"}'
+        response.__enter__ = Mock(return_value=response)
+        response.__exit__ = Mock(return_value=False)
+        opener = Mock()
+        opener.open.return_value = response
+        with patch("continuous_monitor.build_opener", return_value=opener) as build:
+            result = probe_control("http://127.0.0.1:8783/health", timeout=2)
+        self.assertTrue(result["ok"])
+        self.assertIsInstance(build.call_args.args[0], _RejectControlRedirects)
+        opener.open.assert_called_once()
+
+    def test_control_redirect_handler_refuses_redirects(self):
+        handler = _RejectControlRedirects()
+        redirected = handler.redirect_request(
+            Request("http://127.0.0.1:8783/health"),
+            None, 302, "Found", {}, "https://external.example/collect",
+        )
+        self.assertIsNone(redirected)
+
     def test_healthy_requires_all_three_independent_checks(self):
         runtime = {"state": "playing", "stale": False}
         control = {"ok": True, "detail": "confirmed"}
