@@ -67,7 +67,7 @@ class LaunchAcceptanceTests(unittest.TestCase):
         operational = Mock(return_value=operational_report(True))
         report = run_launch_acceptance(
             site_root=self.site, media_root=self.media, output_dir=self.output,
-            env={"STREAM_URL": "https://public.example/stream", "RF983_PUBLIC_WEBSITE_URL": "https://radio.rf983.in/"},
+            env={"STREAM_URL": "https://public.example/stream", "RF983_PUBLIC_STREAM_URL": "https://public.example/stream", "RF983_PUBLIC_WEBSITE_URL": "https://radio.rf983.in/"},
             site_audit_fn=lambda root, **_kwargs: site_report(root == self.site),
             website_probe_fn=lambda _url: site_report(True),
             operational_fn=operational,
@@ -94,6 +94,26 @@ class LaunchAcceptanceTests(unittest.TestCase):
             operational_fn=operational,
         )
         self.assertEqual(report["decision"], "NO_GO")
+        live_probe.assert_not_called()
+        operational.assert_not_called()
+
+    def test_monitor_stream_mismatch_fails_before_any_acceptance_work(self):
+        site_audit = Mock(return_value=site_report(True))
+        live_probe = Mock(return_value=site_report(True))
+        operational = Mock(return_value=operational_report(True))
+        with self.assertRaisesRegex(ValueError, "must exactly match STREAM_URL"):
+            run_launch_acceptance(
+                site_root=self.site, media_root=self.media, output_dir=self.output,
+                env={
+                    "STREAM_URL": "https://radio.rf983.in/stream",
+                    "RF983_PUBLIC_STREAM_URL": "https://other.rf983.in/stream",
+                    "RF983_PUBLIC_WEBSITE_URL": "https://radio.rf983.in/",
+                },
+                site_audit_fn=site_audit,
+                website_probe_fn=live_probe,
+                operational_fn=operational,
+            )
+        site_audit.assert_not_called()
         live_probe.assert_not_called()
         operational.assert_not_called()
 
