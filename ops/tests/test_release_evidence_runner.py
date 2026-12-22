@@ -2,7 +2,7 @@ import json, os, stat, sys, tempfile, unittest
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from release_evidence_runner import _private_directory, _write_json, _valid_go_report, run_release_checks
+from release_evidence_runner import _private_directory, _write_json, _valid_go_report, _validate_public_stream_url, run_release_checks
 
 
 def _release_env(root):
@@ -146,6 +146,27 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                     media_root=media,output_dir=Path(root)/"out",env=env)
             self.assertFalse(result["ok"])
 
+    def test_public_listener_requires_exact_https_stream_contract(self):
+        for value in (
+            "http://radio.example/stream",
+            "https://radio.example/live",
+            "https://radio.example/stream?token=secret",
+            "https://radio.example/stream#fragment",
+            "https://radio.example:8443/stream",
+            "https://user:pass@radio.example/stream",
+            "https://localhost/stream",
+            "https://192.168.1.20/stream",
+            "https://radio.example.test/stream",
+            "https://example.org/stream",
+        ):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    _validate_public_stream_url(value)
+
+    def test_public_listener_accepts_canonical_https_stream_url(self):
+        _validate_public_stream_url("https://radio.rf983.in/stream")
+        _validate_public_stream_url("https://radio.rf983.in:443/stream")
+
     def test_rejects_non_http_listener(self):
         with tempfile.TemporaryDirectory() as root:
             media = Path(root) / "media"; media.mkdir()
@@ -161,7 +182,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
     def test_rejects_missing_media_root(self):
         with tempfile.TemporaryDirectory() as root:
             with self.assertRaises(ValueError):
-                run_release_checks(stream_url="https://radio.example/live", media_root=Path(root) / "missing", output_dir=Path(root) / "out", env=_release_env(root))
+                run_release_checks(stream_url="https://radio.example/stream", media_root=Path(root) / "missing", output_dir=Path(root) / "out", env=_release_env(root))
 
     def test_rejects_insecure_existing_evidence_directory(self):
         if os.name != "posix": self.skipTest("POSIX permissions")
