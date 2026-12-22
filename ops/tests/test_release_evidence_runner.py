@@ -313,12 +313,12 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                 _write_json(Path(command[command.index(flag) + 1]), {"ok": True}); return 0
             with patch("release_evidence_runner._run", side_effect=fake) as call:
                 run_release_checks(stream_url="https://radio.rf983.in/stream", media_root=media,
-                    output_dir=output, soak_seconds=86400, audio_seconds=86365,
+                    output_dir=output, soak_seconds=86370, audio_seconds=86365,
                     command_timeout=86400, env=_release_env(root))
             gate_call = next(call.args[0] for call in call.call_args_list
                              if Path(call.args[0][1]).name == "production_gate.py")
-            # Maximum supported soak and audio windows require a 74-hour
-            # freshness allowance after bounded sequential producer timeouts.
+            # The largest soak accepted alongside the 30-second shutdown margin,
+            # plus near-24-hour audio, requires a 74-hour evidence window.
             self.assertEqual(gate_call[gate_call.index("--max-age-hours") + 1], "74")
 
     def test_zero_exit_with_malformed_go_report_is_rejected(self):
