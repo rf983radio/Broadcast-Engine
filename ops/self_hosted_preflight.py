@@ -45,6 +45,7 @@ def run_preflight(
     python_version: tuple[int, int] | None = None,
     is_dir: Callable[[str | Path], bool] = Path.is_dir,
     access: Callable[[str | Path, int], bool] = os.access,
+    disk_usage: Callable[[str | Path], object] = shutil.disk_usage,
 ) -> dict:
     values = os.environ if env is None else env
     checks: list[dict] = []
@@ -115,6 +116,34 @@ def run_preflight(
             ready = False
         add(name, ready, f"{name.replace('_', ' ')} exists and is accessible"
             if ready else f"{path} must exist and be accessible to the RF983 service account")
+
+    # Persistent radio state and media need headroom for SQLite writes, logs,
+    # backups and incoming media. Check every destination independently: data
+    # and backup paths may be mounted on different filesystems.
+    raw_minimum = values.get("RF983_MIN_FREE_BYTES", str(1024 ** 3)).strip()
+    try:
+        minimum_free = int(raw_minimum)
+        minimum_valid = minimum_free > 0
+    except (TypeError, ValueError):
+        minimum_free = 0
+        minimum_valid = False
+    add("minimum_free_space_config", minimum_valid,
+        f"minimum free-space threshold is {minimum_free} bytes" if minimum_valid
+        else "RF983_MIN_FREE_BYTES must be a positive integer")
+    if minimum_valid:
+        for name, path in (("data_free_space", data_dir), ("media_free_space", media_dir),
+                           ("backup_free_space", backup_dir),
+                           ("media_backup_free_space", media_backup_dir)):
+            try:
+                free_bytes = int(disk_usage(path).free)
+                enough = free_bytes >= minimum_free
+                detail = (f"{free_bytes} bytes free (minimum {minimum_free})"
+                          if enough else
+                          f"only {free_bytes} bytes free; minimum is {minimum_free}")
+            except (OSError, AttributeError, TypeError, ValueError):
+                enough = False
+                detail = "filesystem free space could not be determined"
+            add(name, enough, detail)
 
     if binaries["systemctl"]:
         try:
