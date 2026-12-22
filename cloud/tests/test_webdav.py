@@ -39,6 +39,11 @@ class WebDAVClientTests(unittest.TestCase):
         self.assertEqual(self.client()._path("My Folder/report #1.txt"),
                          "My%20Folder/report%20%231.txt")
 
+    def test_rejects_control_characters_in_paths(self):
+        for path in ("folder/\\nfile", "folder/\\x7ffile"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                self.client()._path(path)
+
     def test_rejects_header_injection_in_content_type(self):
         with self.assertRaises(ValueError):
             self.client().upload("file.txt", b"x", "text/plain\r\nAuthorization: leaked")
@@ -59,6 +64,10 @@ class WebDAVClientTests(unittest.TestCase):
     def test_upload_requires_bytes(self):
         with self.assertRaises(TypeError):
             self.client().upload("file.txt", "not bytes")
+
+    def test_upload_enforces_64_mib_limit(self):
+        with self.assertRaisesRegex(ValueError, "64 MiB"):
+            self.client().upload("file.bin", b"x" * (64 * 1024 * 1024 + 1))
 
     def test_download_enforces_size_limit(self):
         with patch("cloud.webdav.build_opener") as build:
@@ -102,6 +111,15 @@ class WebDAVClientTests(unittest.TestCase):
             response.read.return_value = payload
             self.mock_response(build, response)
             with self.assertRaisesRegex(WebDAVError, "prohibited"):
+                self.client().list_directory()
+
+    def test_directory_listing_rejects_non_utf8_xml(self):
+        payload = '<?xml version="1.0" encoding="UTF-16"?><x/>'.encode("utf-16")
+        with patch("cloud.webdav.build_opener") as build:
+            response = MagicMock(status=207)
+            response.read.return_value = payload
+            self.mock_response(build, response)
+            with self.assertRaisesRegex(WebDAVError, "UTF-8"):
                 self.client().list_directory()
 
     def test_directory_listing_rejects_oversized_xml(self):
