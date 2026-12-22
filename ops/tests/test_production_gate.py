@@ -80,7 +80,7 @@ class ProductionGateTests(unittest.TestCase):
         self.assertFalse(result["checks"][3]["ok"])
 
     def test_soak_requires_audio_content_type_and_successful_http_status(self):
-        for content_type in ("text/html", "application/json", "", None):
+        for content_type in ("text/html", "application/json", "audio/", "", None):
             with self.subTest(content_type=content_type):
                 self.evidence["soak"]["content_type"] = content_type
                 self.assertFalse(self.evaluate()["checks"][2]["ok"])
