@@ -21,8 +21,8 @@ class PublicApiTests(unittest.TestCase):
 
     def test_schedule_allowlists_fields_and_expands_recurring(self):
         self.store.add_programme(
-            "Morning Mix", "2026-12-21T08:00:00+05:30",
-            "2026-12-21T09:00:00+05:30", "Asia/Kolkata"
+            "Morning Mix", "2026-12-21T02:30:00+00:00",
+            "2026-12-21T03:30:00+00:00", "Asia/Kolkata"
         )
         self.recurring.create(
             "Weekly Drive", 0, "09:00", "10:00", "Asia/Kolkata",
@@ -35,6 +35,9 @@ class PublicApiTests(unittest.TestCase):
         )
         self.assertEqual(status, 200)
         self.assertEqual([x["title"] for x in payload["items"]], ["Morning Mix", "Weekly Drive"])
+        self.assertEqual(payload["items"][0]["timezone"], "Asia/Kolkata")
+        self.assertEqual(payload["items"][0]["start_at"], "2026-12-21T08:00:00+05:30")
+        self.assertEqual(payload["items"][0]["end_at"], "2026-12-21T09:00:00+05:30")
         self.assertNotIn("playlist_id", payload["items"][0])
         self.assertNotIn("enabled", payload["items"][0])
 
