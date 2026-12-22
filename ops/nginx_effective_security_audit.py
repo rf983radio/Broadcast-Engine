@@ -10,9 +10,9 @@ from pathlib import Path
 
 
 def _blocks(source: str, keyword: str) -> list[str]:
-    """Extract balanced Nginx blocks while ignoring braces in strings/comments."""
-    found = []
-    pattern = re.compile(r"\\b" + re.escape(keyword) + r"\\s*\\{")
+    """Extract balanced Nginx blocks while ignoring braces in strings and comments."""
+    found: list[str] = []
+    pattern = re.compile(r"(?m)^\s*" + re.escape(keyword) + r"\s*\{")
     for match in pattern.finditer(source):
         start = match.end() - 1
         depth = 0
@@ -22,13 +22,13 @@ def _blocks(source: str, keyword: str) -> list[str]:
         for pos in range(start, len(source)):
             ch = source[pos]
             if comment:
-                if ch == "\\n":
+                if ch == "\n":
                     comment = False
                 continue
             if quote:
                 if escaped:
                     escaped = False
-                elif ch == "\\\\":
+                elif ch == "\\":
                     escaped = True
                 elif ch == quote:
                     quote = None
@@ -49,61 +49,81 @@ def _blocks(source: str, keyword: str) -> list[str]:
     return found
 
 
-def _has_directive(block: str, name: str, value_pattern: str) -> bool:
-    return re.search(r"(?m)^\\s*" + re.escape(name) + r"\\s+" + value_pattern + r"\\s*;", block) is not None
+def _top_level_directive(block: str, name: str, value_pattern: str) -> bool:
+    """Match a directive outside nested location blocks and comments."""
+    without_locations = re.sub(r"(?s)location\s+[^;{]+\{.*?\}", "", block)
+    return re.search(
+        r"(?m)^\s*" + re.escape(name) + r"\s+" + value_pattern + r"\s*;",
+        without_locations,
+    ) is not None
 
 
 def audit_effective_config(source: str) -> dict:
     checks = []
 
-    def add(name: str, ok: bool, detail: str):
+    def add(name: str, ok: bool, detail: str) -> None:
         checks.append({"name": name, "ok": bool(ok), "detail": detail})
 
     try:
         servers = _blocks(source, "server")
-        tls_servers = []
-        for server in servers:
-            if re.search(r"(?m)^\\s*listen\\s+[^;]*\\b443\\b[^;]*\\bssl\\b[^;]*;", server):
-                tls_servers.append(server)
-        add("public_tls_server", bool(tls_servers),
+        tls_servers = [
+            server for server in servers
+            if re.search(r"(?m)^\s*listen\s+[^;]*\b443\b[^;]*\bssl\b[^;]*;", server)
+        ]
+        add(
+            "public_tls_server",
+            bool(tls_servers),
             "effective configuration contains an HTTPS server listening on TLS port 443"
-            if tls_servers else "no HTTPS server listening on TLS port 443 was found")
+            if tls_servers else "no HTTPS server listening on TLS port 443 was found",
+        )
         if not tls_servers:
             return _report(checks)
 
         required_headers = {
-            "content_security_policy": (r"add_header\\s+Content-Security-Policy\\s+\"default-src 'self';[^\"]*\"\\s+always", "strict same-origin Content Security Policy"),
-            "permissions_policy": (r"add_header\\s+Permissions-Policy\\s+\"camera=\\(\\), microphone=\\(\\), geolocation=\\(\\), payment=\\(\\), usb=\\(\\)\"\\s+always", "restrictive browser Permissions-Policy"),
-            "cross_origin_opener": (r"add_header\\s+Cross-Origin-Opener-Policy\\s+same-origin\\s+always", "same-origin opener policy"),
-            "cross_origin_resource": (r"add_header\\s+Cross-Origin-Resource-Policy\\s+same-origin\\s+always", "same-origin resource policy"),
+            "content_security_policy": (
+                r'add_header\s+Content-Security-Policy\s+"default-src \'self\';[^"]*"\s+always',
+                "strict same-origin Content Security Policy",
+            ),
+            "permissions_policy": (
+                r'add_header\s+Permissions-Policy\s+"camera=\(\), microphone=\(\), geolocation=\(\), payment=\(\), usb=\(\)"\s+always',
+                "restrictive browser Permissions-Policy",
+            ),
+            "cross_origin_opener": (
+                r"add_header\s+Cross-Origin-Opener-Policy\s+same-origin\s+always",
+                "same-origin opener policy",
+            ),
+            "cross_origin_resource": (
+                r"add_header\s+Cross-Origin-Resource-Policy\s+same-origin\s+always",
+                "same-origin resource policy",
+            ),
         }
         for name, (pattern, description) in required_headers.items():
-            ok = any(re.search(r"(?m)^\\s*" + pattern + r"\\s*;", server) for server in tls_servers)
+            ok = any(_top_level_directive(server, "add_header", pattern.removeprefix(r"add_header\s+"))
+                     for server in tls_servers)
             add(name, ok, description + (" is present" if ok else " is missing from the TLS server"))
 
-        tls_text = "\\n".join(tls_servers)
+        tls_text = "\n".join(tls_servers)
         required_locations = {
-            "public_stream_route": r"location\\s*=\\s*/stream\\s*\\{",
-            "public_api_route": r"location\\s+\\^~\\s+/api/public/\\s*\\{",
-            "private_operator_block": r"location\\s*=\\s*/operator\\s*\\{\\s*return\\s+404\\s*;",
-            "private_api_block": r"location\\s+\\^~\\s+/api/v2/\\s*\\{\\s*return\\s+404\\s*;",
-            "private_admin_block": r"location\\s+\\^~\\s+/admin/\\s*\\{\\s*return\\s+404\\s*;",
-            "private_icecast_status_block": r"location\\s*=\\s*/status\\.xsl\\s*\\{\\s*return\\s+404\\s*;",
+            "public_stream_route": r"location\s*=\s*/stream\s*\{",
+            "public_api_route": r"location\s+\^~\s+/api/public/\s*\{",
+            "private_operator_block": r"location\s*=\s*/operator\s*\{\s*return\s+404\s*;",
+            "private_api_block": r"location\s+\^~\s+/api/v2/\s*\{\s*return\s+404\s*;",
+            "private_admin_block": r"location\s+\^~\s+/admin/\s*\{\s*return\s+404\s*;",
+            "private_icecast_status_block": r"location\s*=\s*/status\.xsl\s*\{\s*return\s+404\s*;",
         }
         for name, pattern in required_locations.items():
             ok = re.search(pattern, tls_text) is not None
             add(name, ok, "required public/private route boundary is present" if ok
                 else "required public/private route boundary is missing from the TLS server")
 
-        # Nginx add_header inheritance is replaced by any add_header declared
-        # in a child location. Fail closed rather than assuming the parent CSP
-        # still applies to that location.
         locations = _blocks(tls_text, "location")
-        overriding = [loc for loc in locations if re.search(r"(?m)^\\s*add_header\\s+", loc)]
-        add("location_header_inheritance",
+        overriding = [loc for loc in locations if re.search(r"(?m)^\s*add_header\s+", loc)]
+        add(
+            "location_header_inheritance",
             not overriding,
             "no nested location overrides server-level security headers" if not overriding
-            else "a nested location declares add_header and may override inherited security headers")
+            else "a nested location declares add_header and may override inherited security headers",
+        )
     except ValueError:
         add("configuration_syntax", False, "effective Nginx configuration contains an unbalanced block")
     return _report(checks)
@@ -129,8 +149,10 @@ def main() -> int:
         if args.config_dump:
             source = args.config_dump.read_text(encoding="utf-8")
         else:
-            result = subprocess.run(["nginx", "-T"], check=False, capture_output=True,
-                                    text=True, encoding="utf-8", errors="replace", timeout=20)
+            result = subprocess.run(
+                ["nginx", "-T"], check=False, capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=20,
+            )
             if result.returncode:
                 print("NO_GO: nginx -T could not read the effective configuration", file=sys.stderr)
                 return 2

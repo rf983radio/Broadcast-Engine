@@ -31,10 +31,6 @@ def _private_directory(path:Path)->None:
     if os.name=="posix" and stat.S_IMODE(path.stat().st_mode)&0o077:
         raise PermissionError("evidence directory must be owner-only (mode 0700)")
 
-    if path.is_symlink(): raise PermissionError("evidence directory must not be a symbolic link")
-    path.mkdir(parents=True,exist_ok=True,mode=0o700)
-    if os.name=="posix" and stat.S_IMODE(path.stat().st_mode)&0o077:
-        raise PermissionError("evidence directory must be owner-only (mode 0700)")
 
 def _write_json(path:Path,payload:dict)->None:
     _reject_symlink_components(path.parent,"evidence artifact directory")
