@@ -145,6 +145,22 @@ def probe_public_api(
                 return _report(checks)
             valid, detail = _validate_payload(payload)
             add("public_api_contract", valid, detail)
+            if valid:
+                on_air = (
+                    payload["status"] == "playing"
+                    and payload["stale"] is False
+                    and payload["updated_at"] is not None
+                    and payload["listener_status"] == "healthy"
+                    and payload["listener_verified"] is True
+                    and payload["listener_checked_at"] is not None
+                )
+                add(
+                    "public_api_on_air_state",
+                    on_air,
+                    "fresh playout heartbeat and independently decoded public listener are both healthy"
+                    if on_air else
+                    "launch requires playing, non-stale playout with timestamps and a verified healthy public listener",
+                )
     except HTTPError as exc:
         # Do not print exception text: it can contain the full endpoint URL.
         add("public_api_http_status", False,
