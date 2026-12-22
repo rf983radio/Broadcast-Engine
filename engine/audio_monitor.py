@@ -8,13 +8,13 @@ import time
 
 def rms_dbfs(pcm: bytes) -> float | None:
     """Return RMS level for signed 16-bit little-endian PCM, or None for no samples."""
-    sample_count = len(pcm) // 2
+    # Ignore an incomplete trailing byte before deriving the sample count.  The
+    # count must describe exactly the bytes passed to struct.unpack().
+    usable = pcm[:len(pcm) - (len(pcm) % 2)]
+    sample_count = len(usable) // 2
     if sample_count == 0:
         return None
-    if len(pcm) % 2:
-        pcm = pcm[:-1]
-        sample_count -= 1
-    samples = struct.unpack("<" + "h" * sample_count, pcm)
+    samples = struct.unpack("<" + "h" * sample_count, usable)
     mean_square = sum(sample * sample for sample in samples) / sample_count
     if mean_square <= 0:
         return -120.0
