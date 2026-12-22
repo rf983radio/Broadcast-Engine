@@ -66,7 +66,6 @@ class DeploymentPreflightTests(unittest.TestCase):
             env.pop("RF983_PUBLIC_WEB_ORIGINS")
             self.assertTrue(any("PUBLIC_WEB_ORIGINS is required" in item
                                 for item in validate_environment(env, production=True)))
-            env, _ = self.production_environment(Path(temp))
             env["RF983_PUBLIC_WEB_ORIGINS"] = "https://www.radio.rf983.in"
             self.assertTrue(any("must include" in item
                                 for item in validate_environment(env, production=True)))
