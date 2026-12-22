@@ -143,14 +143,36 @@ def validate_launch_report(
     }
 
 
+def _open_evidence_file(path: Path) -> int:
+    """Open an absolute file by walking directory descriptors without following symlinks."""
+    if not path.is_absolute() or not path.name:
+        raise ValueError("report path must be an absolute file path")
+    directory_flag = getattr(os, "O_DIRECTORY", 0)
+    nofollow_flag = getattr(os, "O_NOFOLLOW", 0)
+    if not directory_flag or not nofollow_flag or not hasattr(os, "supports_dir_fd") or os.open not in os.supports_dir_fd:
+        raise OSError("race-resistant evidence file opening is unavailable on this platform")
+    parent_fd = os.open("/", os.O_RDONLY | directory_flag)
+    try:
+        for component in path.parts[1:-1]:
+            next_fd = os.open(component, os.O_RDONLY | directory_flag | nofollow_flag, dir_fd=parent_fd)
+            os.close(parent_fd)
+            parent_fd = next_fd
+        return os.open(
+            path.name,
+            os.O_RDONLY | nofollow_flag | getattr(os, "O_NONBLOCK", 0),
+            dir_fd=parent_fd,
+        )
+    finally:
+        os.close(parent_fd)
+
+
 def _read_report(path: Path) -> object:
     if not path.is_absolute():
         raise ValueError("report path must be absolute")
     for part in (path, *path.parents):
         if part.is_symlink():
             raise ValueError("report path must not contain symbolic links")
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-    descriptor = os.open(path, flags)
+    descriptor = _open_evidence_file(path)
     try:
         before = os.fstat(descriptor)
         if not stat.S_ISREG(before.st_mode):
