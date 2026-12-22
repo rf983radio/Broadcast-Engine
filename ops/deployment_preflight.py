@@ -6,6 +6,7 @@ import argparse
 import ipaddress
 import os
 import re
+import stat
 from pathlib import Path
 from typing import Mapping
 from urllib.parse import urlsplit
@@ -126,10 +127,100 @@ def _origin_configuration_problems(values: Mapping[str, str]) -> list[str]:
     return []
 
 
-def validate_environment(env: Mapping[str, str] | None = None, check_filesystem: bool = True) -> list[str]:
+def _canonical_origin(value: str) -> str:
+    parsed = urlsplit(value)
+    host = (parsed.hostname or "").encode("idna").decode("ascii").lower().rstrip(".")
+    if ":" in host:
+        host = f"[{host}]"
+    port = parsed.port
+    if port in {80, 443}:
+        port = None
+    return f"{parsed.scheme.lower()}://{host}" + (f":{port}" if port else "")
+
+
+def _production_configuration_problems(values: Mapping[str, str]) -> list[str]:
+    """Require the complete public/runtime configuration for a launch host."""
+    problems: list[str] = []
+    origins_raw = values.get("RF983_PUBLIC_WEB_ORIGINS", "")
+    if not isinstance(origins_raw, str) or not origins_raw.strip():
+        problems.append("RF983_PUBLIC_WEB_ORIGINS is required for production")
+        origins: list[str] = []
+    else:
+        origins = [item.strip() for item in origins_raw.split(",")]
+
+    website_url = values.get("RF983_PUBLIC_WEBSITE_URL", "")
+    website_origin = ""
+    if not isinstance(website_url, str) or not website_url.strip():
+        problems.append("RF983_PUBLIC_WEBSITE_URL is required for production")
+    else:
+        try:
+            parsed = urlsplit(website_url.strip())
+            if (parsed.scheme.lower() != "https" or parsed.path not in {"", "/"}
+                    or parsed.query or parsed.fragment or not _valid_public_origin(website_url.strip())):
+                raise ValueError
+            website_origin = _canonical_origin(website_url.strip())
+        except (ValueError, UnicodeError):
+            problems.append("RF983_PUBLIC_WEBSITE_URL must be a public HTTPS origin without credentials, non-standard ports, paths, queries or fragments")
+
+    if origins and website_origin:
+        try:
+            canonical_origins = {_canonical_origin(item) for item in origins}
+            if website_origin not in canonical_origins:
+                problems.append("RF983_PUBLIC_WEB_ORIGINS must include the RF983_PUBLIC_WEBSITE_URL origin")
+        except (ValueError, UnicodeError):
+            pass
+
+    stream_url = values.get("RF983_PUBLIC_STREAM_URL", "")
+    if not isinstance(stream_url, str) or not _valid_public_stream_url(stream_url):
+        problems.append("RF983_PUBLIC_STREAM_URL is required and must be a valid public HTTPS /stream URL")
+    legacy_stream = values.get("STREAM_URL", "")
+    if legacy_stream and isinstance(stream_url, str) and legacy_stream.strip() != stream_url.strip():
+        problems.append("STREAM_URL must exactly match RF983_PUBLIC_STREAM_URL when set")
+
+    if values.get("RF983_REQUIRE_MEDIA_RIGHTS", "").strip() != "1":
+        problems.append("RF983_REQUIRE_MEDIA_RIGHTS must be 1 for production")
+    if values.get("RF983_MEDIA_RIGHTS_TERRITORY", "IN").strip() != "IN":
+        problems.append("RF983_MEDIA_RIGHTS_TERRITORY must be IN for the India launch")
+    registry_value = values.get("RF983_MEDIA_RIGHTS_REGISTRY", "").strip()
+    if not registry_value:
+        problems.append("RF983_MEDIA_RIGHTS_REGISTRY is required for production")
+    else:
+        registry = Path(registry_value)
+        if not registry.is_file() or not os.access(registry, os.R_OK):
+            problems.append("RF983_MEDIA_RIGHTS_REGISTRY must be an existing readable file")
+        else:
+            try:
+                mode = stat.S_IMODE(registry.stat().st_mode)
+                if mode & 0o027:
+                    problems.append("RF983_MEDIA_RIGHTS_REGISTRY must not be world-accessible or group-writable")
+            except OSError:
+                problems.append("RF983_MEDIA_RIGHTS_REGISTRY permissions could not be inspected")
+
+    interface = values.get("RF983_NETWORK_INTERFACE", "").strip()
+    if not interface or interface.upper().startswith(("REPLACE_", "CHANGE_", "YOUR_")):
+        problems.append("RF983_NETWORK_INTERFACE must name the actual RF983 Cloud network interface")
+
+    source = values.get("RF983_ICECAST_SOURCE_URL", "").strip()
+    try:
+        parsed_source = urlsplit(source)
+        if (parsed_source.scheme != "icecast" or not parsed_source.hostname
+                or parsed_source.port is None or not parsed_source.username
+                or not parsed_source.password or not parsed_source.path.startswith("/")
+                or parsed_source.query or parsed_source.fragment):
+            raise ValueError
+    except ValueError:
+        problems.append("RF983_ICECAST_SOURCE_URL must be a complete private Icecast source URL; its value is never displayed")
+
+    return problems
+
+
+def validate_environment(env: Mapping[str, str] | None = None, check_filesystem: bool = True,
+                         production: bool = False) -> list[str]:
     values = os.environ if env is None else env
     problems: list[str] = []
     problems.extend(_origin_configuration_problems(values))
+    if production:
+        problems.extend(_production_configuration_problems(values))
     public_stream_url = values.get("RF983_PUBLIC_STREAM_URL", "").strip()
     if public_stream_url and not _valid_public_stream_url(public_stream_url):
         problems.append("RF983_PUBLIC_STREAM_URL must be an exact public HTTPS URL ending in /stream, without credentials, query, fragment, placeholder host or non-standard port")
@@ -193,13 +284,15 @@ def validate_environment(env: Mapping[str, str] | None = None, check_filesystem:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--skip-filesystem", action="store_true", help="validate environment values only")
+    parser.add_argument("--production", action="store_true", help="require complete December 27 production configuration")
     args = parser.parse_args()
-    problems = validate_environment(check_filesystem=not args.skip_filesystem)
+    problems = validate_environment(check_filesystem=not args.skip_filesystem, production=args.production)
     if problems:
         for problem in problems:
             print(f"FAIL: {problem}")
         return 1
-    print("OK: RF983 host configuration passed preflight; operator API remains loopback-only.")
+    scope = "production" if args.production else "host"
+    print(f"OK: RF983 {scope} configuration passed preflight; operator API remains loopback-only.")
     return 0
 
 
