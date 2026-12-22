@@ -39,7 +39,7 @@ trap cleanup EXIT INT TERM
 
 "${COMPOSE[@]}" exec -T nextcloud php occ maintenance:mode --on >/dev/null
 maintenance_enabled=1
-"${COMPOSE[@]}" exec -T database sh -lc 'exec mariadb-dump --single-transaction --quick --lock-tables=false -u"$MARIADB_USER" -p"$MARIADB_PASSWORD" "$MARIADB_DATABASE"' > "$BACKUP/database.sql"
+"${COMPOSE[@]}" exec -T database sh -lc 'export MYSQL_PWD="$MARIADB_PASSWORD"; exec mariadb-dump --single-transaction --quick --lock-tables=false -u"$MARIADB_USER" "$MARIADB_DATABASE"' > "$BACKUP/database.sql"
 "${COMPOSE[@]}" exec -T nextcloud tar -C /var/www/html -czf - config data custom_apps themes > "$BACKUP/nextcloud-files.tar.gz"
 "${COMPOSE[@]}" exec -T nextcloud php occ maintenance:mode --off >/dev/null
 maintenance_enabled=0
