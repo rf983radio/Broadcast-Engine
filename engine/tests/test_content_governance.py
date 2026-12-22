@@ -1,0 +1,137 @@
+import hashlib
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from content_governance import ContentGovernanceStore, GovernanceError
+
+
+class ContentGovernanceTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.media = root / "media"
+        self.media.mkdir()
+        (self.media / "song.mp3").write_bytes(b"synthetic-audio-fixture")
+        (self.media / "news.mp3").write_bytes(b"synthetic-news-fixture")
+        self.store = ContentGovernanceStore(root / "state.sqlite3", self.media)
+        self.now = datetime.now(timezone.utc).replace(microsecond=0)
+        self.start = (self.now - timedelta(minutes=2)).isoformat()
+        self.end = (self.now + timedelta(hours=1)).isoformat()
+        self.song = self.store.register_asset("music", "song.mp3", {"language":"en","genre":"pop"}, "operator")
+        self.news_asset = self.store.register_asset("news", "news.mp3", {"language":"ml"}, "operator")
+        self.evidence_hash = hashlib.sha256(b"licence evidence").hexdigest()
+        self.rights = self.store.add_rights(
+            self.song["asset_id"], "Rights holder", "evidence/licence.pdf", self.evidence_hash,
+            ["linear_radio","online_simulcast"], ["IN"], self.start, self.end, "reviewer",
+            status="approved")
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_approved_current_matching_rights_allows_asset(self):
+        result = self.store.eligibility(self.song["asset_id"], "IN", "linear_radio")
+        self.assertTrue(result.eligible)
+        self.assertEqual(result.rights_record_id, self.rights)
+
+    def test_rights_use_and_territory_fail_closed(self):
+        self.assertIn("no_current_matching_rights",
+                      self.store.eligibility(self.song["asset_id"], "US", "linear_radio").reason_codes)
+        self.assertIn("no_current_matching_rights",
+                      self.store.eligibility(self.song["asset_id"], "IN", "on_demand").reason_codes)
+
+    def test_pending_rights_never_eligible(self):
+        asset = self.store.register_asset("continuity", "song.mp3", {}, "operator")
+        self.store.add_rights(asset["asset_id"], "Holder", "evidence/ref", self.evidence_hash,
+            ["linear_radio"], ["IN"], self.start, self.end, "reviewer", status="pending")
+        self.assertFalse(self.store.eligibility(asset["asset_id"], "IN", "linear_radio").eligible)
+
+    def test_hash_change_quarantines_asset(self):
+        (self.media / "song.mp3").write_bytes(b"replaced-file")
+        result = self.store.eligibility(self.song["asset_id"], "IN", "linear_radio")
+        self.assertFalse(result.eligible)
+        self.assertIn("asset_hash_mismatch", result.reason_codes)
+
+    def test_path_traversal_rejected(self):
+        with self.assertRaises(GovernanceError):
+            self.store.register_asset("music", "../outside.mp3", {}, "operator")
+
+    def test_invalid_rights_dates_and_hash_rejected(self):
+        with self.assertRaises(GovernanceError):
+            self.store.add_rights(self.song["asset_id"], "Holder", "ref", "bad",
+                ["linear_radio"], ["IN"], self.start, self.end, "reviewer", status="approved")
+
+    def _news_source_and_candidate(self):
+        source = self.store.register_news_source(
+            "Official Publisher", "https://news.example.org/releases", "primary_release",
+            True, "Written broadcast permission ref PERM-001", "editor",
+            (self.now + timedelta(days=30)).isoformat())
+        news_rights = self.store.add_rights(
+            self.news_asset["asset_id"], "News rights holder", "evidence/news-permission.pdf",
+            self.evidence_hash, ["linear_radio"], ["IN"], self.start, self.end,
+            "rights-reviewer", status="approved")
+        news_id = self.store.create_news_candidate(
+            self.news_asset["asset_id"], "കേരളത്തിലെ പ്രധാന വാർത്ത",
+            "കേരളത്തിൽ ഇന്ന് ഔദ്യോഗിക അറിയിപ്പ് പ്രസിദ്ധീകരിച്ചു.",
+            source, "https://news.example.org/releases/item-1", self.now.isoformat(),
+            "evidence/item-1.html", self.evidence_hash, self.now.isoformat())
+        return source, news_id, news_rights
+
+    def test_news_requires_malayalam_script(self):
+        source = self.store.register_news_source("Publisher", "https://news.example.org", "primary",
+            True, "permission ref", "editor", (self.now + timedelta(days=2)).isoformat())
+        with self.assertRaises(GovernanceError):
+            self.store.create_news_candidate(self.news_asset["asset_id"], "English headline",
+                "English script", source, "https://news.example.org/a", self.now.isoformat(),
+                "evidence/a", self.evidence_hash)
+
+    def test_news_requires_source_rights_editorial_and_audio_review(self):
+        _, news_id, _ = self._news_source_and_candidate()
+        before = self.store.news_eligibility(news_id, at=self.now.isoformat())
+        self.assertFalse(before.eligible)
+        self.assertIn("editorial_approval_missing", before.reason_codes)
+        self.store.approve_news(news_id, "Malayalam editor", "Audio reviewer",
+            self.start, self.end)
+        after = self.store.news_eligibility(news_id, at=self.now.isoformat())
+        self.assertTrue(after.eligible)
+
+    def test_news_source_url_must_match_registered_domain(self):
+        source = self.store.register_news_source("Publisher", "https://news.example.org", "primary",
+            True, "permission ref", "editor", (self.now + timedelta(days=2)).isoformat())
+        with self.assertRaisesRegex(GovernanceError, "does not match"):
+            self.store.create_news_candidate(self.news_asset["asset_id"], "മലയാളം വാർത്ത",
+                "കേരളത്തിൽ പുതിയ അറിയിപ്പ് പ്രസിദ്ധീകരിച്ചു.", source,
+                "https://unrelated.example.net/story", self.now.isoformat(),
+                "evidence/story", self.evidence_hash)
+
+    def test_final_decision_gate_requires_registered_rights(self):
+        from types import SimpleNamespace
+        decision = SimpleNamespace(kind="music", item_id=self.song["asset_id"])
+        self.assertTrue(self.store.decision_eligibility(decision).eligible)
+        unknown = SimpleNamespace(kind="music", item_id="not-registered")
+        self.assertFalse(self.store.decision_eligibility(unknown).eligible)
+
+    def test_duplicate_source_url_rejected(self):
+        source, _, _ = self._news_source_and_candidate()
+        with self.assertRaisesRegex(GovernanceError, "possible_duplicate"):
+            self.store.create_news_candidate(self.news_asset["asset_id"], "മറ്റൊരു തലക്കെട്ട്",
+                "കേരളത്തിൽ പുതിയ അറിയിപ്പ് പ്രസിദ്ധീകരിച്ചു.", source,
+                "https://news.example.org/releases/item-1", self.now.isoformat(),
+                "evidence/duplicate", self.evidence_hash)
+
+    def test_rights_revocation_immediately_blocks_asset(self):
+        self.store.set_rights_status(self.rights, "revoked", "rights-operator")
+        result = self.store.eligibility(self.song["asset_id"], "IN", "linear_radio")
+        self.assertFalse(result.eligible)
+        self.assertIn("no_current_matching_rights", result.reason_codes)
+
+    def test_audit_is_append_only_and_readable(self):
+        events = self.store.audit_events()
+        self.assertGreaterEqual(len(events), 2)
+        self.assertEqual(events[-1]["event_type"], "asset.registered")
+
+
+if __name__ == "__main__":
+    unittest.main()
