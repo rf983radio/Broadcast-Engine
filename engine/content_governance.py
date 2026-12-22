@@ -394,7 +394,7 @@ class ContentGovernanceStore:
             self._audit(db, "news.withdrawn", news_id, actor, {"reason": reason})
 
     def news_eligibility(self, news_id: str, territory: str = "IN",
-                         at: str | None = None) -> Eligibility:
+                         at: str | None = None, check_schedule: bool = True) -> Eligibility:
         checked = _aware(at, "at") if at else datetime.now(timezone.utc)
         with self._connect() as db:
             row = db.execute("""SELECT n.*,s.identity_verified,s.reuse_basis,s.review_expires_at,s.enabled
@@ -417,14 +417,64 @@ class ContentGovernanceStore:
             reasons.append("news_source_review_expired")
         if row["expires_at"] and checked >= _aware(row["expires_at"], "expires_at"):
             reasons.append("news_item_expired")
-        if row["scheduled_start"] and checked < _aware(row["scheduled_start"], "scheduled_start"):
-            reasons.append("news_not_yet_scheduled")
-        if row["scheduled_end"] and checked >= _aware(row["scheduled_end"], "scheduled_end"):
-            reasons.append("news_schedule_ended")
+        if check_schedule:
+            if row["scheduled_start"] and checked < _aware(row["scheduled_start"], "scheduled_start"):
+                reasons.append("news_not_yet_scheduled")
+            if row["scheduled_end"] and checked >= _aware(row["scheduled_end"], "scheduled_end"):
+                reasons.append("news_schedule_ended")
         asset_result = self.eligibility(row["asset_id"], territory, "linear_radio", checked.isoformat())
         reasons.extend(asset_result.reason_codes)
         return Eligibility(not reasons, news_id, tuple(dict.fromkeys(reasons)), checked.isoformat(),
                            asset_result.rights_record_id, asset_result.file_sha256)
+
+    def audit_catalogue(self, territory: str = "IN", at: str | None = None) -> dict:
+        """Audit every enabled Part 4 track/news item before a production release."""
+        checked_at = _aware(at, "at") if at else datetime.now(timezone.utc)
+        failures = []
+        checked = []
+        try:
+            with self._connect() as db:
+                tracks = db.execute("SELECT id,path FROM tracks WHERE enabled=1 ORDER BY id").fetchall()
+                news = db.execute("SELECT id,media_path FROM news WHERE enabled=1 ORDER BY id").fetchall()
+        except sqlite3.Error:
+            return {"ok": False, "checked": 0, "failures": [
+                {"asset_id": None, "reason_codes": ["automation_catalogue_unavailable"]}]}
+        if not tracks and not news:
+            failures.append({"asset_id": None, "reason_codes": ["no_enabled_catalogue_assets"]})
+        for track in tracks:
+            result = self.eligibility(track["id"], territory, "linear_radio", checked_at.isoformat())
+            with self._connect() as db:
+                asset = db.execute("SELECT media_path FROM content_assets WHERE asset_id=?",
+                                   (track["id"],)).fetchone()
+            reasons = list(result.reason_codes)
+            if not asset:
+                reasons.append("asset_not_registered")
+            elif asset["media_path"] != track["path"]:
+                reasons.append("asset_path_mismatch")
+            item = {"asset_id": track["id"], "kind": "music", "reason_codes": list(dict.fromkeys(reasons))}
+            checked.append(item)
+            if item["reason_codes"]:
+                failures.append(item)
+        for item in news:
+            with self._connect() as db:
+                record = db.execute("""SELECT a.media_path FROM news_items n
+                    JOIN content_assets a ON a.asset_id=n.asset_id WHERE n.news_id=?""",
+                    (item["id"],)).fetchone()
+            result = self.news_eligibility(item["id"], territory, checked_at.isoformat(),
+                                           check_schedule=False)
+            reasons = list(result.reason_codes)
+            if not record:
+                reasons.append("news_editorial_record_missing")
+            elif record["media_path"] != item["media_path"]:
+                reasons.append("asset_path_mismatch")
+            checked_item = {"asset_id": item["id"], "kind": "news",
+                            "reason_codes": list(dict.fromkeys(reasons))}
+            checked.append(checked_item)
+            if checked_item["reason_codes"]:
+                failures.append(checked_item)
+        return {"ok": not failures, "checked": len(checked),
+                "failures": failures, "checked_assets": checked,
+                "territory": territory.upper(), "checked_at": checked_at.isoformat()}
 
     def decision_eligibility(self, decision, territory: str = "IN",
                              at: str | None = None) -> Eligibility:
