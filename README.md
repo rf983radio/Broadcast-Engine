@@ -6,13 +6,21 @@ RF983 RADIO's runtime must use only servers and infrastructure owned or directly
 
 See [Self-hosted infrastructure blueprint](docs/self-hosted-infrastructure.md), [Self-hosted deployment](ops/SELF-HOSTED-DEPLOYMENT.md), [Linux deployment guide](ops/DEPLOYMENT.md) and [Host bootstrap](ops/HOST-BOOTSTRAP.md). Nginx configuration is an example only and requires host-specific security review.
 
-## Part 5 content governance engine
+## Part 5 content and broadcasting governance
 
-The local content governance domain layer and its unit tests are available in [Part 5 Content Governance Engine](docs/part5-content-governance-engine.md). It provides quarantined asset registration, SHA-256 change detection, rights/use/territory/expiry checks, source registry records, Malayalam-script news candidate checks, duplicate detection, human editorial/audio approval gates and a local audit trail.
+Part 5 programme, source, editorial and launch-gate specifications are maintained on the `part5-content-governance` branch:
+- [Music, Malayalam news and broadcasting operations](docs/part5-content-governance.md)
+- [Part 5 ↔ Part 4 ↔ Part 6 integration contract](docs/part5-part4-part6-contract.md)
+- [Part 5 test plan and launch gates](docs/part5-test-plan.md)
+- [Daily broadcast operations record](docs/part5-daily-operations-template.md)
 
-**Integration gate:** Part 4 now exposes an optional per-decision gate controlled by `RF983_REQUIRE_CONTENT_GOVERNANCE=1`, immediately before decoder handoff. Production must enable this together with the existing station-wide `RF983_REQUIRE_MEDIA_RIGHTS=1` audit and register every eligible asset. Existing catalogue entries are not automatically grandfathered or approved. Target-host configuration and end-to-end validation remain outstanding. This module does not itself verify the authenticity or legal sufficiency of licences, establish factual truth, recognise spoken language, or approve any real content.
+The implemented local content governance domain layer and unit tests are available in [Part 5 Content Governance Engine](docs/part5-content-governance-engine.md). It provides quarantined asset registration, SHA-256 change detection, rights/use/territory/expiry checks, registered news sources, Malayalam-script candidate checks, duplicate/correction handling, separate human editorial/audio approval, and an audit trail.
 
-Run `python3 ops/content_governance_preflight.py --database /var/lib/rf983/automation.sqlite3 --media-root /var/lib/rf983/media --territory IN` as a separate release gate. See [Malayalam news candidate source register](docs/part5-news-source-register.md) for official source channels and the explicit permission/verification restrictions.\n\n## Part 2 development status
+**Integration gate:** Part 4 has an optional per-decision gate controlled by `RF983_REQUIRE_CONTENT_GOVERNANCE=1`, immediately before decoder handoff. Production must enable it together with `RF983_REQUIRE_MEDIA_RIGHTS=1`, migrate and approve every eligible catalogue item, and pass the release preflight. Existing items are not automatically approved. Target-host configuration and end-to-end validation remain outstanding. The module does not prove licence authenticity or legal sufficiency, factual truth, or spoken language.
+
+Run `python3 ops/content_governance_preflight.py --database /var/lib/rf983/automation.sqlite3 --media-root /var/lib/rf983/media --territory IN` as a separate release gate. See [Malayalam news candidate source register](docs/part5-news-source-register.md) for research candidates and permission restrictions.
+
+## Part 2 development status
 
 The repository contains a dependency-free operator control API, SQLite automation domain and an FFmpeg/Icecast continuous playout runtime. The runtime can publish when a real Icecast source and valid media library are configured; this repository does not provision the Icecast server, credentials, cloud host or public listener endpoint.
 
