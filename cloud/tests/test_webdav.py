@@ -75,6 +75,15 @@ class WebDAVClientTests(unittest.TestCase):
         self.assertEqual([entry["type"] for entry in entries], ["directory", "file"])
         self.assertEqual(entries[1]["size"], "5")
 
+    def test_directory_listing_rejects_dtd_and_entities(self):
+        payload = b'<!DOCTYPE x [<!ENTITY boom "expanded">]><multistatus xmlns="DAV:"/>'
+        with patch("cloud.webdav.urlopen") as open_url:
+            response = MagicMock(status=207)
+            response.read.return_value = payload
+            open_url.return_value.__enter__.return_value = response
+            with self.assertRaisesRegex(WebDAVError, "prohibited"):
+                self.client().list_directory()
+
     def test_directory_listing_rejects_oversized_xml(self):
         with patch("cloud.webdav.urlopen") as open_url:
             response = MagicMock(status=207)
