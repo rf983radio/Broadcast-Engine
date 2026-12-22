@@ -41,3 +41,9 @@ stream large media/files using a future streaming adapter rather than raising th
   in the application before calling `delete`.
 - This code has mocked unit tests only. Live Nextcloud authentication, upload/download, sharing,
   quota enforcement and concurrent access still require deployment testing.
+
+## Additional response and transfer safety
+
+DAV XML responses must use UTF-8 and may not contain XML markup declarations.
+Uploads are capped at 64 MiB, matching the adapter's default download limit.
+Path segments containing ASCII control characters are rejected before encoding.
