@@ -97,6 +97,29 @@ class ContentGovernanceTests(unittest.TestCase):
         after = self.store.news_eligibility(news_id, at=self.now.isoformat())
         self.assertTrue(after.eligible)
 
+    def test_release_audit_checks_every_enabled_catalogue_track(self):
+        import sqlite3
+        with sqlite3.connect(self.store.database) as db:
+            db.execute("CREATE TABLE tracks(id TEXT,path TEXT,enabled INTEGER)")
+            db.execute("CREATE TABLE news(id TEXT,media_path TEXT,enabled INTEGER)")
+            db.execute("INSERT INTO tracks VALUES(?,?,1)", (self.song["asset_id"], "song.mp3"))
+        report = self.store.audit_catalogue(at=self.now.isoformat())
+        self.assertTrue(report["ok"])
+        self.assertEqual(report["checked"], 1)
+
+    def test_release_audit_rejects_unregistered_enabled_news(self):
+        import sqlite3
+        with sqlite3.connect(self.store.database) as db:
+            db.execute("CREATE TABLE tracks(id TEXT,path TEXT,enabled INTEGER)")
+            db.execute("CREATE TABLE news(id TEXT,media_path TEXT,enabled INTEGER)")
+            db.execute("INSERT INTO tracks VALUES(?,?,1)", (self.song["asset_id"], "song.mp3"))
+            db.execute("INSERT INTO news VALUES(?,?,1)", ("news-not-approved", "news.mp3"))
+        report = self.store.audit_catalogue(at=self.now.isoformat())
+        self.assertFalse(report["ok"])
+        self.assertTrue(any("news_not_registered" in x["reason_codes"] or
+                            "editorial_approval_missing" in x["reason_codes"]
+                            for x in report["failures"]))
+
     def test_final_decision_gate_rejects_path_mismatch(self):
         from types import SimpleNamespace
         decision = SimpleNamespace(kind="music", item_id=self.song["asset_id"],
