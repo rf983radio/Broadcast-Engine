@@ -6,7 +6,6 @@ import argparse
 import json
 import re
 import subprocess
-import sys
 from datetime import datetime, timezone
 from typing import Callable
 
@@ -35,7 +34,7 @@ def audit_clock_sync(
         if result.returncode == 0:
             value = result.stdout.strip().lower()
             if value in {"yes", "no"}:
-                source = "systemd-timesyncd"
+                source = "timedatectl"
                 ok = value == "yes"
                 checks.append({
                     "name": "system_clock_synchronized",
