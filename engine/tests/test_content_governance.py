@@ -116,9 +116,9 @@ class ContentGovernanceTests(unittest.TestCase):
 
     def test_final_decision_gate_requires_registered_rights(self):
         from types import SimpleNamespace
-        decision = SimpleNamespace(kind="music", item_id=self.song["asset_id"])
+        decision = SimpleNamespace(kind="music", item_id=self.song["asset_id"], media_path="song.mp3")
         self.assertTrue(self.store.decision_eligibility(decision).eligible)
-        unknown = SimpleNamespace(kind="music", item_id="not-registered")
+        unknown = SimpleNamespace(kind="music", item_id="not-registered", media_path="song.mp3")
         self.assertFalse(self.store.decision_eligibility(unknown).eligible)
 
     def test_duplicate_source_url_rejected(self):
