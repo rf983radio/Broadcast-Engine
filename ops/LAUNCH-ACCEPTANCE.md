@@ -106,5 +106,8 @@ must be `programme`; news items must be Malayalam (`ml`). Empty feeds are valid
 before programmes or bulletins are published; the gate proves endpoint/schema
 readiness, not that editorial content exists, is accurate, or is rights-cleared.
 Redirects, malformed timestamps, duplicate scheduled occurrences, private fields, and non-
-Malayalam news entries fail closed. The probe sends no operator token and does
-not echo URLs or feed content in its report.
+Malayalam news entries fail closed. Each item's explicit IANA timezone must
+agree with the UTC offsets on both its start and end timestamps; duplicate
+occurrences are compared as UTC instants so alternate offset spellings cannot
+bypass the duplicate check. The probe sends no operator token and does not echo
+URLs or feed content in its report.

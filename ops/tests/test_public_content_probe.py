@@ -130,6 +130,25 @@ class PublicContentProbeTests(unittest.TestCase):
         payload = feed("programme")
         payload["items"][0]["timezone"] = "Not/A_Real_Zone"
         self.assertFalse(_validate_feed(payload, "programme")[0])
+        payload = feed("programme")
+        payload["items"][0]["timezone"] = None
+        self.assertFalse(_validate_feed(payload, "programme")[0])
+        payload = feed("programme")
+        payload["items"][0]["timezone"] = ""
+        self.assertFalse(_validate_feed(payload, "programme")[0])
+
+    def test_rejects_timestamp_offsets_that_conflict_with_iana_timezone(self):
+        payload = feed("programme")
+        payload["items"][0]["timezone"] = "America/New_York"
+        self.assertFalse(_validate_feed(payload, "programme")[0])
+
+    def test_duplicate_occurrences_are_compared_as_utc_instants(self):
+        payload = feed("programme")
+        duplicate = dict(payload["items"][0])
+        duplicate["start_at"] = "2026-12-23T03:30:00Z"
+        duplicate["end_at"] = "2026-12-23T04:30:00Z"
+        payload["items"].append(duplicate)
+        self.assertFalse(_validate_feed(payload, "programme")[0])
 
     def test_rejects_private_and_local_api_hosts(self):
         for value in (
