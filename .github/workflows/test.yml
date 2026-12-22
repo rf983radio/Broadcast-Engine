@@ -24,7 +24,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Compile engine and operational tools
-        run: python -m compileall -q engine ops
+        run: python -m compileall -q engine ops cloud
       - name: Run engine unit tests
         env:
           PYTHONDONTWRITEBYTECODE: "1"
@@ -33,3 +33,7 @@ jobs:
         env:
           PYTHONDONTWRITEBYTECODE: "1"
         run: python -m unittest discover -s ops/tests -v
+      - name: Run RF983 Cloud tests
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python -m unittest discover -s cloud/tests -v
