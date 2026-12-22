@@ -55,6 +55,11 @@ class WatchdogStatusTests(unittest.TestCase):
         self.write()
         self.assertFalse(read_status(self.path, now=self.now, max_age_seconds=120)["available"])
 
+    def test_future_check_timestamp_fails_closed(self):
+        self.payload["last_checked_at"] = (self.now + timedelta(minutes=2)).isoformat()
+        self.write()
+        self.assertFalse(read_status(self.path, now=self.now, max_age_seconds=120)["available"])
+
     def test_wrong_service_or_naive_timestamp_fails_closed(self):
         for key, value in (("service", "other"), ("updated_at", "2026-12-22T12:00:00")):
             payload = dict(self.payload)
