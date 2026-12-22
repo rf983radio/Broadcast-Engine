@@ -88,7 +88,10 @@ class NextcloudWebDAV:
         request_headers.update(headers or {})
         request = Request(target, data=data, headers=request_headers, method=method)
         try:
-            # A fresh opener with redirects disabled prevents Authorization or MOVE\n            # Destination headers from being replayed to a different origin.\n            opener = build_opener(_RejectRedirects())\n            return opener.open(request, timeout=self.timeout)
+            # A fresh opener with redirects disabled prevents Authorization or MOVE
+            # Destination headers from being replayed to a different origin.
+            opener = build_opener(_RejectRedirects())
+            return opener.open(request, timeout=self.timeout)
         except HTTPError as exc:
             # Do not expose response body, URL, auth header, or server diagnostics.
             raise WebDAVError(f"Nextcloud WebDAV returned HTTP {exc.code} for {method}.") from None
