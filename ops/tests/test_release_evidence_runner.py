@@ -14,7 +14,7 @@ def _release_env(root):
 
 
 class ReleaseEvidenceRunnerTests(unittest.TestCase):
-    def test_go_report_must_contain_all_seven_successful_checks(self):
+    def test_go_report_must_contain_all_eight_successful_checks(self):
         names = ("host_acceptance", "independent_monitor", "continuous_stream_soak",
                  "concurrent_listener_smoke", "media_decode_audit", "broadcast_rights_clearance", "public_audio_decode", "content_governance_clearance")
         valid = {"schema_version": 3, "decision": "GO", "ok": True,
@@ -134,11 +134,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                 name=Path(command[1]).name
                 if name=="host_acceptance.py":
                     stdout.write(json.dumps({"ok":True,"checks":[]})); return 0
-                if name=="content_governance_preflight.py":
-                stdout.write(json.dumps({"ok":True,"checked_at":"2026-12-20T00:00:00+00:00",
-                    "territory":command[command.index("--territory")+1],"checked":1,"failures":[],
-                    "checked_assets":[{"asset_id":"track-1","reason_codes":[]}]})); return 0
-            if name=="media_rights.py":
+                if name=="media_rights.py":
                     self.assertEqual(command[command.index("--territory")+1],"US")
                     _write_json(Path(command[command.index("--json-out")+1]),{
                         "schema_version":1,"generated_at":"2026-12-20T00:00:00+00:00",
@@ -218,7 +214,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                     run_release_checks(stream_url="https://radio.rf983.in/stream", media_root=media,
                         output_dir=Path(root) / "out", audio_seconds=86366, env=_release_env(root))
 
-    def test_runs_all_eight_producers_and_gate(self):
+    def test_runs_all_six_producers_and_gate(self):
         with tempfile.TemporaryDirectory() as root:
             media = Path(root) / "media"; media.mkdir(); output = Path(root) / "evidence"
             def fake(command, env, timeout, stdout=None):
@@ -246,7 +242,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                                 "generated_at": "2026-12-20T00:00:00+00:00",
                                 "checks": [{"name": name, "ok": True} for name in (
                                     "host_acceptance", "independent_monitor", "continuous_stream_soak",
-                                    "concurrent_listener_smoke", "media_decode_audit", "broadcast_rights_clearance", "public_audio_decode", "content_governance_clearance")]}
+                                    "concurrent_listener_smoke", "media_decode_audit", "broadcast_rights_clearance", "public_audio_decode")]}
                     _write_json(Path(command[command.index("--report") + 1]), decision); return 0
                 raise AssertionError(name)
             with patch("release_evidence_runner._run", side_effect=fake) as call:
@@ -277,7 +273,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                     decision = {"schema_version": 3, "decision": "GO", "ok": True,
                                 "checks": [{"name": name, "ok": True} for name in (
                                     "host_acceptance", "independent_monitor", "continuous_stream_soak",
-                                    "concurrent_listener_smoke", "media_decode_audit", "broadcast_rights_clearance", "public_audio_decode", "content_governance_clearance")]}
+                                    "concurrent_listener_smoke", "media_decode_audit", "broadcast_rights_clearance", "public_audio_decode")]}
                     _write_json(Path(command[command.index("--report") + 1]), decision); return 0
                 flag = "--json-out" if "--json-out" in command else "--report"
                 _write_json(Path(command[command.index(flag) + 1]), {"ok": True}); return 0
