@@ -42,18 +42,68 @@ def _block_end(source: str, opening: int) -> int:
     raise ValueError("unbalanced Nginx configuration block")
 
 
+def _location_openings(source: str) -> list[tuple[int, int]]:
+    """Find location directives, treating regex quantifier braces as path text."""
+    found = []
+    directive = re.compile(r"(?m)^[ \t]*location[ \t]+")
+    quantifier = re.compile(r"\{\d+(?:,\d*)?\}")
+    for match in directive.finditer(source):
+        pos = match.end()
+        quote = None
+        escaped = False
+        comment = False
+        while pos < len(source):
+            ch = source[pos]
+            if comment:
+                if ch == "\n":
+                    break
+                pos += 1
+                continue
+            if quote:
+                if escaped:
+                    escaped = False
+                elif ch == "\\":
+                    escaped = True
+                elif ch == quote:
+                    quote = None
+                pos += 1
+                continue
+            if ch == "#":
+                comment = True
+                pos += 1
+                continue
+            if ch in ("'", '"'):
+                quote = ch
+                pos += 1
+                continue
+            if ch == "\\":
+                pos += 2
+                continue
+            if ch == "{":
+                quant = quantifier.match(source, pos)
+                if quant:
+                    pos = quant.end()
+                    continue
+                found.append((match.start(), pos))
+                break
+            if ch == ";" or ch == "\n":
+                break
+            pos += 1
+    return found
+
+
 def _block_pattern(keyword: str) -> re.Pattern:
-    if keyword == "location":
-        # Unlike server, a location directive includes a modifier/path before "{".
-        return re.compile(r"(?m)^\s*location\s+[^{};]*\{")
-    return re.compile(r"(?m)^\s*" + re.escape(keyword) + r"\s*\{")
+    return re.compile(r"(?m)^[ \t]*" + re.escape(keyword) + r"[ \t]*\{")
 
 
 def _blocks(source: str, keyword: str) -> list[str]:
     """Extract balanced Nginx blocks while ignoring braces in strings and comments."""
+    if keyword == "location":
+        openings = _location_openings(source)
+    else:
+        openings = [(m.start(), m.end() - 1) for m in _block_pattern(keyword).finditer(source)]
     found = []
-    for match in _block_pattern(keyword).finditer(source):
-        opening = match.end() - 1
+    for _, opening in openings:
         closing = _block_end(source, opening)
         found.append(source[opening + 1:closing])
     return found
@@ -63,11 +113,11 @@ def _strip_location_blocks(block: str) -> str:
     """Remove complete child location blocks before checking server-level directives."""
     pieces = []
     cursor = 0
-    for match in _block_pattern("location").finditer(block):
-        if match.start() < cursor:
+    for start, opening in _location_openings(block):
+        if start < cursor:
             continue
-        closing = _block_end(block, match.end() - 1)
-        pieces.append(block[cursor:match.start()])
+        closing = _block_end(block, opening)
+        pieces.append(block[cursor:start])
         cursor = closing + 1
     pieces.append(block[cursor:])
     return "".join(pieces)
@@ -77,7 +127,7 @@ def _top_level_directive(block: str, name: str, value_pattern: str) -> bool:
     """Match a directive outside nested location blocks and comments."""
     without_locations = _strip_location_blocks(block)
     return re.search(
-        r"(?m)^\s*" + re.escape(name) + r"\s+" + value_pattern + r"\s*;",
+        r"(?m)^[ \t]*" + re.escape(name) + r"[ \t]+" + value_pattern + r"[ \t]*;",
         without_locations,
     ) is not None
 
@@ -92,7 +142,7 @@ def audit_effective_config(source: str) -> dict:
         servers = _blocks(source, "server")
         tls_servers = [
             server for server in servers
-            if re.search(r"(?m)^\s*listen\s+[^;]*\b443\b[^;]*\bssl\b[^;]*;", server)
+            if re.search(r"(?m)^[ \t]*listen[ \t]+[^;]*\b443\b[^;]*\bssl\b[^;]*;", server)
         ]
         add(
             "public_tls_server",
@@ -105,30 +155,22 @@ def audit_effective_config(source: str) -> dict:
 
         required_headers = {
             "content_security_policy": (
-                r'add_header\s+Content-Security-Policy\s+"default-src \'self\';[^"]*"\s+always',
+                r'Content-Security-Policy[ \t]+"default-src \'self\';[^"]*"[ \t]+always',
                 "strict same-origin Content Security Policy",
             ),
             "permissions_policy": (
-                r'add_header\s+Permissions-Policy\s+"camera=\(\), microphone=\(\), geolocation=\(\), payment=\(\), usb=\(\)"\s+always',
+                r'Permissions-Policy[ \t]+"camera=\(\), microphone=\(\), geolocation=\(\), payment=\(\), usb=\(\)"[ \t]+always',
                 "restrictive browser Permissions-Policy",
             ),
             "cross_origin_opener": (
-                r"add_header\s+Cross-Origin-Opener-Policy\s+same-origin\s+always",
+                r"Cross-Origin-Opener-Policy[ \t]+same-origin[ \t]+always",
                 "same-origin opener policy",
             ),
             "cross_origin_resource": (
-                r"add_header\s+Cross-Origin-Resource-Policy\s+same-origin\s+always",
+                r"Cross-Origin-Resource-Policy[ \t]+same-origin[ \t]+always",
                 "same-origin resource policy",
             ),
         }
-        for name, (pattern, description) in required_headers.items():
-            ok = any(
-                _top_level_directive(server, "add_header", pattern.removeprefix(r"add_header\s+"))
-                for server in tls_servers
-            )
-            add(name, ok, description + (" is present" if ok else " is missing from the TLS server"))
-
-        tls_text = "\n".join(tls_servers)
         required_locations = {
             "public_stream_route": r"location\s*=\s*/stream\s*\{",
             "public_api_route": r"location\s+\^~\s+/api/public/\s*\{",
@@ -137,12 +179,33 @@ def audit_effective_config(source: str) -> dict:
             "private_admin_block": r"location\s+\^~\s+/admin/\s*\{\s*return\s+404\s*;",
             "private_icecast_status_block": r"location\s*=\s*/status\.xsl\s*\{\s*return\s+404\s*;",
         }
-        for name, pattern in required_locations.items():
-            ok = re.search(pattern, tls_text) is not None
-            add(name, ok, "required public/private route boundary is present" if ok
-                else "required public/private route boundary is missing from the TLS server")
 
-        locations = _blocks(tls_text, "location")
+        def has_all_security_requirements(server: str) -> bool:
+            headers_ok = all(
+                _top_level_directive(server, "add_header", pattern)
+                for pattern, _ in required_headers.values()
+            )
+            routes_ok = all(re.search(pattern, server) is not None
+                            for pattern in required_locations.values())
+            return headers_ok and routes_ok
+
+        # A single TLS virtual server must contain the complete policy. Do not
+        # combine headers from one server with route protections from another.
+        complete_servers = [server for server in tls_servers
+                            if has_all_security_requirements(server)]
+        complete_policy = bool(complete_servers)
+        for name, (_, description) in required_headers.items():
+            add(name, complete_policy,
+                description + (" is present with all required routes in one TLS server"
+                               if complete_policy else
+                               " is not part of one complete TLS-server security policy"))
+        for name in required_locations:
+            add(name, complete_policy,
+                "required route boundary is present with all security headers in one TLS server"
+                if complete_policy else
+                "required route boundary is not part of one complete TLS-server security policy")
+
+        locations = [loc for server in tls_servers for loc in _blocks(server, "location")]
         overriding = [
             loc for loc in locations
             if re.search(r"(?m)(?:^|;)\s*add_header\s+", loc)
