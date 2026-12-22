@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import Mock, patch
 from pathlib import Path
 from datetime import datetime, timezone
+from urllib.request import Request
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from continuous_monitor import _RejectControlRedirects, evaluate_snapshot, probe_control, run_once, update_history, write_report
