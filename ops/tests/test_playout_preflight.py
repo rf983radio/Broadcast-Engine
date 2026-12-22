@@ -1,7 +1,10 @@
-import json, sqlite3, sys, tempfile, unittest
+import hashlib, json, sqlite3, sys, tempfile, unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from subprocess import CompletedProcess
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "engine"))
+from content_governance import ContentGovernanceStore
 from playout_preflight import run_preflight
 
 class PlayoutPreflightTests(unittest.TestCase):
@@ -21,6 +24,17 @@ class PlayoutPreflightTests(unittest.TestCase):
             db.execute("INSERT INTO playlist_tracks VALUES('p1','t1',0)")
         with sqlite3.connect(self.db) as db:
             db.execute("CREATE TABLE news(id TEXT, media_path TEXT, enabled INTEGER)")
+        self.governance = ContentGovernanceStore(self.db, self.media)
+        self.governance_asset = self.governance.register_asset("music", "song.mp3", {"language": "en"}, "operator")
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE tracks SET id=? WHERE id='t1'", (self.governance_asset["asset_id"],))
+            db.execute("UPDATE playlist_tracks SET track_id=? WHERE track_id='t1'", (self.governance_asset["asset_id"],))
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        self.governance.add_rights(
+            self.governance_asset["asset_id"], "Rights holder", "evidence/licence.pdf",
+            hashlib.sha256(b"licence evidence").hexdigest(),
+            ["linear_radio"], ["IN"], (now - timedelta(minutes=2)).isoformat(),
+            (now + timedelta(days=30)).isoformat(), "reviewer", status="approved")
         self.registry = self.root / "rights.json"
         self.registry.write_text(json.dumps({"schema_version": 1, "assets": [{
             "path": "song.mp3", "rights_holder": "Rights holder",
@@ -39,6 +53,7 @@ class PlayoutPreflightTests(unittest.TestCase):
             "RF983_AUTOMATION_DB":str(self.db),
             "RF983_MEDIA_ROOT":str(self.media),
             "RF983_REQUIRE_MEDIA_RIGHTS": "1",
+            "RF983_REQUIRE_CONTENT_GOVERNANCE": "1",
             "RF983_MEDIA_RIGHTS_REGISTRY": str(self.registry),
             "RF983_MEDIA_RIGHTS_TERRITORY": "IN",
             "RF983_PLAYOUT_STATUS_FILE":str(self.status_dir / "playout-status.json"),
@@ -81,6 +96,36 @@ class PlayoutPreflightTests(unittest.TestCase):
         report = self.run_check(env)
         self.assertFalse(report["ok"])
         check = next(x for x in report["checks"] if x["name"] == "media_rights_enforcement_enabled")
+        self.assertFalse(check["ok"])
+
+    def test_disabled_content_governance_fails(self):
+        env = dict(self.env); env["RF983_REQUIRE_CONTENT_GOVERNANCE"] = "0"
+        report = self.run_check(env)
+        self.assertFalse(report["ok"])
+        check = next(x for x in report["checks"] if x["name"] == "content_governance_enforcement_enabled")
+        self.assertFalse(check["ok"])
+
+    def test_pending_content_approval_fails(self):
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE content_rights SET status='pending'")
+        report = self.run_check()
+        self.assertFalse(report["ok"])
+        check = next(x for x in report["checks"] if x["name"] == "content_governance_clearance")
+        self.assertFalse(check["ok"])
+
+    def test_content_governance_wrong_territory_fails(self):
+        env = dict(self.env); env["RF983_MEDIA_RIGHTS_TERRITORY"] = "US"
+        report = self.run_check(env)
+        self.assertFalse(report["ok"])
+        check = next(x for x in report["checks"] if x["name"] == "content_governance_clearance")
+        self.assertFalse(check["ok"])
+
+    def test_missing_content_governance_schema_fails(self):
+        with sqlite3.connect(self.db) as db:
+            db.execute("DROP TABLE content_rights")
+        report = self.run_check()
+        self.assertFalse(report["ok"])
+        check = next(x for x in report["checks"] if x["name"] == "content_governance_clearance")
         self.assertFalse(check["ok"])
 
     def test_missing_rights_registry_fails(self):
