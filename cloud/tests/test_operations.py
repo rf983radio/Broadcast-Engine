@@ -53,6 +53,38 @@ MYSQL_ROOT_PASSWORD=unique-root-secret
             errors = validate(env, run_compose=False)
         self.assertEqual(errors, [])
 
+    @patch("cloud.ops.preflight.audit_compose_images")
+    @patch("cloud.ops.preflight.subprocess.run")
+    @patch("cloud.ops.preflight.shutil.which", return_value="/usr/bin/docker")
+    def test_preflight_blocks_mutable_container_images(self, _which, compose_run, image_audit):
+        compose_run.return_value.returncode = 0
+        image_audit.return_value = {"ready": False, "error": "mutable image"}
+        with tempfile.TemporaryDirectory() as folder:
+            env = self.write_env(folder, """MYSQL_DATABASE=rf983_cloud
+MYSQL_USER=rf983_cloud
+MYSQL_PASSWORD=unique-user-secret
+MYSQL_ROOT_PASSWORD=unique-root-secret
+""")
+            errors = validate(env, run_compose=True)
+        self.assertTrue(any("Immutable container image audit failed" in item for item in errors))
+        image_audit.assert_called_once()
+
+    @patch("cloud.ops.preflight.audit_compose_images")
+    @patch("cloud.ops.preflight.subprocess.run")
+    @patch("cloud.ops.preflight.shutil.which", return_value="/usr/bin/docker")
+    def test_preflight_passes_only_after_compose_and_image_audit(self, _which, compose_run, image_audit):
+        compose_run.return_value.returncode = 0
+        image_audit.return_value = {"ready": True, "error": None}
+        with tempfile.TemporaryDirectory() as folder:
+            env = self.write_env(folder, """MYSQL_DATABASE=rf983_cloud
+MYSQL_USER=rf983_cloud
+MYSQL_PASSWORD=unique-user-secret
+MYSQL_ROOT_PASSWORD=unique-root-secret
+""")
+            errors = validate(env, run_compose=True)
+        self.assertEqual(errors, [])
+        image_audit.assert_called_once()
+
     def test_backup_script_has_maintenance_and_checksum_guards(self):
         script = (CLOUD / "ops" / "backup.sh").read_text(encoding="utf-8")
         self.assertIn("maintenance:mode --on", script)
