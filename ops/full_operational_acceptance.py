@@ -223,6 +223,12 @@ def run_operational_acceptance(
         database_path = Path(environment.get(
             "RF983_AUTOMATION_DB", str(data_dir / "automation.sqlite3")
         ))
+        configured_paths = {
+            "data": data_dir, "media": media_root, "database": database_path,
+            "state backup": state_backup_dir, "media backup": media_backup_dir,
+        }
+        if any(not path.is_absolute() for path in configured_paths.values()):
+            raise ValueError("launch storage and backup paths must all be absolute")
         readiness = readiness_fn(
             env_file=environment.get("RF983_ENV_FILE", "/etc/rf983/rf983.env"),
             require_running=True,
