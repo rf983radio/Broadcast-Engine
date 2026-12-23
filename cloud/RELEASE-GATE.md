@@ -10,7 +10,7 @@ This checklist is intentionally fail-closed. A green local diagnostic is not pro
 - [ ] Reverse proxy is configured with explicit trusted proxy addresses; admin endpoints are not exposed.
 - [ ] `cloud/ops/preflight.py` passes on the deployment host.
 - [ ] All four Compose services (database, Redis, Nextcloud, cron) are running and healthy.
-- [ ] `cloud/ops/compose_image_pin_audit.py` passes and all four resolved service images use reviewed immutable SHA-256 digests; Nextcloud web and cron share one exact image reference.
+- [ ] `cloud/ops/preflight.py` passes, including the immutable image audit; all four resolved service images use reviewed immutable SHA-256 digests and Nextcloud web/cron share one exact image reference.
 - [ ] Nextcloud setup is complete; unique admin credentials are held offline by the operator.
 - [ ] Upload, download, rename, delete, sharing and account-permission tests pass with non-sensitive test files.
 - [ ] External HTTPS and certificate checks pass from outside the host network.
