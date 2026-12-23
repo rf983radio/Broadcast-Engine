@@ -104,7 +104,7 @@ class RestoreRehearsalTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             backup = make_backup(Path(folder) / "backup")
             original = backup / "database.sql"
-            replacement = backup / "linked.sql"
+            replacement = backup.parent / "linked.sql"
             original.rename(replacement)
             original.symlink_to(replacement)
             with self.assertRaisesRegex(BackupError, "regular file"):
