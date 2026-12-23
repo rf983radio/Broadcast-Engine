@@ -79,6 +79,20 @@ class ContentGovernanceTests(unittest.TestCase):
             "evidence/item-1.html", self.evidence_hash, self.now.isoformat())
         return source, news_id, news_rights
 
+    def test_news_requires_timezone_aware_source_publication_timestamp(self):
+        source = self.store.register_news_source("Publisher", "https://news.example.org", "primary",
+            True, "permission ref", "editor", (self.now + timedelta(days=2)).isoformat())
+        with self.assertRaisesRegex(GovernanceError, "source_published_at is required"):
+            self.store.create_news_candidate(self.news_asset["asset_id"], "മലയാളം വാർത്ത",
+                "കേരളത്തിൽ പുതിയ അറിയിപ്പ് പ്രസിദ്ധീകരിച്ചു.", source,
+                "https://news.example.org/a", self.now.isoformat(),
+                "evidence/a", self.evidence_hash)
+        with self.assertRaisesRegex(GovernanceError, "timezone-aware"):
+            self.store.create_news_candidate(self.news_asset["asset_id"], "മലയാളം വാർത്ത",
+                "കേരളത്തിൽ പുതിയ അറിയിപ്പ് പ്രസിദ്ധീകരിച്ചു.", source,
+                "https://news.example.org/b", self.now.isoformat(),
+                "evidence/b", self.evidence_hash, self.now.replace(tzinfo=None).isoformat())
+
     def test_news_requires_malayalam_script(self):
         source = self.store.register_news_source("Publisher", "https://news.example.org", "primary",
             True, "permission ref", "editor", (self.now + timedelta(days=2)).isoformat())
@@ -135,7 +149,7 @@ class ContentGovernanceTests(unittest.TestCase):
             self.store.create_news_candidate(self.news_asset["asset_id"], "മലയാളം വാർത്ത",
                 "കേരളത്തിൽ പുതിയ അറിയിപ്പ് പ്രസിദ്ധീകരിച്ചു.", source,
                 "https://unrelated.example.net/story", self.now.isoformat(),
-                "evidence/story", self.evidence_hash)
+                "evidence/story", self.evidence_hash, self.now.isoformat())
 
     def test_final_decision_gate_requires_registered_rights(self):
         from types import SimpleNamespace
@@ -150,7 +164,7 @@ class ContentGovernanceTests(unittest.TestCase):
             self.store.create_news_candidate(self.news_asset["asset_id"], "മറ്റൊരു തലക്കെട്ട്",
                 "കേരളത്തിൽ പുതിയ അറിയിപ്പ് പ്രസിദ്ധീകരിച്ചു.", source,
                 "https://news.example.org/releases/item-1", self.now.isoformat(),
-                "evidence/duplicate", self.evidence_hash)
+                "evidence/duplicate", self.evidence_hash, self.now.isoformat())
 
     def test_normalized_malayalam_headline_duplicate_is_rejected(self):
         source, _, _ = self._news_source_and_candidate()
