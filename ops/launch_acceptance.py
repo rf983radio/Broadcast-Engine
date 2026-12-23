@@ -28,6 +28,7 @@ from public_content_probe import probe_public_content
 from full_operational_acceptance import run_operational_acceptance
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_CHECK_NAME = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,127}$")
 
 
 def _validated_checks(report: dict, label: str) -> tuple[list[dict], dict, bool]:
@@ -39,8 +40,12 @@ def _validated_checks(report: dict, label: str) -> tuple[list[dict], dict, bool]
     safe_checks = []
     seen_names: set[str] = set()
     for item in checks:
-        if not isinstance(item, dict) or not isinstance(item.get("name"), str) or not item["name"]:
-            raise ValueError(label + " report contains an invalid check")
+        if (
+            not isinstance(item, dict)
+            or not isinstance(item.get("name"), str)
+            or not _CHECK_NAME.fullmatch(item["name"])
+        ):
+            raise ValueError(label + " report contains an invalid check identity")
         if item["name"] in seen_names:
             raise ValueError(label + " report contains duplicate check names")
         seen_names.add(item["name"])
