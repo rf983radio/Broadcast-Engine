@@ -115,6 +115,12 @@ class LaunchSequenceAcceptanceTests(unittest.TestCase):
             "Extended Malayalam bulletin", "news.mp3",
             self.at(18, 0).isoformat(), 600, news_id="news-extended",
         )
+        completed_at = self.at(18, 10)
+        self.store.record_news_completion("news-extended", completed_at)
+        self.assertEqual(
+            [item for item in self.store.due_items(completed_at) if item.kind == "news"],
+            [],
+        )
         self.assertIsNotNone(self.store.intro_decision(self.at(18, 10, 1), "intro.mp3"))
         delayed = self.store.intro_decision(self.at(18, 10, 1), "intro.mp3")
         self.assertIsNotNone(delayed)
