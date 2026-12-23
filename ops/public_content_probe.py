@@ -18,6 +18,9 @@ from urllib.request import HTTPSHandler, HTTPRedirectHandler, Request, build_ope
 from typing import Callable
 
 _MAX_BODY = 256 * 1024
+_NEWS_TIMEZONE = ZoneInfo("Asia/Kolkata")
+_NEWS_INTERVAL = timedelta(minutes=30)
+_NEWS_DURATION_SECONDS = 600
 _ALLOWED_ITEM_FIELDS = {"id", "kind", "title", "start_at", "end_at", "timezone", "language"}
 
 
@@ -59,6 +62,23 @@ def _aware_timestamp(value: object) -> datetime | None:
         return None
 
 
+
+def _expected_news_slots(requested_start: datetime, requested_end: datetime) -> set[str]:
+    """Return every station-local half-hour news start inside the requested window."""
+    local_start = requested_start.astimezone(_NEWS_TIMEZONE)
+    end = requested_end.astimezone(_NEWS_TIMEZONE)
+    cursor = local_start.replace(second=0, microsecond=0)
+    if cursor.minute not in (0, 30) or cursor != local_start:
+        if cursor.minute < 30:
+            cursor = cursor.replace(minute=30)
+        else:
+            cursor = cursor.replace(minute=0) + timedelta(hours=1)
+    slots: set[str] = set()
+    while cursor < end:
+        slots.add(cursor.astimezone(timezone.utc).isoformat())
+        cursor += _NEWS_INTERVAL
+    return slots
+
 def _validate_feed(payload: object, expected_kind: str,
                    requested_start: datetime | None = None,
                    requested_end: datetime | None = None) -> tuple[bool, str]:
@@ -78,6 +98,7 @@ def _validate_feed(payload: object, expected_kind: str,
         return False, "public feed range ends before the requested seven-day window"
 
     seen_occurrences: set[tuple[str, str]] = set()
+    observed_news_slots: set[str] = set()
     for item in items:
         if not isinstance(item, dict) or set(item) - _ALLOWED_ITEM_FIELDS:
             return False, "public feed item contains an invalid schema or private fields"
@@ -115,10 +136,25 @@ def _validate_feed(payload: object, expected_kind: str,
             return False, "public feed item ends before the requested seven-day window"
         if requested_end is not None and item_start >= requested_end:
             return False, "public feed item starts after the requested seven-day window"
-        if expected_kind == "news" and item.get("language") != "ml":
-            return False, "public news feed contains a non-Malayalam item"
+        if expected_kind == "news":
+            if item.get("language") != "ml":
+                return False, "public news feed contains a non-Malayalam item"
+            if zone != "Asia/Kolkata":
+                return False, "public news feed must use the station timezone Asia/Kolkata"
+            local_start = item_start.astimezone(_NEWS_TIMEZONE)
+            if (local_start.minute not in (0, 30) or local_start.second != 0
+                    or local_start.microsecond != 0):
+                return False, "public Malayalam news must start on a station-local half-hour boundary"
+            duration = (item_end.astimezone(timezone.utc) - item_start.astimezone(timezone.utc)).total_seconds()
+            if duration != _NEWS_DURATION_SECONDS:
+                return False, "public Malayalam news bulletins must be exactly 600 seconds"
+            observed_news_slots.add(item_start.astimezone(timezone.utc).isoformat())
         if expected_kind == "programme" and "language" in item:
             return False, "public programme feed contains an unexpected language field"
+    if expected_kind == "news" and requested_start is not None and requested_end is not None:
+        missing_slots = _expected_news_slots(requested_start, requested_end) - observed_news_slots
+        if missing_slots:
+            return False, "public Malayalam news feed is missing one or more expected 30-minute bulletin slots"
     return True, "public feed matches its documented read-only contract"
 
 
