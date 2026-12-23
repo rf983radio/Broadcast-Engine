@@ -166,6 +166,16 @@ class ProductionGateTests(unittest.TestCase):
                 self.evidence["soak"]["content_type"] = content_type
                 self.assertFalse(self.evaluate()["checks"][2]["ok"])
 
+    def test_soak_rejects_malformed_or_parameterized_audio_media_types(self):
+        for content_type in (
+            "audio/../mpeg", "audio//mpeg", "audio/mpeg/extra",
+            "audio/mpeg; charset=utf-8", "audio/☃",
+            "application/ogg; charset=utf-8",
+        ):
+            with self.subTest(content_type=content_type):
+                self.evidence["soak"]["content_type"] = content_type
+                self.assertFalse(self.evaluate()["checks"][2]["ok"])
+
     def test_empty_or_corrupt_media_library_fails(self):
         self.evidence["media"] = {"generated_at": self.now.isoformat(), "total": 0, "passed": 0, "failed": 0}
         self.assertFalse(self.evaluate()["checks"][4]["ok"])
