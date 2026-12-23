@@ -41,7 +41,7 @@ Example structure only — replace every placeholder with real registry values a
 
 ## Fail-closed checks
 
-The preflight rejects missing or extra enabled-source entries, duplicate source IDs, identity-field drift, reviewer drift, mismatched review/expiry timestamps, expired permissions, malformed digests, evidence tampering, unsafe paths, symlinks, hardlinks, non-regular files, unsafe ownership/permissions, and evidence modified while being hashed.
+The preflight rejects missing or extra enabled-source entries, duplicate source IDs, identity-field drift, reviewer drift, mismatched review/expiry timestamps, expired permissions, malformed digests, evidence tampering, unsafe paths, symlinks, hardlinks, non-regular files, unsafe ownership/permissions, and evidence modified while being hashed. Every news item's source ID must resolve to an enabled, reviewed source, and its HTTPS URL host must be the registered canonical domain or one of its subdomains. The registered official URL must itself be HTTPS and use the exact canonical domain.
 
 The manifest must be schema version 2. Schema version 1 is intentionally rejected because it does not bind the permission evidence to the complete registered source identity.
 
