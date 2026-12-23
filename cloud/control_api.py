@@ -69,6 +69,11 @@ class AuditLog:
 
     def _open(self) -> int:
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        parent_info = self.path.parent.lstat()
+        if not stat.S_ISDIR(parent_info.st_mode) or stat.S_ISLNK(parent_info.st_mode) or parent_info.st_mode & 0o077:
+            raise AuditError("Audit directory must be a private, non-symlink directory.")
+        if hasattr(os, "geteuid") and parent_info.st_uid != os.geteuid():
+            raise AuditError("Audit directory owner is not the service account.")
         flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND
         flags |= getattr(os, "O_NOFOLLOW", 0)
         fd = os.open(self.path, flags, 0o600)
@@ -124,6 +129,8 @@ class AuditLog:
             info = os.fstat(fd)
             if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
                 raise AuditError("Audit log is not a protected regular file.")
+            if hasattr(os, "geteuid") and info.st_uid != os.geteuid():
+                raise AuditError("Audit log owner is not the service account.")
             if info.st_size > self.max_bytes:
                 raise AuditError("Audit log exceeds its configured size limit.")
             with os.fdopen(fd, "r", encoding="utf-8", closefd=False) as stream:
