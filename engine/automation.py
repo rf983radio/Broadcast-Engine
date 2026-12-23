@@ -327,12 +327,25 @@ class AutomationStore:
             previous_hour = local - timedelta(hours=1)
             slot = previous_hour.replace(minute=45, second=0, microsecond=0)
         slot_key = slot.isoformat()
+        slot_utc = slot.astimezone(timezone.utc)
+        now_utc = at.astimezone(timezone.utc)
         with self._connect() as db:
             row = db.execute(
                 "SELECT slot_key FROM intro_slot_history ORDER BY slot_key DESC LIMIT 1"
             ).fetchone()
+            news_rows = db.execute(
+                "SELECT start_at FROM news WHERE enabled=1"
+            ).fetchall()
         if row is not None and slot <= datetime.fromisoformat(row["slot_key"]):
             return None
+        # A later news bulletin supersedes an intro slot that was already
+        # missed. A bulletin that began before the intro slot may delay it;
+        # after that bulletin ends, the pending intro can still play.
+        for news_row in news_rows:
+            news_start = datetime.fromisoformat(news_row["start_at"])
+            news_start_utc = news_start.astimezone(timezone.utc)
+            if slot_utc < news_start_utc <= now_utc:
+                return None
         return PlayDecision(
             item_id=slot_key, kind="intro", title="RF983 Station Intro",
             media_path=str(media.relative_to(self.media_root)),
