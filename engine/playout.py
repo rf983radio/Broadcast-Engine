@@ -507,7 +507,6 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
             preempted = False
             decoder_stalled = False
             decoder_pcm_invalid = False
-            last_schedule_check = time.monotonic()
             artist = ""
             language = "ml" if decision.kind == "news" else None
             if decision.kind == "music":
@@ -608,7 +607,8 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                 )
                 if decision.kind == "news":
                     if news_decode_failed:
-                        reason = ("media_pcm_frame_alignment_failed" if decoder_pcm_invalid else
+                        reason = ("operator_skipped" if preempted else
+                                  "media_pcm_frame_alignment_failed" if decoder_pcm_invalid else
                                   "media_decoder_stalled" if decoder_stalled else
                                   "media_decode_failed" if code != 0 else
                                   "media_no_audio_output")
