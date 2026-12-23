@@ -37,8 +37,18 @@ class AudioStreamProbeTests(unittest.TestCase):
         self.assertIn("-protocol_whitelist", self.command)
         self.assertEqual(
             self.command[self.command.index("-protocol_whitelist") + 1],
-            "http,https,tcp,tls,crypto",
+            "https,tcp,tls,crypto",
         )
+
+    def test_public_probe_forbids_http_protocol_for_redirects(self):
+        runner = self.runner_for()
+        probe_stream(
+            "https://radio.example/live", 20, 45,
+            ffmpeg="ffmpeg", runner=runner,
+        )
+        protocols = self.command[self.command.index("-protocol_whitelist") + 1].split(",")
+        self.assertIn("https", protocols)
+        self.assertNotIn("http", protocols)
 
     def test_continuous_silence_fails_even_when_audio_decodes(self):
         runner = self.runner_for(stderr=(
