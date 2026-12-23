@@ -30,16 +30,18 @@ class ContentEvidencePreflightTests(unittest.TestCase):
         with sqlite3.connect(self.db) as db:
             db.executescript("""
                 CREATE TABLE content_rights(rights_id TEXT,asset_id TEXT,evidence_ref TEXT,evidence_sha256 TEXT,status TEXT);
-                CREATE TABLE news_items(news_id TEXT,evidence_ref TEXT,evidence_sha256 TEXT);
-                CREATE TABLE news_sources(source_id TEXT,publisher TEXT,identity_verified INTEGER,reviewed_at TEXT,review_expires_at TEXT,enabled INTEGER);
+                CREATE TABLE news_items(news_id TEXT,source_id TEXT,source_url TEXT,evidence_ref TEXT,evidence_sha256 TEXT);
+                CREATE TABLE news_sources(source_id TEXT,publisher TEXT,canonical_domain TEXT,official_url TEXT,reuse_basis TEXT,reviewer TEXT,identity_verified INTEGER,reviewed_at TEXT,review_expires_at TEXT,enabled INTEGER);
                 INSERT INTO content_rights VALUES('r1','a1','rights.pdf','%s','approved');
-                INSERT INTO news_items VALUES('n1','news.html','%s');
-                INSERT INTO news_sources VALUES('s1','Publisher',1,'2026-12-20T10:00:00+00:00','2027-01-01T00:00:00+00:00',1);
+                INSERT INTO news_items VALUES('n1','s1','https://publisher.example/news/1','news.html','%s');
+                INSERT INTO news_sources VALUES('s1','Publisher','publisher.example','https://publisher.example/','written_permission','source-rights-reviewer',1,'2026-12-20T10:00:00+00:00','2027-01-01T00:00:00+00:00',1);
             """ % (hashlib.sha256(self.rights_bytes).hexdigest(), hashlib.sha256(self.news_bytes).hexdigest()))
         self.manifest = {
-            "schema_version": 1,
+            "schema_version": 2,
             "sources": [{
-                "source_id": "s1", "evidence_ref": "source-permission.pdf",
+                "source_id": "s1", "publisher": "Publisher",
+                "canonical_domain": "publisher.example", "official_url": "https://publisher.example/",
+                "reuse_basis": "written_permission", "evidence_ref": "source-permission.pdf",
                 "evidence_sha256": hashlib.sha256(self.source_bytes).hexdigest(),
                 "reviewer": "source-rights-reviewer",
                 "reviewed_at": "2026-12-20T10:00:00+00:00",
@@ -104,6 +106,75 @@ class ContentEvidencePreflightTests(unittest.TestCase):
         self.manifest["sources"][0]["reviewed_at"] = "2026-12-21T10:00:00+00:00"
         (self.evidence / "source-permissions.json").write_text(json.dumps(self.manifest), encoding="utf-8")
         self.assertIn("source_permission_review_timestamp_mismatch", [x.get("reason") for x in self.run_check()["failures"]])
+
+    def test_news_source_url_must_match_enabled_reviewed_source_domain(self):
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE news_items SET source_url='https://unrelated.example/story'")
+        report = self.run_check()
+        self.assertIn("news_source_url_outside_reviewed_domain",
+                      [item.get("reason") for item in report["failures"]])
+
+    def test_news_from_unregistered_or_disabled_source_is_rejected(self):
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE news_items SET source_id='unreviewed-source'")
+        report = self.run_check()
+        self.assertIn("news_source_not_enabled_or_permission_reviewed",
+                      [item.get("reason") for item in report["failures"]])
+
+    def test_official_url_must_be_https_and_match_canonical_domain(self):
+        for url in ("http://publisher.example/", "https://other.example/", "https://user@publisher.example/"):
+            with self.subTest(url=url):
+                self.manifest["sources"][0]["official_url"] = url
+                (self.evidence / "source-permissions.json").write_text(json.dumps(self.manifest), encoding="utf-8")
+                report = self.run_check()
+                self.assertEqual(report["error"], "source_permission_official_url_invalid")
+        self.manifest["sources"][0]["official_url"] = "https://publisher.example/"
+
+    def test_source_permission_manifest_is_bound_to_registered_source_identity(self):
+        cases = (
+            ("publisher", "Different Publisher"),
+            ("canonical_domain", "other.example"),
+            ("official_url", "https://other.example/"),
+            ("reuse_basis", "public_domain"),
+            ("reviewer", "different-reviewer"),
+        )
+        expected = {
+            "publisher": "Publisher",
+            "canonical_domain": "publisher.example",
+            "official_url": "https://publisher.example/",
+            "reuse_basis": "written_permission",
+            "reviewer": "source-rights-reviewer",
+        }
+        baseline = dict(self.manifest["sources"][0])
+        for field, value in cases:
+            with self.subTest(field=field):
+                self.manifest["sources"][0] = dict(baseline)
+                self.manifest["sources"][0][field] = value
+                expected_reason = "source_permission_identity_mismatch"
+                if field == "canonical_domain":
+                    self.manifest["sources"][0]["official_url"] = "https://other.example/"
+                elif field == "official_url":
+                    expected_reason = "source_permission_official_url_invalid"
+                (self.evidence / "source-permissions.json").write_text(json.dumps(self.manifest), encoding="utf-8")
+                report = self.run_check()
+                if expected_reason == "source_permission_identity_mismatch":
+                    self.assertIn(expected_reason, [item.get("reason") for item in report["failures"]])
+                else:
+                    self.assertEqual(report["error"], expected_reason)
+        self.manifest["sources"][0] = baseline
+
+    def test_legacy_source_permission_manifest_schema_fails_closed(self):
+        self.manifest["schema_version"] = 1
+        (self.evidence / "source-permissions.json").write_text(json.dumps(self.manifest), encoding="utf-8")
+        report = self.run_check()
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["error"], "source_permissions_manifest_schema_invalid")
+
+    def test_source_permission_domain_must_be_normalized(self):
+        self.manifest["sources"][0]["canonical_domain"] = "Publisher.Example"
+        (self.evidence / "source-permissions.json").write_text(json.dumps(self.manifest), encoding="utf-8")
+        report = self.run_check()
+        self.assertEqual(report["error"], "source_permission_canonical_domain_not_normalized")
 
     def test_source_permission_digest_mismatch_blocks(self):
         self.manifest["sources"][0]["evidence_sha256"] = "0" * 64
@@ -291,6 +362,50 @@ class ContentEvidencePreflightTests(unittest.TestCase):
             report = self.run_check()
         self.assertIn("evidence_file_permissions_unsafe",
                       [item.get("reason") for item in report["failures"]])
+
+    def test_null_rights_record_identifier_returns_fail_closed_report(self):
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE content_rights SET rights_id=NULL")
+        report = self.run_check()
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["error"], "rights_record_id_invalid")
+
+    def test_duplicate_news_record_identifiers_return_fail_closed_report(self):
+        with sqlite3.connect(self.db) as db:
+            db.execute(
+                "INSERT INTO news_items VALUES(?,?,?,?,?)",
+                ("n1", "s1", "https://publisher.example/news/duplicate",
+                 "news.html", hashlib.sha256(self.news_bytes).hexdigest()),
+            )
+        report = self.run_check()
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["error"], "news_record_id_duplicate")
+
+    def test_null_enabled_source_identifier_returns_fail_closed_report(self):
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE news_sources SET source_id=NULL")
+        report = self.run_check()
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["error"], "news_source_id_invalid")
+
+    def test_null_news_source_reference_returns_fail_closed_report(self):
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE news_items SET source_id=NULL")
+        report = self.run_check()
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["error"], "news_source_reference_id_invalid")
+
+    def test_duplicate_enabled_source_identifiers_return_fail_closed_report(self):
+        with sqlite3.connect(self.db) as db:
+            db.execute(
+                "INSERT INTO news_sources VALUES(?,?,?,?,?,?,?,?,?,?)",
+                ("s1", "Publisher", "publisher.example", "https://publisher.example/",
+                 "written_permission", "source-rights-reviewer", 1,
+                 "2026-12-20T10:00:00+00:00", "2027-01-01T00:00:00+00:00", 1),
+            )
+        report = self.run_check()
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["error"], "news_source_id_duplicate")
 
 
 if __name__ == "__main__":
