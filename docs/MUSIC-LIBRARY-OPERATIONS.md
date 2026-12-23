@@ -155,6 +155,34 @@ Existing tools remain available:
 
 No duplicate implementation of these tools is introduced.
 
+### Combined Part 5 + Part 6 content preflight
+
+For one read-only view of the Part 5 governance/news checks and Part 6 music
+inventory checks, run:
+
+```sh
+python3 ops/content_release_preflight.py \\
+  --database /var/lib/rf983/automation.sqlite3 \\
+  --media-root /var/lib/rf983/media \\
+  --rights-registry /etc/rf983/media-rights.json \\
+  --evidence-root /etc/rf983/content-evidence \\
+  --source-permissions-manifest source-permissions.json \\
+  --territory IN
+```
+
+The command runs both component reports against the same resolved database,
+media root and rights registry, even when one fails, so operators can see
+both sets of blockers in one output. Exit code 0 means only that both content
+checks passed at that instant; exit code 1 means at least one content gate
+failed. The report always returns `broadcast_authorized=false`.
+
+This is deliberately **not** a whole-station release gate: it does not verify
+host services, DNS/TLS, public stream delivery, listener devices, load,
+backups, restore, failover or the other project parts. It does not change
+runtime switches or start playback. Use the separate whole-project acceptance
+record and explicit owner GO/NO-GO decision for launch.
+
+
 ## 6. Rights and permission evidence
 
 Every enabled music file must have a current rights record covering India
