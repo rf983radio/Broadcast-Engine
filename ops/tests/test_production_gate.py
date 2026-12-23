@@ -357,6 +357,11 @@ class ProductionGateTests(unittest.TestCase):
             [" audio/mpeg"],
             ["audio/mpeg", "audio/mpeg"],
             ["audio/mpeg", None],
+            ["audio/mpeg", {}],
+            ["audio/mpeg", []],
+            ["audio//mpeg"],
+            ["audio/mpeg; charset=utf-8"],
+            ["audio/☃"],
         ):
             with self.subTest(content_types=invalid):
                 self.evidence["listeners"]["content_types"] = invalid
