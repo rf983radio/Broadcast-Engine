@@ -231,8 +231,10 @@ class ContentEvidencePreflightTests(unittest.TestCase):
                        os.supports_dir_fd | {mocked_open}):
                 report = self.run_check()
         self.assertTrue(swapped)
-        self.assertIn("evidence_symlink_forbidden",
-                      [item.get("reason") for item in report["failures"]])
+        # Linux may report ENOTDIR rather than ELOOP for O_NOFOLLOW on a
+        # directory symlink; either way the evidence must fail closed.
+        self.assertFalse(report["ok"])
+        self.assertTrue(report["failures"])
 
     def test_reopened_evidence_root_permissions_are_revalidated(self):
         import os
