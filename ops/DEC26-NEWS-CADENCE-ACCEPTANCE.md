@@ -1,0 +1,26 @@
+# RF983 RADIO — Malayalam news cadence acceptance
+
+## Station policy
+
+The RF983 RADIO programme format is multilingual music (Malayalam primary, with Tamil, Hindi, English and Telugu) plus Malayalam news bulletins. The approved news rhythm is one Malayalam bulletin every 30 minutes. This audit checks the scheduled bulletin metadata for an explicitly selected launch window; it does not create or alter schedule entries.
+
+## Read-only command
+
+Run from the deployed Broadcast Engine checkout against the existing automation database:
+
+```sh
+python3 ops/news_cadence_audit.py \
+  --database /ABSOLUTE/PATH/TO/automation.sqlite3 \
+  --from 2026-12-26T18:00:00+05:30 \
+  --to 2026-12-27T00:00:00+05:30
+```
+
+The interval is half-open: the `--from` instant is included and `--to` is excluded. Both boundaries must align to :00 or :30 in `Asia/Kolkata`. The audit requires exactly one enabled Malayalam bulletin at every expected slot. Missing slots, duplicate slots, off-grid bulletins, non-Malayalam records, invalid timestamps/durations, or bulletins longer than 30 minutes produce NO-GO.
+
+The database is opened in SQLite read-only mode. The tool does not initialise tables, write evidence, edit schedules, or touch playout. Its JSON output contains schedule IDs and timing metadata, not media paths.
+
+## Example for launch night
+
+For a 6 PM to midnight rehearsal, expected bulletin starts are 18:00, 18:30, 19:00, 19:30, 20:00, 20:30, 21:00, 21:30, 22:00, 22:30, 23:00 and 23:30 IST. Change the window only to the exact operating period being reviewed.
+
+A GO result proves only that the stored schedule has the required cadence. It does not prove that audio is approved, decodes correctly, is in Malayalam when spoken, or reaches listeners. Continue to require content-governance and rights clearance, audio-decode verification, public listener checks and the full launch acceptance runbook. Missing or stale evidence remains NO-GO.
