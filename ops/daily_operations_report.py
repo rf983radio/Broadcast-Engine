@@ -197,6 +197,7 @@ def audit_news_schedule_approval_binding(database: str | Path,
                     reasons.append("operational_news_language_must_be_ml")
                 if record["editorial_status"] != "approved" or not record["editor"]:
                     reasons.append("news_editorial_approval_missing")
+                reviewed = None
                 if not record["editorially_verified_at"]:
                     reasons.append("news_editorial_review_timestamp_missing")
                 else:
@@ -237,7 +238,7 @@ def audit_news_schedule_approval_binding(database: str | Path,
                             reasons.append("news_approval_audit_actor_mismatch")
                         if event_time > operational_start:
                             reasons.append("news_approval_audit_after_scheduled_start")
-                        if event_time < reviewed:
+                        if reviewed is not None and event_time < reviewed:
                             reasons.append("news_approval_audit_precedes_editorial_review")
                         if not isinstance(event_details, dict):
                             reasons.append("news_approval_audit_details_malformed")
