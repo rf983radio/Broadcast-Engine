@@ -30,7 +30,8 @@ python3 cloud/ops/preflight.py
 python3 cloud/ops/release_readiness.py \
   --local-url http://127.0.0.1:8088/status.php \
   --public-url https://cloud.YOUR-REAL-DOMAIN \
-  --backup-dir /absolute/path/to/latest/backup
+  --backup-dir /absolute/path/to/latest/backup \\
+  --restore-evidence /absolute/path/to/private/restore-evidence.json
 ```
 
 The diagnostic checks Docker Compose service states, local Nextcloud HTTP, public HTTPS, certificate trust/expiry, backup manifest checksums and a fresh isolated application-restore evidence report. It does not test authentication, WebDAV workflows, storage performance, firewall policy or backup encryption.
@@ -54,18 +55,18 @@ The second command only stages verified files. It does not import SQL or prove t
 
 ## Required isolated restore evidence
 
-The release diagnostic now returns \`BLOCKED\` unless \`--restore-evidence\` and
-\`--backup-dir\` are both supplied. The evidence file must be private (owner-only,
+The release diagnostic now returns `BLOCKED` unless `--restore-evidence` and
+`--backup-dir` are both supplied. The evidence file must be private (owner-only,
 single-link regular file), no larger than 64 KiB, timezone-aware and no older
-than 26 hours. Its \`backup_manifest_sha256\` must match the exact \`SHA256SUMS\`
+than 26 hours. Its `backup_manifest_sha256` must match the exact `SHA256SUMS`
 file in the verified backup directory. Unknown/duplicate JSON keys, missing
 checks, false checks, stale timestamps and boolean schema versions are rejected.
 
 After importing the staged database and files into a separate test instance,
 create a private JSON report with exactly this shape (all checks must be the
-boolean \`true\`):
+boolean `true`):
 
-\`\`\`json
+```json
 {
   "schema_version": 1,
   "generated_at": "2026-12-23T18:00:00+05:30",
@@ -83,7 +84,7 @@ boolean \`true\`):
     "production_untouched": true
   }
 }
-\`\`\`
+```
 
 This is an operator attestation, not cryptographic proof that the restore steps
 occurred. Keep supporting logs and measurements privately; do not fabricate the
