@@ -49,6 +49,16 @@ class ComposeImagePinAuditTests(unittest.TestCase):
         self.assertEqual(command[-2:], ["config", "--images"])
         self.assertIn("--env-file", command)
 
+    def test_blocks_incomplete_or_drifted_service_image_inventory(self):
+        runner = Mock(return_value=Mock(
+            returncode=0,
+            stdout="mariadb:11.4@sha256:" + "a" * 64 + "\\nredis:7.4-alpine@sha256:" + "b" * 64 + "\\n",
+            stderr="",
+        ))
+        report = audit_compose_images("cloud/.env", "cloud/compose.yaml", run=runner)
+        self.assertFalse(report["ready"])
+        self.assertIn("expected four service images", report["error"])
+
     def test_blocks_any_mutable_service_image_without_echoing_stderr(self):
         runner = Mock(return_value=Mock(
             returncode=0,
