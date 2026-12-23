@@ -8,7 +8,7 @@ import os
 import sqlite3
 import stat
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -174,12 +174,15 @@ def audit_news_schedule_approval_binding(database: str | Path,
         else:
             try:
                 operational_start = _aware(item["start_at"], "news_start")
-                operational_end = operational_start.timestamp() + item["duration_seconds"]
+                duration = item["duration_seconds"]
+                if isinstance(duration, bool) or not isinstance(duration, int) or duration <= 0:
+                    raise ValueError("invalid_news_duration")
+                operational_end = operational_start + timedelta(seconds=duration)
                 approved_start = _aware(record["scheduled_start"], "approved_news_start")
                 approved_end = _aware(record["scheduled_end"], "approved_news_end")
                 if approved_start != operational_start:
                     reasons.append("operational_news_start_differs_from_approved_window")
-                if approved_end.timestamp() != operational_end:
+                if approved_end != operational_end:
                     reasons.append("operational_news_duration_differs_from_approved_window")
                 if record["media_path"] != item["media_path"]:
                     reasons.append("operational_news_media_differs_from_approved_asset")
