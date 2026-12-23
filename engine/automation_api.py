@@ -161,7 +161,8 @@ def dispatch(method: str, raw_path: str, body: dict | None = None):
             news_id = STORE.add_news(
                 body.get("title"), body.get("path"), body.get("start_at"),
                 body.get("duration_seconds"), body.get("language", "ml"),
-                audit_event=("create", "news", {"fields": ["title", "path", "start_at", "duration_seconds", "language"]}),
+                news_id=body.get("news_id"),
+                audit_event=("create", "news", {"fields": ["news_id", "title", "path", "start_at", "duration_seconds", "language"]}),
             )
             return 201, {"id": news_id, "language": "ml"}
         parts = [unquote(part) for part in path.split("/") if part]
