@@ -8,6 +8,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from catalogue_preflight import run_preflight
+from automation import AutomationStore
 
 
 class CataloguePreflightTests(unittest.TestCase):
@@ -106,6 +107,40 @@ class CataloguePreflightTests(unittest.TestCase):
         self.assertEqual(report["assets"][0]["reason"], "database_missing")
         self.assertNotIn(str(self.db.parent), str(report))
 
+
+    @patch("catalogue_preflight.inspect_media")
+    def test_reads_the_real_automation_store_schema(self, inspect):
+        base = Path(self.tmp.name) / "real-schema"
+        media = base / "media"
+        media.mkdir(parents=True)
+        (media / "track.mp3").write_bytes(b"fixture")
+        (media / "bulletin.mp3").write_bytes(b"fixture")
+        store = AutomationStore(base / "automation.sqlite3", media)
+        store.add_track("Malayalam song", "Fixture artist", "ml", "film",
+                        "track.mp3", 180, track_id="real-track")
+        store.add_news("Malayalam bulletin", "bulletin.mp3",
+                       "2026-12-26T18:00:00+05:30", 600, news_id="real-news")
+        inspect.return_value = {
+            "ok": True, "codec": "mp3", "duration_seconds": 600.0,
+            "full_decode": True,
+        }
+        report = run_preflight(base / "automation.sqlite3", media)
+        self.assertTrue(report["ok"])
+        self.assertEqual(report["summary"]["music"], 1)
+        self.assertEqual(report["summary"]["news"], 1)
+        self.assertEqual({row["id"] for row in report["assets"]},
+                         {"real-track", "real-news"})
+        self.assertEqual(inspect.call_count, 2)
+
+    @patch("catalogue_preflight.inspect_media")
+    def test_empty_enabled_catalogue_fails_closed(self, inspect):
+        with sqlite3.connect(self.db) as connection:
+            connection.execute("UPDATE tracks SET enabled=0")
+            connection.execute("UPDATE news SET enabled=0")
+        report = run_preflight(self.db, self.root)
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["summary"]["total"], 0)
+        inspect.assert_not_called()
 
 if __name__ == "__main__":
     unittest.main()
