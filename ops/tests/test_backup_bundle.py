@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import backup_bundle
 from backup_bundle import create_bundle
 from restore_bundle import restore_bundle, verify_bundle
 
@@ -33,6 +34,23 @@ class BackupBundleTests(unittest.TestCase):
         with zipfile.ZipFile(self.bundle) as archive:
             self.assertEqual(set(archive.namelist()), {"manifest.json", "state.json", "automation.sqlite3"})
         self.assertEqual(self.bundle.stat().st_mode & 0o777, 0o600)
+
+
+    def test_staged_bundle_is_read_back_and_verified_before_return(self):
+        with zipfile.ZipFile(self.bundle) as archive:
+            manifest = json.loads(archive.read("manifest.json"))
+        backup_bundle._verify_staged_bundle(self.bundle, manifest)
+
+    def test_failed_staged_verification_never_publishes_a_backup(self):
+        destination = self.root / "failed-publication"
+        with patch.object(
+            backup_bundle, "_verify_staged_bundle",
+            side_effect=RuntimeError("injected staged archive verification failure"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "staged archive verification"):
+                create_bundle(self.state, self.db, destination)
+        self.assertEqual(list(destination.glob("rf983-backup-*.zip")), [])
+        self.assertEqual(list(destination.glob(".rf983-bundle-*.tmp")), [])
 
     def test_restore_replaces_both_state_stores(self):
         target_state = self.root / "restore" / "state.json"
