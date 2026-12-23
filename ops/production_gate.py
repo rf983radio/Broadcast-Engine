@@ -136,7 +136,7 @@ def _audio_media_type(value: Any) -> bool:
     """Accept only normalized audio subtypes or documented application audio types."""
     if not isinstance(value, str) or value != value.strip().lower():
         return False
-    if value in {"application/ogg", "application/x-ogg", "application/octet-stream"}:
+    if value in {"application/ogg", "application/x-ogg"}:
         return True
     return re.fullmatch(r"audio/[a-z0-9][a-z0-9.+_-]*", value) is not None
 
@@ -330,7 +330,8 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
             rights.get("checked_assets"), source="rights", id_field="id"
         )
         rights_ok = (
-            rights.get("schema_version") == 1
+            type(rights.get("schema_version")) is int
+            and rights.get("schema_version") == 1
             and rights.get("ok") is True
             and territory == required_territory
             and enabled > 0
