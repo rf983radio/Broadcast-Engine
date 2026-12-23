@@ -7,7 +7,7 @@ This additional fail-closed gate combines three independent reports:
 - **listener_load_test.py**: a bounded concurrent-listener smoke test.
 - **audio_stream_probe.py**: FFmpeg decode and continuous-silence analysis.
 
-Default policy: 24-hour stream soak, at least five successful concurrent listeners, a 24-hour decoded-audio sample, maximum continuous silence of three seconds, and evidence no older than two hours. Store reports in a private RF983-controlled directory. This gate is read-only and does not contact the stream.
+Default policy: 24-hour stream soak, at least five successful concurrent listeners, a 24-hour decoded-audio sample, maximum continuous silence of three seconds, and evidence no older than two hours. Store reports in a private RF983-controlled directory. Prefer an independent verifier machine/network rather than adding probe load to the broadcast host. This gate is read-only and does not contact the stream.
 
 ## Collect evidence on the actual public endpoint
 
