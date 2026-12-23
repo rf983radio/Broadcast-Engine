@@ -334,15 +334,17 @@ class AutomationStore:
                 # Legacy or manually altered non-compliant bulletins fail closed.
                 continue
             end = start + timedelta(seconds=row["duration_seconds"])
-            # Once a bulletin becomes due it remains pending after its nominal
-            # ten-minute window. Playback occurs at the next item boundary.
-            # A completed/terminally failed bulletin is never selected again.
-            if (row["playback_status"] in {"completed", "failed"} or start > now
-                    or now >= end):
+            start_utc = start.astimezone(timezone.utc)
+            # A bulletin stays due after its nominal ten-minute duration until
+            # it is completed or terminally failed. Compare normalized UTC
+            # instants so stored offset variants cannot change due ordering.
+            if row["playback_status"] in {"completed", "failed"} or start_utc > now:
                 continue
             retry_at = row["next_attempt_at"]
-            if retry_at and datetime.fromisoformat(retry_at).astimezone(timezone.utc) > now:
-                continue
+            if retry_at:
+                retry_utc = datetime.fromisoformat(retry_at).astimezone(timezone.utc)
+                if retry_utc > now:
+                    continue
             result.append(ScheduledItem(row["id"], "news", row["title"],
                 start.isoformat(), end.isoformat(), "timestamp-offset",
                 media_path=row["media_path"], language=row["language"]))
@@ -424,6 +426,9 @@ class AutomationStore:
         if when.tzinfo is None:
             raise AutomationError("news completion timestamp must be timezone-aware")
         with self._connect() as db:
+            # Serialize completion against concurrent failure callbacks. Without
+            # an immediate write lock, a stale failure read can overwrite success.
+            db.execute("BEGIN IMMEDIATE")
             db.execute("""
                 INSERT INTO news_play_state
                     (news_id,status,attempts,next_attempt_at,completed_at,last_error)
@@ -445,6 +450,9 @@ class AutomationStore:
         if when.tzinfo is None:
             raise AutomationError("news failure timestamp must be timezone-aware")
         with self._connect() as db:
+            # Lock before reading attempts/status so concurrent callbacks cannot
+            # lose increments or overwrite a completion with a stale retry.
+            db.execute("BEGIN IMMEDIATE")
             if db.execute("SELECT 1 FROM news WHERE id=?", (news_id,)).fetchone() is None:
                 raise AutomationError("news item not found")
             row = db.execute(
