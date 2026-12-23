@@ -1,7 +1,7 @@
 name: rf983-cloud
 services:
   database:
-    image: mariadb:11.4
+    image: ${MARIADB_IMAGE:?Set MARIADB_IMAGE to a tag plus immutable sha256 digest in cloud/.env}
     restart: unless-stopped
     command: --transaction-isolation=READ-COMMITTED --binlog-format=ROW
     environment:
@@ -19,7 +19,7 @@ services:
       start_period: 60s
 
   redis:
-    image: redis:7.4-alpine
+    image: ${REDIS_IMAGE:?Set REDIS_IMAGE to a tag plus immutable sha256 digest in cloud/.env}
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes"]
     volumes: [redis:/data]
@@ -31,7 +31,7 @@ services:
       retries: 5
 
   nextcloud:
-    image: nextcloud:apache
+    image: ${NEXTCLOUD_IMAGE:?Set NEXTCLOUD_IMAGE to a tag plus immutable sha256 digest in cloud/.env}
     restart: unless-stopped
     depends_on:
       database:
