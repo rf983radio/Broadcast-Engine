@@ -147,7 +147,7 @@ def run_preflight(
 
     if binaries["systemctl"]:
         try:
-            service = run(["systemctl", "is-active", "--quiet", "icecast2"],
+            service = run([binaries["systemctl"], "is-active", "--quiet", "icecast2"],
                           capture_output=True, text=True, timeout=5, check=False)
             active = service.returncode == 0
         except (OSError, subprocess.SubprocessError):
