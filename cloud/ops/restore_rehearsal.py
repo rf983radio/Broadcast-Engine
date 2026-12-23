@@ -22,6 +22,7 @@ import zlib
 
 REQUIRED_FILES = {"database.sql", "nextcloud-files.tar.gz"}
 OPTIONAL_FILES = {"control-api-audit.jsonl"}
+METADATA_FILES = {"README.txt"}
 EXPECTED_ROOTS = {"config", "data", "custom_apps", "themes"}
 MAX_MANIFEST_BYTES = 64 * 1024
 MAX_SQL_BYTES = 32 * 1024**3
@@ -135,7 +136,7 @@ def verify_backup(backup_dir: Path, max_age_hours: float = 26.0) -> dict[str, ob
     if not REQUIRED_FILES.issubset(entries) or not set(entries).issubset(REQUIRED_FILES | OPTIONAL_FILES):
         raise BackupError("Checksum manifest must cover both required backup components and only approved optional files.")
 
-    expected_directory_entries = {"SHA256SUMS", *entries}
+    expected_directory_entries = {"SHA256SUMS", *METADATA_FILES, *entries}
     try:
         with os.scandir(root) as directory:
             actual_directory_entries = {entry.name for entry in directory}
@@ -143,6 +144,10 @@ def verify_backup(backup_dir: Path, max_age_hours: float = 26.0) -> dict[str, ob
         raise BackupError("Backup directory entries cannot be inspected safely.") from exc
     if actual_directory_entries != expected_directory_entries:
         raise BackupError("Backup directory contains unmanifested or missing entries.")
+    for metadata_name in METADATA_FILES:
+        metadata_info = _regular_file(root / metadata_name, metadata_name)
+        if metadata_info.st_size <= 0 or metadata_info.st_size > 16 * 1024:
+            raise BackupError("Backup README metadata is empty or exceeds its size limit.")
 
     verified: dict[str, Path] = {}
     for name, expected in entries.items():
