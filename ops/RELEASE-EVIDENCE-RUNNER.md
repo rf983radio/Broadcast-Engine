@@ -57,3 +57,8 @@ The verifier independently enforces the same nine-artifact, eight-producer, eigh
 The verifier rejects symlinked path components and non-regular files, uses no-follow file opens where supported, and bounds manifest/report sizes. Hashes verify file integrity and internal consistency; they do not authenticate who created the manifest. Store the bundle in the owner-only evidence directory and protect host access.
 
 A GO is time-bounded evidence for the exact host, media library and listener tested. A long decode window provides stronger continuity evidence for that window only; it does not prove future uptime, listener capacity, editorial approval, off-host disaster recovery or ₹0 hosting.
+
+
+## Part 5 identity validation
+
+The Part 5 preflight validates database and manifest record identifiers as bounded, non-empty, trimmed text without control characters before constructing evidence labels, source-coverage sets or source lookups. Duplicate rights, news and enabled-source identifiers, and malformed asset or news-to-source references, return a controlled NO_GO. This is data-integrity validation only; it does not establish legal permission or authorize broadcasting.
