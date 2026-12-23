@@ -1,10 +1,20 @@
 import unittest
+from pathlib import Path
 from unittest.mock import Mock
 
 from cloud.ops.compose_image_pin_audit import audit_compose_images, is_immutable_image_reference
 
 
 class ComposeImagePinAuditTests(unittest.TestCase):
+    def test_compose_requires_digest_variables_for_every_service(self):
+        root = Path(__file__).resolve().parents[2]
+        compose = (root / "cloud" / "compose.yaml").read_text(encoding="utf-8")
+        env = (root / "cloud" / ".env.example").read_text(encoding="utf-8")
+        for name in ("MARIADB_IMAGE", "REDIS_IMAGE", "NEXTCLOUD_IMAGE"):
+            self.assertIn("${" + name + ":?", compose)
+            self.assertIn(name + "=", env)
+        self.assertEqual(compose.count("image: ${NEXTCLOUD_IMAGE:?"), 2)
+        self.assertNotIn("image: nextcloud:apache", compose)
     def test_accepts_tag_plus_lowercase_sha256_digest(self):
         self.assertTrue(is_immutable_image_reference("mariadb:11.4@sha256:" + "a" * 64))
         self.assertTrue(is_immutable_image_reference("registry.example:5000/team/app:v2@sha256:" + "b" * 64))
