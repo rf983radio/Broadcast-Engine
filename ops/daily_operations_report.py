@@ -124,10 +124,13 @@ def audit_schedule(database: str | Path, media_root: str | Path,
 def build_daily_report(database: str | Path, media_root: str | Path,
                        rights_registry: str | Path, territory: str = "IN",
                        within_days: int = 14, at: str | None = None,
-                       environ: dict[str, str] | None = None) -> dict:
+                       environ: dict[str, str] | None = None,
+                       evidence_root: str | Path | None = None,
+                       source_permissions_manifest: str = "source-permissions.json") -> dict:
     env = os.environ if environ is None else environ
     part5 = run_readiness(database, media_root, rights_registry, territory,
-                          within_days, at, env)
+                          within_days, at, env, evidence_root,
+                          source_permissions_manifest)
     schedule = audit_schedule(database, media_root, at)
     checks = {
         "part5_readiness": {"ok": part5.get("part5_ready") is True, "report": part5},
@@ -185,13 +188,17 @@ def main() -> int:
     parser.add_argument("--database", default="/var/lib/rf983/automation.sqlite3")
     parser.add_argument("--media-root", default="/var/lib/rf983/media")
     parser.add_argument("--rights-registry", default="/etc/rf983/media-rights.json")
+    parser.add_argument("--evidence-root", default="/var/lib/rf983/content-evidence")
+    parser.add_argument("--source-permissions-manifest", default="source-permissions.json")
     parser.add_argument("--territory", default="IN")
     parser.add_argument("--within-days", type=int, default=14)
     parser.add_argument("--report", default="/var/lib/rf983/reports/daily-operations.json")
     parser.add_argument("--at", help="Timezone-aware ISO timestamp for controlled tests")
     args = parser.parse_args()
     report = build_daily_report(args.database, args.media_root, args.rights_registry,
-                                args.territory, args.within_days, args.at)
+                                args.territory, args.within_days, args.at,
+                                evidence_root=args.evidence_root,
+                                source_permissions_manifest=args.source_permissions_manifest)
     try:
         write_private_report(args.report, report)
     except (OSError, ValueError) as exc:
