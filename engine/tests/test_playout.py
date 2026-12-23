@@ -209,9 +209,9 @@ class PlayoutCommandTests(unittest.TestCase):
         with (patch("playout.os.set_blocking") as nonblocking,
               patch("playout.select.select", return_value=([], [42], [])),
               patch("playout.os.write", side_effect=write)):
-            write_encoder_chunk(Encoder(), b"abcdef")
+            write_encoder_chunk(Encoder(), b"abcdefgh")
         nonblocking.assert_called_once_with(42, False)
-        self.assertEqual(writes, [b"abcdef", b"cdef", b"ef"])
+        self.assertEqual(writes, [b"abcdefgh", b"cdefgh", b"efgh"])
 
     def test_encoder_pipe_stall_is_bounded_and_keeps_heartbeat_alive(self):
         from playout import write_encoder_chunk, EncoderStallError
@@ -225,7 +225,7 @@ class PlayoutCommandTests(unittest.TestCase):
               patch("playout.select.select", return_value=([], [], [])),
               patch("playout.time.monotonic", side_effect=[0.0, 0.5, 1.0])):
             with self.assertRaises(EncoderStallError):
-                write_encoder_chunk(Encoder(), b"pcm", stall_timeout=0.75,
+                write_encoder_chunk(Encoder(), b"pcmx", stall_timeout=0.75,
                                     poll_interval=0.5, on_wait=heartbeat)
         self.assertEqual(heartbeat.call_count, 2)
 
@@ -250,7 +250,7 @@ class PlayoutCommandTests(unittest.TestCase):
             def poll(self): return 1
         with patch("playout.os.set_blocking"):
             with self.assertRaises(BrokenPipeError):
-                write_encoder_chunk(Encoder(), b"pcm")
+                write_encoder_chunk(Encoder(), b"pcmx")
 
     def test_encoder_stall_configuration_bounds_are_validated(self):
         from playout import write_encoder_chunk
