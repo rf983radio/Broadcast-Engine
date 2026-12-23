@@ -10,7 +10,6 @@ import json
 import math
 import os
 import re
-import re
 import stat
 import sys
 from datetime import datetime, timedelta, timezone
@@ -197,7 +196,13 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
             raise ValueError("stream content_type must be a normalized media type")
         media_type = content_type.split(";", 1)[0]
         accepted_application_types = {"application/ogg", "application/x-ogg", "application/octet-stream"}
-        audio_type_ok = (media_type.startswith("audio/") and len(media_type) > len("audio/")) or media_type in accepted_application_types
+        audio_type_ok = (
+            media_type.startswith("audio/")
+            and re.fullmatch(
+                r"[a-z0-9][a-z0-9.+_-]*/[a-z0-9][a-z0-9.+_-]*",
+                media_type,
+            ) is not None
+        ) or media_type in accepted_application_types
         soak_ok = (
             soak.get("ok") is True and 200 <= status < 300 and audio_type_ok
             and received > 0 and reads > 0 and connections == 1
