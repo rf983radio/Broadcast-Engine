@@ -34,6 +34,9 @@ def make_archive(path: Path, members=None) -> None:
                 item.size = len(data)
                 item.mode = 0o644
                 tar.addfile(item, io.BytesIO(data))
+    # The verifier deliberately rejects group/world-readable backup archives.
+    if os.name != "nt":
+        path.chmod(0o600)
 
 
 def make_backup(root: Path, archive_members=None) -> Path:
@@ -150,6 +153,8 @@ class RestoreRehearsalTests(unittest.TestCase):
                     link.type = kind
                     link.linkname = "../config/config.php"
                     tar.addfile(link)
+                if os.name != "nt":
+                    archive.chmod(0o600)
                 with self.assertRaisesRegex(BackupError, "link or special"):
                     inspect_archive(archive)
 
@@ -203,6 +208,8 @@ class RestoreRehearsalTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             archive = Path(folder) / "corrupt.tar.gz"
             archive.write_bytes(b"not-a-gzip-stream")
+            if os.name != "nt":
+                archive.chmod(0o600)
             with self.assertRaisesRegex(BackupError, "damaged"):
                 inspect_archive(archive)
 
@@ -225,6 +232,8 @@ class RestoreRehearsalTests(unittest.TestCase):
                 item.mode = 0o4755
                 item.size = 1
                 tar.addfile(item, io.BytesIO(b"x"))
+            if os.name != "nt":
+                archive.chmod(0o600)
             with self.assertRaisesRegex(BackupError, "setuid"):
                 inspect_archive(archive)
 
