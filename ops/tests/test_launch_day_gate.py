@@ -19,25 +19,31 @@ def section(ok=True, name="check"):
         "ok": ok,
         "decision": "GO" if ok else "NO_GO",
         "summary": {"passed": 1 if ok else 0, "failed": 0 if ok else 1, "total": 1},
+        "checked_at": (NOW - timedelta(minutes=5)).isoformat(),
         "checks": [{"name": name, "ok": ok, "detail": "test"}],
     }
 
 
-def launch_report(generated=None, website=True, live=True, operational=True):
-    passed = int(website) + int(live) + int(operational)
+def launch_report(generated=None, website=True, live=True, operational=True,
+                  api=True, content=True):
+    passed = sum((website, live, api, content, operational))
     return {
         "schema_version": 2,
         "generated_at": (generated or NOW - timedelta(minutes=5)).isoformat(),
-        "decision": "GO" if passed == 3 else "NO_GO",
-        "ok": passed == 3,
-        "summary": {"passed": passed, "failed": 3 - passed, "total": 3},
+        "decision": "GO" if passed == 5 else "NO_GO",
+        "ok": passed == 5,
+        "summary": {"passed": passed, "failed": 5 - passed, "total": 5},
         "checks": [
             {"name": "deployed_website", "ok": website, "detail": "website"},
             {"name": "public_website_live_reachability", "ok": live, "detail": "live website"},
+            {"name": "public_live_api_contract", "ok": api, "detail": "public API"},
+            {"name": "public_schedule_and_malayalam_news", "ok": content, "detail": "public content"},
             {"name": "full_operational_acceptance", "ok": operational, "detail": "operations"},
         ],
         "website_deployment": section(website, "website_resource_integrity"),
         "public_website_live": section(live, "public_website_document"),
+        "public_live_api": section(api, "public_api_contract"),
+        "public_content_feeds": section(content, "public_content_contract"),
         "operational_acceptance": section(operational, "public_stream_release_gate"),
     }
 
@@ -52,6 +58,28 @@ class LaunchDayGateTests(unittest.TestCase):
         old = NOW - timedelta(hours=3)
         with self.assertRaisesRegex(ValueError, "stale"):
             validate_launch_report(launch_report(old), now=NOW)
+
+    def test_each_detailed_gate_must_have_fresh_evidence(self):
+        for section_name in (
+            "website_deployment", "public_website_live", "public_live_api",
+            "public_content_feeds", "operational_acceptance",
+        ):
+            with self.subTest(section=section_name):
+                report = launch_report()
+                report[section_name]["checked_at"] = (NOW - timedelta(hours=3)).isoformat()
+                with self.assertRaisesRegex(ValueError, "evidence is stale"):
+                    validate_launch_report(report, now=NOW)
+
+    def test_each_detailed_gate_rejects_future_or_missing_timestamp(self):
+        for value in (None, (NOW + timedelta(minutes=2)).isoformat()):
+            with self.subTest(value=value):
+                report = launch_report()
+                if value is None:
+                    report["public_live_api"].pop("checked_at")
+                else:
+                    report["public_live_api"]["checked_at"] = value
+                with self.assertRaises(ValueError):
+                    validate_launch_report(report, now=NOW)
 
     def test_future_report_beyond_tolerance_fails(self):
         future = NOW + timedelta(minutes=2)
@@ -72,17 +100,49 @@ class LaunchDayGateTests(unittest.TestCase):
         result = validate_launch_report(launch_report(operational=False), now=NOW)
         self.assertEqual(result["decision"], "NO_GO")
 
-    def test_skipped_static_website_gate_cannot_pass(self):
-        report = launch_report(website=False)
-        report["website_deployment"]["skipped"] = True
-        result = validate_launch_report(report, now=NOW)
+    def test_public_api_no_go_remains_no_go(self):
+        result = validate_launch_report(launch_report(api=False), now=NOW)
         self.assertEqual(result["decision"], "NO_GO")
 
-    def test_skipped_live_website_gate_cannot_pass(self):
-        report = launch_report(live=False)
-        report["public_website_live"]["skipped"] = True
-        result = validate_launch_report(report, now=NOW)
+    def test_public_content_no_go_remains_no_go(self):
+        result = validate_launch_report(launch_report(content=False), now=NOW)
         self.assertEqual(result["decision"], "NO_GO")
+
+    def test_skipped_public_api_cannot_pass(self):
+        report = launch_report()
+        report["public_live_api"]["skipped"] = True
+        with self.assertRaisesRegex(ValueError, "contradict"):
+            validate_launch_report(report, now=NOW)
+
+    def test_skipped_public_content_cannot_pass(self):
+        report = launch_report()
+        report["public_content_feeds"]["skipped"] = True
+        with self.assertRaisesRegex(ValueError, "contradict"):
+            validate_launch_report(report, now=NOW)
+
+    def test_public_api_detail_must_match_top_level(self):
+        report = launch_report()
+        report["public_live_api"] = section(False, "public_api_contract")
+        with self.assertRaisesRegex(ValueError, "contradict"):
+            validate_launch_report(report, now=NOW)
+
+    def test_public_content_detail_must_match_top_level(self):
+        report = launch_report()
+        report["public_content_feeds"] = section(False, "public_content_contract")
+        with self.assertRaisesRegex(ValueError, "contradict"):
+            validate_launch_report(report, now=NOW)
+
+    def test_skipped_static_website_gate_cannot_pass(self):
+        report = launch_report()
+        report["website_deployment"]["skipped"] = True
+        with self.assertRaisesRegex(ValueError, "contradict"):
+            validate_launch_report(report, now=NOW)
+
+    def test_skipped_live_website_gate_cannot_pass(self):
+        report = launch_report()
+        report["public_website_live"]["skipped"] = True
+        with self.assertRaisesRegex(ValueError, "contradict"):
+            validate_launch_report(report, now=NOW)
 
     def test_legacy_two_check_report_is_rejected(self):
         report = launch_report()
@@ -92,10 +152,10 @@ class LaunchDayGateTests(unittest.TestCase):
             validate_launch_report(report, now=NOW)
 
     def test_skipped_operational_gate_cannot_pass(self):
-        report = launch_report(operational=False)
+        report = launch_report()
         report["operational_acceptance"]["skipped"] = True
-        result = validate_launch_report(report, now=NOW)
-        self.assertEqual(result["decision"], "NO_GO")
+        with self.assertRaisesRegex(ValueError, "contradict"):
+            validate_launch_report(report, now=NOW)
 
     def test_contradictory_top_level_summary_fails(self):
         report = launch_report()
