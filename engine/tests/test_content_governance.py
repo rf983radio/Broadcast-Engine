@@ -283,5 +283,15 @@ class ContentGovernanceTests(unittest.TestCase):
                 "കേരളത്തിൽ പുതിയ അറിയിപ്പ് പ്രസിദ്ധീകരിച്ചു.", source, "https://news.example.org:bad/a",
                 self.now.isoformat(), "evidence/bad-port", self.evidence_hash, self.now.isoformat())
 
+    def test_governance_audit_rejects_update_and_delete(self):
+        import sqlite3
+        with sqlite3.connect(self.store.database) as db:
+            event_id = db.execute("SELECT event_id FROM governance_audit LIMIT 1").fetchone()[0]
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "append-only"):
+                db.execute("UPDATE governance_audit SET actor='rewritten' WHERE event_id=?", (event_id,))
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "append-only"):
+                db.execute("DELETE FROM governance_audit WHERE event_id=?", (event_id,))
+        self.assertTrue(any(item["actor"] != "rewritten" for item in self.store.audit_events()))
+
 if __name__ == "__main__":
     unittest.main()
