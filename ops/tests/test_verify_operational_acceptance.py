@@ -81,6 +81,22 @@ class OperationalAcceptanceEvidenceTests(unittest.TestCase):
         with self.assertRaises(OSError):
             verify_operational_acceptance(self.root)
 
+    def test_clock_gate_must_match_clock_evidence(self):
+        path = self.root / "host-clock-sync.json"
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload["ok"] = False
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "clock synchronization check conflicts"):
+            verify_operational_acceptance(self.root)
+
+    def test_watchdog_gate_must_match_watchdog_evidence(self):
+        path = self.root / "public-audio-watchdog.json"
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload["stale"] = True
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "watchdog check conflicts"):
+            verify_operational_acceptance(self.root)
+
     def test_tampered_artifact_is_rejected(self):
         (self.root / "readiness.json").write_text('{"tampered":true}', encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "integrity"):
