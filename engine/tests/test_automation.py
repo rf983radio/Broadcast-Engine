@@ -190,6 +190,57 @@ class AutomationTests(unittest.TestCase):
         self.assertIn(programme_id, {item.id for item in at_start})
         self.assertNotIn(programme_id, {item.id for item in at_end})
 
+
+    def test_due_news_remains_pending_after_nominal_bulletin_window_until_completed(self):
+        news_id = self.store.add_news(
+            "Bulletin", "news.mp3", "2026-12-20T10:00:00+00:00", 600
+        )
+        late = self.store.due_items(datetime(2026, 12, 20, 10, 15, tzinfo=timezone.utc))
+        self.assertIn(news_id, {item.id for item in late})
+        self.store.record_news_completion(
+            news_id, datetime(2026, 12, 20, 10, 25, tzinfo=timezone.utc)
+        )
+        after = self.store.due_items(datetime(2026, 12, 20, 10, 26, tzinfo=timezone.utc))
+        self.assertNotIn(news_id, {item.id for item in after})
+
+    def test_news_failure_uses_bounded_retry_then_terminal_failure(self):
+        news_id = self.store.add_news(
+            "Bulletin", "news.mp3", "2026-12-20T10:00:00+00:00", 600
+        )
+        failed_at = datetime(2026, 12, 20, 10, 15, tzinfo=timezone.utc)
+        first = self.store.record_news_failure(news_id, "decoder_failed", failed_at)
+        self.assertEqual(first["status"], "retry")
+        before_retry = self.store.due_items(datetime(2026, 12, 20, 10, 15, 30, tzinfo=timezone.utc))
+        self.assertNotIn(news_id, {item.id for item in before_retry})
+        at_retry = self.store.due_items(datetime(2026, 12, 20, 10, 16, tzinfo=timezone.utc))
+        self.assertIn(news_id, {item.id for item in at_retry})
+        second = self.store.record_news_failure(
+            news_id, "decoder_failed", datetime(2026, 12, 20, 10, 16, tzinfo=timezone.utc)
+        )
+        third = self.store.record_news_failure(
+            news_id, "decoder_failed", datetime(2026, 12, 20, 10, 17, tzinfo=timezone.utc)
+        )
+        self.assertEqual(second["status"], "retry")
+        self.assertEqual(third["status"], "failed")
+        terminal = self.store.due_items(datetime(2026, 12, 20, 10, 20, tzinfo=timezone.utc))
+        self.assertNotIn(news_id, {item.id for item in terminal})
+
+    def test_news_completion_is_idempotent_and_overrides_retry(self):
+        news_id = self.store.add_news(
+            "Bulletin", "news.mp3", "2026-12-20T10:00:00+00:00", 600
+        )
+        self.store.record_news_failure(
+            news_id, "temporary", datetime(2026, 12, 20, 10, 10, tzinfo=timezone.utc)
+        )
+        self.store.record_news_completion(
+            news_id, datetime(2026, 12, 20, 10, 12, tzinfo=timezone.utc)
+        )
+        self.store.record_news_completion(
+            news_id, datetime(2026, 12, 20, 10, 13, tzinfo=timezone.utc)
+        )
+        due = self.store.due_items(datetime(2026, 12, 20, 10, 20, tzinfo=timezone.utc))
+        self.assertNotIn(news_id, {item.id for item in due})
+
     def test_parse_time_requires_offset(self):
         with self.assertRaises(AutomationError):
             parse_time("2026-12-20T10:00:00")
