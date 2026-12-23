@@ -65,6 +65,11 @@ def _aware_timestamp(value: object) -> datetime | None:
 
 def _expected_news_slots(requested_start: datetime, requested_end: datetime) -> set[str]:
     """Return every station-local half-hour news start inside the requested window."""
+    if (requested_start.tzinfo is None or requested_start.utcoffset() is None
+            or requested_end.tzinfo is None or requested_end.utcoffset() is None):
+        raise ValueError("news cadence window must use timezone-aware timestamps")
+    if requested_end <= requested_start:
+        raise ValueError("news cadence window end must be after its start")
     local_start = requested_start.astimezone(_NEWS_TIMEZONE)
     end = requested_end.astimezone(_NEWS_TIMEZONE)
     cursor = local_start.replace(second=0, microsecond=0)
@@ -148,7 +153,10 @@ def _validate_feed(payload: object, expected_kind: str,
             duration = (item_end.astimezone(timezone.utc) - item_start.astimezone(timezone.utc)).total_seconds()
             if duration != _NEWS_DURATION_SECONDS:
                 return False, "public Malayalam news bulletins must be exactly 600 seconds"
-            observed_news_slots.add(item_start.astimezone(timezone.utc).isoformat())
+            slot_key = item_start.astimezone(timezone.utc).isoformat()
+            if slot_key in observed_news_slots:
+                return False, "public Malayalam news feed contains more than one bulletin for a half-hour slot"
+            observed_news_slots.add(slot_key)
         if expected_kind == "programme" and "language" in item:
             return False, "public programme feed contains an unexpected language field"
     if expected_kind == "news" and requested_start is not None and requested_end is not None:
