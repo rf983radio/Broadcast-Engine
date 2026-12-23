@@ -141,6 +141,40 @@ def _audio_media_type(value: Any) -> bool:
     return re.fullmatch(r"audio/[a-z0-9][a-z0-9.+_-]*", value) is not None
 
 
+def _catalogue_identities(items: Any, *, source: str, id_field: str) -> set[tuple[str, str]]:
+    """Validate a complete, duplicate-free catalogue identity inventory."""
+    if not isinstance(items, list) or not items:
+        raise ValueError(f"{source} checked_assets must be a non-empty list")
+    identities: set[tuple[str, str]] = set()
+    paths: set[str] = set()
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError(f"{source} checked_assets contains a malformed entry")
+        kind = item.get("kind")
+        # Rights audit names the SQLite tables (track/new); governance names
+        # the editorial categories (music/news). Normalize both to one contract.
+        kind = {"track": "music", "new": "news"}.get(kind, kind)
+        identifier = item.get(id_field)
+        if kind not in {"music", "news"}:
+            raise ValueError(f"{source} checked_assets contains an unknown content kind")
+        if (isinstance(identifier, bool)
+                or not isinstance(identifier, (str, int))
+                or not str(identifier).strip()):
+            raise ValueError(f"{source} checked_assets contains an invalid asset identity")
+        identity = (kind, str(identifier))
+        if identity in identities:
+            raise ValueError(f"{source} checked_assets contains duplicate asset identities")
+        identities.add(identity)
+        if source == "rights":
+            path = item.get("path")
+            if not isinstance(path, str) or not path.strip():
+                raise ValueError("rights checked_assets contains an invalid media path")
+            if path in paths:
+                raise ValueError("rights checked_assets contains duplicate media paths")
+            paths.add(path)
+    return identities
+
+
 def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
                       max_age_hours: float = 24, min_soak_seconds: float = 300,
                       min_listeners: int = 2, min_audio_seconds: float = 20,
@@ -275,6 +309,7 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
         add("media_decode_audit", False, "media audit counts or timestamp are invalid")
 
     rights = evidence["rights"]
+    rights_identities: set[tuple[str, str]] | None = None
     try:
         _fresh(rights.get("generated_at"), "broadcast rights audit", current, max_age)
         territory = rights.get("territory")
@@ -291,6 +326,9 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
             isinstance(item, dict) and item.get("severity") != "error"
             for item in findings
         )
+        rights_identities = _catalogue_identities(
+            rights.get("checked_assets"), source="rights", id_field="id"
+        )
         rights_ok = (
             rights.get("schema_version") == 1
             and rights.get("ok") is True
@@ -299,8 +337,7 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
             and covered == enabled
             and errors == 0
             and no_error_findings
-            and isinstance(rights.get("checked_assets"), list)
-            and len(rights["checked_assets"]) == enabled
+            and len(rights_identities) == enabled
         )
         add("broadcast_rights_clearance", rights_ok,
             f"{covered}/{enabled} enabled catalogue assets have current {required_territory} broadcast-rights records"
@@ -347,19 +384,26 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
         _fresh(governance.get("checked_at"), "content governance audit", current, max_age)
         checked = _count(governance.get("checked"), "content governance checked")
         failures = governance.get("failures")
-        checked_assets = governance.get("checked_assets")
+        governance_identities = _catalogue_identities(
+            governance.get("checked_assets"), source="content governance",
+            id_field="asset_id",
+        )
+        inventory_matches = (
+            rights_identities is not None
+            and governance_identities == rights_identities
+        )
         governance_ok = (
             governance.get("ok") is True
             and governance.get("territory") == required_territory
             and checked > 0
             and failures == []
-            and isinstance(checked_assets, list)
-            and len(checked_assets) == checked
+            and len(governance_identities) == checked
+            and inventory_matches
         )
         add("content_governance_clearance", governance_ok,
             f"{checked} enabled catalogue assets passed content governance"
             if governance_ok else
-            "content governance audit is incomplete, stale, for the wrong territory, or contains unresolved approvals")
+            "content governance audit is incomplete, stale, for the wrong territory, has duplicate identities, or does not match the rights-audited catalogue")
     except (TypeError, ValueError, OverflowError):
         add("content_governance_clearance", False, "content governance evidence or summary is invalid")
 

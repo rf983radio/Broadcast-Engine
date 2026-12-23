@@ -31,7 +31,7 @@ class ProductionGateTests(unittest.TestCase):
             "media": {"generated_at": stamp, "total": 12, "passed": 12, "failed": 0},
             "rights": {"schema_version": 1, "generated_at": stamp, "territory": "IN", "ok": True,
                        "summary": {"enabled_assets": 12, "assets_with_rights_records": 12, "errors": 0, "warnings": 0},
-                       "checked_assets": [{"id": str(i)} for i in range(12)], "findings": []},
+                       "checked_assets": [{"kind": "track", "id": str(i), "path": f"media/{i}.mp3"} for i in range(12)], "findings": []},
             "audio": {"ok": True, "checked_at": stamp, "audio_decoded": True,
                       "duration_requested_seconds": 30, "duration_decoded_seconds": 30,
                       "silence_checked": True, "silence_seconds": 0,
@@ -39,7 +39,7 @@ class ProductionGateTests(unittest.TestCase):
                       "silence_limit_seconds": 3},
             "content_governance": {"ok": True, "checked_at": stamp, "territory": "IN",
                                    "checked": 12, "failures": [],
-                                   "checked_assets": [{"asset_id": str(i), "reason_codes": []} for i in range(12)]},
+                                   "checked_assets": [{"asset_id": str(i), "kind": "music", "reason_codes": []} for i in range(12)]},
             "part5": {"ok": True, "part5_ready": True, "broadcast_authorized": False,
                       "checked_at": stamp, "territory": "IN",
                       "decision": "PART5_CHECKS_PASSED_REQUIRES_WHOLE_PROJECT_APPROVAL",
@@ -215,6 +215,40 @@ class ProductionGateTests(unittest.TestCase):
         report["checked_assets"].pop()
         self.assertFalse(self.evaluate()["checks"][7]["ok"])
 
+    def test_duplicate_rights_asset_identity_cannot_fake_full_coverage(self):
+        assets = self.evidence["rights"]["checked_assets"]
+        assets[-1] = dict(assets[0])
+        result = self.evaluate()
+        self.assertFalse(result["checks"][5]["ok"])
+
+    def test_duplicate_rights_media_path_cannot_fake_full_coverage(self):
+        assets = self.evidence["rights"]["checked_assets"]
+        assets[-1]["path"] = assets[0]["path"]
+        result = self.evaluate()
+        self.assertFalse(result["checks"][5]["ok"])
+
+    def test_duplicate_governance_asset_identity_cannot_fake_full_coverage(self):
+        assets = self.evidence["content_governance"]["checked_assets"]
+        assets[-1] = dict(assets[0])
+        result = self.evaluate()
+        self.assertFalse(result["checks"][7]["ok"])
+
+    def test_rights_and_governance_must_cover_the_same_asset_identities(self):
+        self.evidence["content_governance"]["checked_assets"][-1]["asset_id"] = "different-asset"
+        result = self.evaluate()
+        self.assertFalse(result["checks"][7]["ok"])
+
+    def test_rights_and_governance_normalize_track_music_and_new_news_kinds(self):
+        self.evidence["rights"]["checked_assets"] = [
+            {"kind": "track" if i < 6 else "new", "id": str(i), "path": f"media/{i}.mp3"}
+            for i in range(12)
+        ]
+        self.evidence["content_governance"]["checked_assets"] = [
+            {"kind": "music" if i < 6 else "news", "asset_id": str(i), "reason_codes": []}
+            for i in range(12)
+        ]
+        self.assertTrue(self.evaluate()["ok"])
+
     def test_missing_rights_evidence_fails_closed(self):
         missing = dict(self.evidence)
         del missing["rights"]
@@ -239,7 +273,7 @@ class ProductionGateTests(unittest.TestCase):
         self.assertFalse(self.evaluate()["checks"][5]["ok"])
         self.evidence["rights"]["summary"]["enabled_assets"] = 12
         self.evidence["rights"]["summary"]["assets_with_rights_records"] = 11
-        self.evidence["rights"]["checked_assets"] = [{"id": str(i)} for i in range(11)]
+        self.evidence["rights"]["checked_assets"] = [{"kind": "track", "id": str(i), "path": f"media/{i}.mp3"} for i in range(11)]
         self.assertFalse(self.evaluate()["checks"][5]["ok"])
 
     def test_stale_rights_evidence_blocks_release(self):
