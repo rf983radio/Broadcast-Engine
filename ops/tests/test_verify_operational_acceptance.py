@@ -17,6 +17,18 @@ class OperationalAcceptanceEvidenceTests(unittest.TestCase):
             payload = {"name": name, "ok": True}
             if name == "runtime_rights_acceptance":
                 payload = {"schema_version": 1, "ok": True, "checks": []}
+            elif name == "host_clock_sync":
+                payload = {
+                    "schema_version": 1, "ok": True,
+                    "checks": [{"name": "system_clock_synchronized", "ok": True}],
+                }
+            elif name == "public_audio_watchdog":
+                payload = {
+                    "available": True, "stale": False, "state": "healthy",
+                    "service": "rf983-stream-watchdog", "probe_ok": True,
+                    "age_seconds": 12, "completed_checks": 4,
+                    "audio_decoded": True, "silence_checked": True, "decoded_seconds": 8,
+                }
             path.write_text(json.dumps(payload), encoding="utf-8")
             if os.name == "posix":
                 path.chmod(0o600)
@@ -25,12 +37,13 @@ class OperationalAcceptanceEvidenceTests(unittest.TestCase):
         self.report = {
             "schema_version": 1, "generated_at": "2026-12-21T12:00:00+00:00",
             "decision": "GO", "ok": True,
-            "summary": {"passed": 8, "failed": 0, "total": 8},
+            "summary": {"passed": 10, "failed": 0, "total": 10},
             "checks": [
                 {"name": name, "ok": True} for name in (
                     "host_runtime_readiness", "runtime_broadcast_rights", "backup_freshness",
                     "state_backup_recovery", "media_backup_recovery", "operator_audit_integrity",
-                    "incident_source_availability", "public_stream_release_gate",
+                    "incident_source_availability", "host_clock_synchronization",
+                    "public_audio_watchdog_health", "public_stream_release_gate",
                 )
             ],
             "artifacts": manifest, "evidence_directory": str(self.root),
@@ -47,17 +60,43 @@ class OperationalAcceptanceEvidenceTests(unittest.TestCase):
         result = verify_operational_acceptance(self.root)
         self.assertTrue(result["verified"])
         self.assertEqual(result["decision"], "GO")
-        self.assertEqual(len(result["artifacts"]), 8)
+        self.assertEqual(len(result["artifacts"]), 10)
 
     def test_no_go_bundle_can_be_integrity_verified(self):
         self.report["checks"][2]["ok"] = False
         self.report["decision"] = "NO_GO"
         self.report["ok"] = False
-        self.report["summary"] = {"passed": 7, "failed": 1, "total": 8}
+        self.report["summary"] = {"passed": 9, "failed": 1, "total": 10}
         self.write_report()
         result = verify_operational_acceptance(self.root)
         self.assertTrue(result["verified"])
         self.assertEqual(result["decision"], "NO_GO")
+
+    def test_missing_host_clock_evidence_is_rejected(self):
+        (self.root / "host-clock-sync.json").unlink()
+        with self.assertRaises(OSError):
+            verify_operational_acceptance(self.root)
+
+    def test_missing_watchdog_evidence_is_rejected(self):
+        (self.root / "public-audio-watchdog.json").unlink()
+        with self.assertRaises(OSError):
+            verify_operational_acceptance(self.root)
+
+    def test_clock_gate_must_match_clock_evidence(self):
+        path = self.root / "host-clock-sync.json"
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload["ok"] = False
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "clock synchronization check conflicts"):
+            verify_operational_acceptance(self.root)
+
+    def test_watchdog_gate_must_match_watchdog_evidence(self):
+        path = self.root / "public-audio-watchdog.json"
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload["stale"] = True
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "watchdog check conflicts"):
+            verify_operational_acceptance(self.root)
 
     def test_tampered_artifact_is_rejected(self):
         (self.root / "readiness.json").write_text('{"tampered":true}', encoding="utf-8")

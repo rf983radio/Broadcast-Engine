@@ -57,10 +57,15 @@ registry for India (`IN`).
    range, bounded JSON schema, schedule item timestamps, and Malayalam-only
    news language. Empty feeds are allowed; endpoint failures or malformed data
    stop the sequence.
-6. Only after all four public-facing gates pass, run the existing full
-   operational acceptance: host/runtime readiness, runtime rights enforcement,
-   fresh state and media backups, isolated recovery drills, operator audit-chain
-   integrity, incident source availability, and the full production release gate.
+6. Only after all four public-facing gates pass, run the full operational
+   acceptance. Its first local gate requires a synchronized host clock: systemd
+   must report `NTPSynchronized=yes`, or chrony must report a normal leap status
+   and an absolute measured offset within 0.5 seconds by default. It then checks
+   host/runtime readiness, runtime rights enforcement, fresh state and media
+   backups, isolated recovery drills, operator audit-chain integrity, incident
+   source availability, a fresh decoded-audio/silence watchdog snapshot, and the
+   full production release gate. Missing, malformed, stale or unhealthy evidence
+   blocks the release gate.
 7. Return one combined GO/NO_GO JSON result. The output omits private evidence
    directory paths and does not echo stream URLs or credentials.
 
