@@ -94,7 +94,7 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
 
     def test_content_governance_flag_is_mandatory(self):
         self.env_file.write_text(
-            self.env_file.read_text().replace("RF983_REQUIRE_CONTENT_GOVERNANCE=1\\n", "")
+            self.env_file.read_text().replace("RF983_REQUIRE_CONTENT_GOVERNANCE=1\n", "")
         )
         result = self.audit()
         self.assertFalse(result["ok"])
@@ -105,7 +105,7 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
 
     def test_media_integrity_probe_flag_is_mandatory(self):
         self.env_file.write_text(
-            self.env_file.read_text().replace("RF983_REQUIRE_MEDIA_PROBE=1\\n", "")
+            self.env_file.read_text().replace("RF983_REQUIRE_MEDIA_PROBE=1\n", "")
         )
         result = self.audit()
         self.assertFalse(result["ok"])
