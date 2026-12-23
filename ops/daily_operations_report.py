@@ -241,10 +241,11 @@ def audit_news_schedule_approval_binding(database: str | Path,
                             reasons.append("news_approval_audit_audio_review_missing")
                         elif event_details.get("audio_reviewer") != record["audio_reviewer"]:
                             reasons.append("news_approval_audit_audio_reviewer_mismatch")
-                        if event_details.get("scheduled_start") and _aware(event_details["scheduled_start"], "audit_scheduled_start") != approved_start:
-                            reasons.append("news_approval_audit_start_mismatch")
-                        if event_details.get("scheduled_end") and _aware(event_details["scheduled_end"], "audit_scheduled_end") != approved_end:
-                            reasons.append("news_approval_audit_end_mismatch")
+                        if isinstance(event_details, dict):
+                            if event_details.get("scheduled_start") and _aware(event_details["scheduled_start"], "audit_scheduled_start") != approved_start:
+                                reasons.append("news_approval_audit_start_mismatch")
+                            if event_details.get("scheduled_end") and _aware(event_details["scheduled_end"], "audit_scheduled_end") != approved_end:
+                                reasons.append("news_approval_audit_end_mismatch")
                     except (ValueError, TypeError, json.JSONDecodeError):
                         reasons.append("news_approval_audit_evidence_malformed")
                 if not record["expires_at"]:
