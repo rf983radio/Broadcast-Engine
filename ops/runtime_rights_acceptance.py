@@ -47,6 +47,7 @@ def audit_runtime_rights_configuration(
     unit_file: str | Path = "/etc/systemd/system/rf983-playout.service",
     *,
     rights_audit_fn=audit_rights,
+    content_governance_audit_fn=None,
     environment_loader=load_environment_file,
 ) -> dict:
     """Check the configured playout environment and all enabled asset rights."""
@@ -116,7 +117,8 @@ def audit_runtime_rights_configuration(
         if exec_ok else "effective ExecStart is missing, ambiguous, or does not invoke the RF983 playout engine",
     ))
 
-    protected_unset = {"RF983_REQUIRE_MEDIA_RIGHTS", "RF983_AUTOMATION_DB",
+    protected_unset = {"RF983_REQUIRE_MEDIA_RIGHTS", "RF983_REQUIRE_CONTENT_GOVERNANCE",
+                       "RF983_REQUIRE_MEDIA_PROBE", "RF983_AUTOMATION_DB",
                        "RF983_MEDIA_RIGHTS_REGISTRY", "RF983_MEDIA_RIGHTS_TERRITORY"}
     unset_ok = not any(
         token.split("=", 1)[0] in protected_unset for value in unset_variables
@@ -154,6 +156,20 @@ def audit_runtime_rights_configuration(
         "runtime_rights_enforcement_enabled", enabled,
         "RF983_REQUIRE_MEDIA_RIGHTS is explicitly enabled"
         if enabled else "RF983_REQUIRE_MEDIA_RIGHTS must be explicitly set to 1/true/yes/on",
+    ))
+
+    governance_enabled = values.get("RF983_REQUIRE_CONTENT_GOVERNANCE", "").strip().lower() in _TRUTHY
+    checks.append(_check(
+        "runtime_content_governance_enabled", governance_enabled,
+        "RF983_REQUIRE_CONTENT_GOVERNANCE is explicitly enabled"
+        if governance_enabled else "RF983_REQUIRE_CONTENT_GOVERNANCE must be explicitly set to 1/true/yes/on",
+    ))
+
+    media_probe_enabled = values.get("RF983_REQUIRE_MEDIA_PROBE", "").strip().lower() in _TRUTHY
+    checks.append(_check(
+        "runtime_media_probe_enabled", media_probe_enabled,
+        "RF983_REQUIRE_MEDIA_PROBE is explicitly enabled"
+        if media_probe_enabled else "RF983_REQUIRE_MEDIA_PROBE must be explicitly set to 1/true/yes/on",
     ))
 
     database_value = values.get("RF983_AUTOMATION_DB", "").strip()
@@ -209,6 +225,42 @@ def audit_runtime_rights_configuration(
         "broadcast_rights_clearance", structurally_valid,
         "every enabled catalogue asset has current broadcast permission for the configured territory"
         if structurally_valid else "rights audit failed, was unavailable, or did not clear every enabled asset",
+    ))
+
+    governance_report = None
+    if paths_configured and database_ok and governance_enabled and unit_ok and env_private and parsed_ok:
+        try:
+            if content_governance_audit_fn is None:
+                from content_governance import ContentGovernanceStore
+                governance_store = ContentGovernanceStore(
+                    database, values.get("RF983_MEDIA_ROOT", str(database.parent / "media")),
+                    initialize_schema=False,
+                )
+                governance_report = governance_store.audit_catalogue(territory=territory)
+            else:
+                governance_report = content_governance_audit_fn(database, territory=territory)
+        except Exception:
+            governance_report = None
+
+    governance_checked = (
+        governance_report.get("checked") if isinstance(governance_report, dict) else None
+    )
+    governance_failures = (
+        governance_report.get("failures") if isinstance(governance_report, dict) else None
+    )
+    governance_valid = (
+        isinstance(governance_report, dict)
+        and governance_report.get("ok") is True
+        and isinstance(governance_checked, int) and not isinstance(governance_checked, bool)
+        and governance_checked > 0
+        and isinstance(governance_failures, list) and not governance_failures
+        and isinstance(governance_report.get("checked_assets"), list)
+        and len(governance_report["checked_assets"]) == governance_checked
+    )
+    checks.append(_check(
+        "content_governance_catalogue_clearance", governance_valid,
+        "every enabled music/news item passed current Part 5 content, rights and editorial governance"
+        if governance_valid else "content-governance audit was unavailable, incomplete, or rejected one or more enabled assets",
     ))
     failed = sum(item["ok"] is False for item in checks)
     return {
