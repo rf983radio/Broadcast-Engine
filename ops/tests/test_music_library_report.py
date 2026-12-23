@@ -20,6 +20,9 @@ class MusicLibraryMetadataTests(unittest.TestCase):
         value.update(updates)
         return value
 
+    def codes(self, **updates):
+        return {item["code"] for item in validate_track_metadata(self.track(**updates))}
+
     def test_valid_malayalam_track_metadata(self):
         self.assertEqual(validate_track_metadata(self.track()), [])
 
@@ -31,27 +34,55 @@ class MusicLibraryMetadataTests(unittest.TestCase):
                     self.track(language=language, path=path)), [])
 
     def test_unknown_language_is_rejected(self):
-        findings = validate_track_metadata(self.track(language="kn"))
-        self.assertIn("unsupported_language", {item["code"] for item in findings})
+        self.assertIn("unsupported_language", self.codes(language="kn"))
+
+    def test_language_codes_must_be_canonical_lowercase(self):
+        self.assertIn("unsupported_language", self.codes(language="ML"))
 
     def test_language_directory_must_match_metadata(self):
-        findings = validate_track_metadata(self.track(language="ta"))
-        self.assertIn("language_path_conflict", {item["code"] for item in findings})
+        self.assertIn("language_path_conflict", self.codes(language="ta"))
 
-    def test_music_path_must_be_under_language_directory(self):
-        findings = validate_track_metadata(self.track(path="station-id/intro.mp3"))
-        self.assertIn("language_directory_mismatch", {item["code"] for item in findings})
+    def test_music_path_must_be_under_language_and_category_directories(self):
+        self.assertIn("language_directory_mismatch",
+                      self.codes(path="station-id/intro.mp3"))
+        self.assertIn("language_directory_mismatch",
+                      self.codes(path="music/ml/test.mp3"))
+
+    def test_category_directory_must_match_catalogue(self):
+        self.assertIn("category_path_conflict",
+                      self.codes(path="music/ml/devotional/test.mp3"))
+
+    def test_path_traversal_is_rejected(self):
+        for path in (
+            "music/ml/film/../../outside.mp3",
+            "music/ml/film/../outside.mp3",
+            "music//ml/film/test.mp3",
+            "music/ml/./film/test.mp3",
+            "music/ml/film/",
+        ):
+            with self.subTest(path=path):
+                self.assertIn("unsafe_music_path", self.codes(path=path))
+
+    def test_absolute_and_backslash_paths_are_rejected(self):
+        for path in (
+            "/var/lib/rf983/media/music/ml/film/test.mp3",
+            "music\\ml\\film\\test.mp3",
+            "music/ml/film/test.mp3\n",
+        ):
+            with self.subTest(path=path):
+                codes = self.codes(path=path)
+                self.assertTrue({"unsafe_music_path", "language_directory_mismatch"} & codes)
 
     def test_required_metadata_is_not_invented(self):
-        findings = validate_track_metadata(self.track(title="", artist=None, category=" "))
-        codes = {item["code"] for item in findings}
+        codes = self.codes(title="", artist=None, category=" ")
         self.assertTrue({"missing_title", "missing_artist", "missing_category"} <= codes)
 
     def test_duration_must_be_positive_integer(self):
         for duration in (0, -1, 1.5, True, None):
             with self.subTest(duration=duration):
-                findings = validate_track_metadata(self.track(duration_seconds=duration))
-                self.assertIn("invalid_duration", {item["code"] for item in findings})
+                self.assertIn("invalid_duration",
+                              {item["code"] for item in validate_track_metadata(
+                                  self.track(duration_seconds=duration))})
 
 
 if __name__ == "__main__":
