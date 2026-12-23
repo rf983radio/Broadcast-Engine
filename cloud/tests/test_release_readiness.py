@@ -39,6 +39,7 @@ class ReleaseReadinessTests(unittest.TestCase):
             info = tarfile.TarInfo("data/sample.txt")
             info.size = len(data)
             tar.addfile(info, io.BytesIO(data))
+        (root / "README.txt").write_text("RF983 CLOUD test backup metadata.\\n", encoding="utf-8")
         (root / "SHA256SUMS").write_text("\n".join(
             f"{hashlib.sha256((root / name).read_bytes()).hexdigest()}  {name}"
             for name in ("database.sql", "nextcloud-files.tar.gz")
