@@ -23,6 +23,7 @@ sudo -u rf983 -H bash -lc '
   . /etc/rf983/rf983.env
   set +a
   test -n "${RF983_PUBLIC_STREAM_URL:-}" || { echo "RF983_PUBLIC_STREAM_URL is required" >&2; exit 2; }
+  test -n "${RF983_PUBLIC_API_BASE_URL:-}" || { echo "RF983_PUBLIC_API_BASE_URL is required" >&2; exit 2; }
   test -n "${RF983_PUBLIC_WEBSITE_URL:-}" || { echo "RF983_PUBLIC_WEBSITE_URL is required" >&2; exit 2; }
   python3 /opt/rf983/Broadcast-Engine/ops/launch_acceptance.py \
     --site-root /var/www/rf983 \
@@ -32,7 +33,7 @@ sudo -u rf983 -H bash -lc '
 '
 ```
 
-Replace the website document root and the two public URLs with the real values
+Replace the website document root and all three public URLs with the real values
 for the RF983-controlled deployment. The stream URL must be identical in the
 website's `config.js` and `RF983_PUBLIC_STREAM_URL`. The protected environment must enable
 `RF983_REQUIRE_MEDIA_RIGHTS=1` and point to the private, owner-only rights
