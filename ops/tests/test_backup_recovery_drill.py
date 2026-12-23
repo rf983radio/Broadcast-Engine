@@ -165,6 +165,21 @@ class BackupRecoveryDrillTests(unittest.TestCase):
         self.assertNotIn(str(missing), rendered)
         self.assertIn("no production target was used", rendered)
 
+
+    def test_symlink_backup_artifact_is_rejected_before_restore(self):
+        linked = self.root / "linked-backup.zip"
+        try:
+            linked.symlink_to(self.bundle)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks unavailable")
+        report = run_recovery_drill(linked)
+        self.assertFalse(report["ok"])
+        restore_check = next(
+            item for item in report["checks"] if item["name"] == "isolated_restore"
+        )
+        self.assertFalse(restore_check["ok"])
+        self.assertIn("not a regular file", restore_check["detail"])
+
     def test_invalid_archive_is_reported_not_raised(self):
         invalid = self.root / "invalid.zip"
         invalid.write_text("not a zip", encoding="utf-8")
