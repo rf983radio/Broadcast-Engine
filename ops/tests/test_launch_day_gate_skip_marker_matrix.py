@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from launch_day_gate import validate_launch_report
+from launch_day_gate import REQUIRED_SECTION_CHECKS, validate_launch_report
 
 
 NOW = datetime(2026, 12, 26, 10, 0, tzinfo=timezone.utc)
@@ -18,13 +18,17 @@ GATES = {
 }
 
 
-def _section():
+def _section(section_name):
+    checks = [
+        {"name": name, "ok": True, "detail": "matrix fixture passed"}
+        for name in REQUIRED_SECTION_CHECKS[section_name]
+    ]
     return {
         "ok": True,
         "decision": "GO",
-        "summary": {"passed": 1, "failed": 0, "total": 1},
+        "summary": {"passed": len(checks), "failed": 0, "total": len(checks)},
         "checked_at": (NOW - timedelta(minutes=5)).isoformat(),
-        "checks": [{"name": "matrix_check", "ok": True, "detail": "matrix fixture passed"}],
+        "checks": checks,
     }
 
 
@@ -40,7 +44,7 @@ def _report():
             {"name": name, "ok": True, "detail": "matrix fixture passed"}
             for name in names
         ],
-        **{name: _section() for name in GATES},
+        **{name: _section(name) for name in GATES},
     }
 
 
@@ -63,10 +67,13 @@ class LaunchDaySkipMarkerMatrixTests(unittest.TestCase):
                 report[section_name]["skipped"] = True
                 report[section_name]["ok"] = False
                 report[section_name]["decision"] = "NO_GO"
+                for item in report[section_name]["checks"]:
+                    item["ok"] = False
                 report[section_name]["summary"] = {
-                    "passed": 0, "failed": 1, "total": 1,
+                    "passed": 0,
+                    "failed": len(report[section_name]["checks"]),
+                    "total": len(report[section_name]["checks"]),
                 }
-                report[section_name]["checks"][0]["ok"] = False
                 for check in report["checks"]:
                     if check["name"] == check_name:
                         check["ok"] = False
