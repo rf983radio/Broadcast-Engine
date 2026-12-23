@@ -80,7 +80,7 @@ First verify the backup without writing to the host:
 bash cloud/ops/verify-backup.sh /mnt/rf983-backups/rf983-cloud-YYYYMMDDTHHMMSSZ
 ```
 
-This verifies the exact expected checksum manifest, file types and permissions, backup age, SQL dump and archive checksums, and the tar archive's complete path/type/size policy. It rejects absolute paths, traversal, duplicate entries, symlinks, hardlinks, devices, FIFOs, unexpected top-level directories and oversized archives. It does not execute SQL or invoke Docker.
+This verifies the exact expected checksum manifest and directory contents (including the private README metadata file), file types and permissions, backup age, SQL dump and archive checksums, and the tar archive's complete path/type/size policy. It rejects absolute paths, traversal, duplicate entries, symlinks, hardlinks, devices, FIFOs, unexpected top-level directories and oversized archives. It does not execute SQL or invoke Docker.
 
 For an isolated staging rehearsal, choose a new absolute directory on a protected filesystem with an owner-only parent:
 
