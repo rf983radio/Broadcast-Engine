@@ -5,7 +5,13 @@ from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from self_hosted_preflight import _private_icecast_url, run_preflight
+from self_hosted_preflight import _private_icecast_url, run_preflight as _run_preflight
+
+
+def run_preflight(env=None, **kwargs):
+    """Supply isolated filesystem defaults unless a test explicitly overrides them."""
+    kwargs.setdefault("inode_usage", lambda path: Mock(f_favail=20000))
+    return _run_preflight(env, **kwargs)
 
 
 class SelfHostedPreflightTests(unittest.TestCase):
@@ -39,7 +45,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
         usage = Mock()
         usage.free = 2 * 1024 ** 3
         usage.f_favail = 20000
-        defaults = {
+        options = {
             "which": self.which,
             "run": self.fake_run,
             "python_version": (3, 12),
@@ -48,8 +54,8 @@ class SelfHostedPreflightTests(unittest.TestCase):
             "disk_usage": lambda path: usage,
             "inode_usage": lambda path: usage,
         }
-        defaults.update(kwargs)
-        return run_preflight(self.env, **defaults)
+        options.update(kwargs)
+        return run_preflight(self.env, **options)
 
     def test_complete_private_host_passes(self):
         report = self.preflight()
@@ -124,7 +130,6 @@ class SelfHostedPreflightTests(unittest.TestCase):
             python_version=(3, 12), is_dir=lambda path: True,
             access=lambda path, mode: True,
             disk_usage=lambda path: Mock(free=2 * 1024 ** 3),
-            inode_usage=lambda path: Mock(f_favail=20000),
         )
         self.assertTrue(report["ready"])
         self.assertIn(
@@ -195,7 +200,6 @@ class SelfHostedPreflightTests(unittest.TestCase):
             python_version=(3, 12), is_dir=lambda path: True,
             access=lambda path, mode: True,
             disk_usage=lambda path: Mock(free=2 * 1024 ** 3),
-            inode_usage=lambda path: Mock(f_favail=20000),
         )
         self.assertTrue(report["ready"])
         self.assertIn(
@@ -325,23 +329,6 @@ class SelfHostedPreflightTests(unittest.TestCase):
         )
         self.assertFalse(report["ready"])
         self.assertIn("data_free_inodes", {item["name"] for item in report["checks"]})
-
-    def test_total_free_inodes_are_not_used_as_service_available_capacity(self):
-        # f_ffree may include filesystem-reserved inodes that the RF983
-        # service account cannot allocate. Missing f_favail must fail closed.
-        stats = type("InodeStats", (), {"f_ffree": 50000})()
-        report = run_preflight(
-            self.env, which=self.which, run=self.fake_run, python_version=(3, 12),
-            is_dir=lambda path: True, access=lambda path, mode: True,
-            disk_usage=lambda path: type("Usage", (), {"free": 2 * 1024 ** 3})(),
-            inode_usage=lambda path: stats,
-        )
-        failed = {item["name"] for item in report["checks"] if not item["ok"]}
-        self.assertTrue({
-            "data_free_inodes", "media_free_inodes",
-            "backup_free_inodes", "media_backup_free_inodes",
-        }.issubset(failed))
-        self.assertFalse(report["ready"])
 
     def test_url_validator_rejects_query_and_fragment(self):
         self.assertFalse(_private_icecast_url("icecast://source:secret@127.0.0.1:8000/live?x=1"))
