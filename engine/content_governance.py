@@ -72,18 +72,54 @@ def _validate_metadata(asset_type: str, metadata: dict) -> None:
     unknown = set(metadata) - allowed
     if unknown:
         raise GovernanceError("unsupported metadata fields: " + ",".join(sorted(unknown)))
-    for field in ("title", "artist", "album", "genre", "subgenre", "isrc", "original_filename", "provenance"):
+    for field in ("title", "artist", "album", "genre", "subgenre", "isrc", "mood",
+                  "original_filename", "provenance", "codec", "container"):
         if field in metadata:
             _text(metadata[field], field, 500)
+    if "language" in metadata and (
+            not isinstance(metadata["language"], str) or
+            not re.fullmatch(r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*", metadata["language"])):
+        raise GovernanceError("language must be a valid BCP-47-style tag")
     languages = metadata.get("languages", [metadata["language"]] if "language" in metadata else None)
-    if languages is not None and (not isinstance(languages, list) or not languages or any(not isinstance(tag, str) or not re.fullmatch(r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*", tag) for tag in languages)):
+    if languages is not None and (not isinstance(languages, list) or not languages or any(
+            not isinstance(tag, str) or not re.fullmatch(
+                r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*", tag) for tag in languages)):
         raise GovernanceError("language/languages must contain valid BCP-47-style tags")
+    if "language" in metadata and "languages" in metadata and metadata["language"].casefold() not in {
+            tag.casefold() for tag in metadata["languages"]}:
+        raise GovernanceError("language must be included in languages when both are supplied")
+    if languages is not None and len({tag.casefold() for tag in languages}) != len(languages):
+        raise GovernanceError("languages must not contain duplicate tags")
     for field in ("duration_ms", "sample_rate", "channels", "release_year"):
         if field in metadata and (isinstance(metadata[field], bool) or not isinstance(metadata[field], int) or metadata[field] <= 0):
             raise GovernanceError(field + " must be a positive integer")
     for field in ("explicit", "clean_edit"):
         if field in metadata and not isinstance(metadata[field], bool):
             raise GovernanceError(field + " must be boolean")
+    if "energy" in metadata and (
+            isinstance(metadata["energy"], bool) or
+            not isinstance(metadata["energy"], (int, float)) or
+            not 0 <= metadata["energy"] <= 100):
+        raise GovernanceError("energy must be a number between 0 and 100")
+
+def _normalise_source_url(value: str) -> str:
+    """Canonicalise URL identity for duplicate detection without fetching it."""
+    parsed = urlsplit(value)
+    if parsed.scheme.lower() != "https" or not parsed.hostname:
+        raise GovernanceError("source_url must be HTTPS")
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise GovernanceError("source_url has an invalid port") from exc
+    host = parsed.hostname.encode("idna").decode("ascii").lower()
+    if port in (None, 443):
+        authority = host
+    else:
+        authority = f"{host}:{port}"
+    path = parsed.path or "/"
+    if path != "/":
+        path = path.rstrip("/") or "/"
+    return f"https://{authority}{path}?{parsed.query}"
 
 @dataclass(frozen=True)
 class Eligibility:
@@ -162,6 +198,12 @@ class ContentGovernanceStore:
               event_id TEXT PRIMARY KEY, event_type TEXT NOT NULL, entity_id TEXT NOT NULL,
               actor TEXT NOT NULL, occurred_at TEXT NOT NULL, details_json TEXT NOT NULL
             );
+            CREATE TRIGGER IF NOT EXISTS governance_audit_no_update
+            BEFORE UPDATE ON governance_audit
+            BEGIN SELECT RAISE(ABORT, 'governance audit is append-only'); END;
+            CREATE TRIGGER IF NOT EXISTS governance_audit_no_delete
+            BEFORE DELETE ON governance_audit
+            BEGIN SELECT RAISE(ABORT, 'governance audit is append-only'); END;
             """)
 
     def _media(self, relative_path: str) -> tuple[Path, str]:
@@ -191,6 +233,13 @@ class ContentGovernanceStore:
         item_id = _identifier(asset_id, "asset_id")
         now = _now()
         with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            duplicate = db.execute(
+                "SELECT asset_id FROM content_assets WHERE sha256=? ORDER BY asset_id LIMIT 1",
+                (digest,),
+            ).fetchone()
+            if duplicate:
+                raise GovernanceError("duplicate_media_sha256:" + duplicate["asset_id"])
             db.execute("""INSERT INTO content_assets
                 (asset_id,asset_type,media_path,sha256,metadata_json,state,created_at,updated_at)
                 VALUES(?,?,?,?,?,'quarantined',?,?)""",
@@ -209,11 +258,22 @@ class ContentGovernanceStore:
         digest = _text(evidence_sha256, "evidence_sha256", 64).lower()
         if not re.fullmatch(r"[0-9a-f]{64}", digest):
             raise GovernanceError("evidence_sha256 must be a 64-character SHA-256 hex digest")
-        uses, places = sorted(set(permitted_uses)), sorted({p.upper() for p in territories})
+        try:
+            raw_uses, raw_territories = list(permitted_uses), list(territories)
+        except TypeError as exc:
+            raise GovernanceError("permitted_uses and territories must be iterable values") from exc
+        if any(not isinstance(value, str) for value in raw_uses):
+            raise GovernanceError("permitted_uses must contain strings")
+        if any(not isinstance(value, str) for value in raw_territories):
+            raise GovernanceError("territories must contain ISO country-code strings")
+        uses = sorted(set(raw_uses))
+        places = sorted({value.upper() for value in raw_territories})
         if not uses or not set(uses).issubset(self.RIGHTS_USES):
             raise GovernanceError("permitted_uses contains an unsupported or missing use")
-        if not places or any(not re.fullmatch(r"[A-Z]{2}", p) for p in places):
+        if not places or any(not re.fullmatch(r"[A-Z]{2}", place) for place in places):
             raise GovernanceError("territories must contain ISO 3166-1 alpha-2 codes")
+        if not isinstance(restrictions, str) or len(restrictions) > 2000:
+            raise GovernanceError("restrictions must be a string up to 2000 characters")
         start, end = _aware(valid_from, "valid_from"), _aware(valid_until, "valid_until")
         if end <= start:
             raise GovernanceError("valid_until must be after valid_from")
@@ -344,15 +404,14 @@ class ContentGovernanceStore:
             candidate_host = parsed.hostname.lower()
             if candidate_host != source_host and not candidate_host.endswith("." + source_host):
                 raise GovernanceError("source_url host does not match the registered source domain")
-            duplicate = db.execute(
-                "SELECT news_id FROM news_items WHERE source_url=? LIMIT 1", (url,)
-            ).fetchone()
-            if not duplicate:
-                normalized = _normalise_headline(headline)
-                for existing in db.execute("SELECT news_id,headline_ml FROM news_items"):
-                    if _normalise_headline(existing["headline_ml"]) == normalized:
-                        duplicate = existing
-                        break
+            canonical_url = _normalise_source_url(url)
+            duplicate = None
+            normalized = _normalise_headline(headline)
+            for existing in db.execute("SELECT news_id,source_url,headline_ml FROM news_items"):
+                if (_normalise_source_url(existing["source_url"]) == canonical_url or
+                        _normalise_headline(existing["headline_ml"]) == normalized):
+                    duplicate = existing
+                    break
             if duplicate and (not correction_of or duplicate["news_id"] != correction_of):
                 raise GovernanceError("possible_duplicate:" + duplicate["news_id"])
             if correction_of and not db.execute(
@@ -470,6 +529,16 @@ class ContentGovernanceStore:
                         {"asset_id": None, "reason_codes": ["content_governance_schema_unavailable"]}]}
                 tracks = db.execute("SELECT id,path FROM tracks WHERE enabled=1 ORDER BY id").fetchall()
                 news = db.execute("SELECT id,media_path FROM news WHERE enabled=1 ORDER BY id").fetchall()
+                registered_assets = db.execute(
+                    "SELECT asset_id,sha256 FROM content_assets ORDER BY asset_id"
+                ).fetchall()
+                digest_counts: dict[str, int] = {}
+                for registered in registered_assets:
+                    digest_counts[registered["sha256"]] = digest_counts.get(registered["sha256"], 0) + 1
+                duplicate_asset_ids = {
+                    registered["asset_id"] for registered in registered_assets
+                    if digest_counts[registered["sha256"]] > 1
+                }
         except (sqlite3.Error, OSError):
             return {"ok": False, "checked": 0, "failures": [
                 {"asset_id": None, "reason_codes": ["automation_catalogue_unavailable"]}]}
@@ -485,13 +554,15 @@ class ContentGovernanceStore:
                 reasons.append("asset_not_registered")
             elif asset["media_path"] != track["path"]:
                 reasons.append("asset_path_mismatch")
+            if track["id"] in duplicate_asset_ids:
+                reasons.append("duplicate_media_sha256")
             item = {"asset_id": track["id"], "kind": "music", "reason_codes": list(dict.fromkeys(reasons))}
             checked.append(item)
             if item["reason_codes"]:
                 failures.append(item)
         for item in news:
             with self._connect() as db:
-                record = db.execute("""SELECT a.media_path FROM news_items n
+                record = db.execute("""SELECT a.asset_id,a.media_path FROM news_items n
                     JOIN content_assets a ON a.asset_id=n.asset_id WHERE n.news_id=?""",
                     (item["id"],)).fetchone()
             result = self.news_eligibility(item["id"], territory, checked_at.isoformat(),
@@ -501,6 +572,8 @@ class ContentGovernanceStore:
                 reasons.append("news_editorial_record_missing")
             elif record["media_path"] != item["media_path"]:
                 reasons.append("asset_path_mismatch")
+            elif record["asset_id"] in duplicate_asset_ids:
+                reasons.append("duplicate_media_sha256")
             checked_item = {"asset_id": item["id"], "kind": "news",
                             "reason_codes": list(dict.fromkeys(reasons))}
             checked.append(checked_item)

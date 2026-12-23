@@ -17,6 +17,9 @@ class ContentGovernanceTests(unittest.TestCase):
         self.media.mkdir()
         (self.media / "song.mp3").write_bytes(b"synthetic-audio-fixture")
         (self.media / "news.mp3").write_bytes(b"synthetic-news-fixture")
+        (self.media / "pending.mp3").write_bytes(b"synthetic-pending-fixture")
+        (self.media / "rejected.mp3").write_bytes(b"synthetic-rejected-fixture")
+        (self.media / "expired.mp3").write_bytes(b"synthetic-expired-fixture")
         self.store = ContentGovernanceStore(root / "state.sqlite3", self.media)
         self.now = datetime.now(timezone.utc).replace(microsecond=0)
         self.start = (self.now - timedelta(minutes=2)).isoformat()
@@ -43,7 +46,7 @@ class ContentGovernanceTests(unittest.TestCase):
                       self.store.eligibility(self.song["asset_id"], "IN", "on_demand").reason_codes)
 
     def test_pending_rights_never_eligible(self):
-        asset = self.store.register_asset("continuity", "song.mp3", {}, "operator")
+        asset = self.store.register_asset("continuity", "pending.mp3", {}, "operator")
         self.store.add_rights(asset["asset_id"], "Holder", "evidence/ref", self.evidence_hash,
             ["linear_radio"], ["IN"], self.start, self.end, "reviewer", status="pending")
         self.assertFalse(self.store.eligibility(asset["asset_id"], "IN", "linear_radio").eligible)
@@ -243,6 +246,98 @@ class ContentGovernanceTests(unittest.TestCase):
                 self.store.create_news_candidate(self.news_asset["asset_id"], "മലയാളം വാർത്ത",
                     "കേരളത്തിൽ പുതിയ അറിയിപ്പ് പ്രസിദ്ധീകരിച്ചു.", source, url, self.now.isoformat(),
                     "evidence/a", self.evidence_hash, self.now.isoformat())
+
+    def test_duplicate_media_sha256_is_rejected_at_registration(self):
+        with self.assertRaisesRegex(GovernanceError, "duplicate_media_sha256:" + self.song["asset_id"]):
+            self.store.register_asset("music", "song.mp3", {"language": "en"}, "operator", asset_id="duplicate-track")
+        with self.assertRaisesRegex(GovernanceError, "duplicate_media_sha256:" + self.song["asset_id"]):
+            self.store.register_asset("continuity", "song.mp3", {}, "operator", asset_id="duplicate-continuity")
+
+    def test_release_audit_flags_legacy_duplicate_media_hashes(self):
+        import sqlite3
+        duplicate_path = self.media / "legacy-copy.mp3"
+        duplicate_path.write_bytes(b"different-bytes-before-registry-corruption")
+        duplicate = self.store.register_asset("music", "legacy-copy.mp3", {}, "operator", asset_id="legacy-copy")
+        with sqlite3.connect(self.store.database) as db:
+            db.execute("CREATE TABLE tracks(id TEXT,path TEXT,enabled INTEGER)")
+            db.execute("CREATE TABLE news(id TEXT,media_path TEXT,enabled INTEGER)")
+            db.execute("INSERT INTO tracks VALUES(?,?,1)", (self.song["asset_id"], "song.mp3"))
+            db.execute("INSERT INTO tracks VALUES(?,?,1)", (duplicate["asset_id"], "legacy-copy.mp3"))
+            db.execute("UPDATE content_assets SET sha256=? WHERE asset_id=?",
+                       (self.song["sha256"], duplicate["asset_id"]))
+        report = self.store.audit_catalogue(at=self.now.isoformat())
+        self.assertFalse(report["ok"])
+        self.assertTrue(all("duplicate_media_sha256" in item["reason_codes"]
+                            for item in report["failures"] if item["asset_id"] in {self.song["asset_id"], duplicate["asset_id"]}))
+
+    def test_news_duplicate_source_url_is_canonicalised(self):
+        source, _, _ = self._news_source_and_candidate()
+        with self.assertRaisesRegex(GovernanceError, "possible_duplicate"):
+            self.store.create_news_candidate(self.news_asset["asset_id"], "വ്യത്യസ്ത വാർത്താ തലക്കെട്ട്",
+                "കേരളത്തിൽ പുതിയ അറിയിപ്പ് പ്രസിദ്ധീകരിച്ചു.", source,
+                "https://NEWS.EXAMPLE.ORG:443/releases/item-1/", self.now.isoformat(),
+                "evidence/canonical-duplicate", self.evidence_hash, self.now.isoformat())
+
+    def test_news_source_url_rejects_invalid_port(self):
+        source = self.store.register_news_source("Publisher", "https://news.example.org", "primary",
+            True, "permission reference", "reviewer", (self.now + timedelta(days=2)).isoformat())
+        with self.assertRaisesRegex(GovernanceError, "invalid port"):
+            self.store.create_news_candidate(self.news_asset["asset_id"], "മലയാളം വാർത്ത",
+                "കേരളത്തിൽ പുതിയ അറിയിപ്പ് പ്രസിദ്ധീകരിച്ചു.", source, "https://news.example.org:bad/a",
+                self.now.isoformat(), "evidence/bad-port", self.evidence_hash, self.now.isoformat())
+
+    def test_governance_audit_rejects_update_and_delete(self):
+        import sqlite3
+        with sqlite3.connect(self.store.database) as db:
+            event_id = db.execute("SELECT event_id FROM governance_audit LIMIT 1").fetchone()[0]
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "append-only"):
+                db.execute("UPDATE governance_audit SET actor='rewritten' WHERE event_id=?", (event_id,))
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "append-only"):
+                db.execute("DELETE FROM governance_audit WHERE event_id=?", (event_id,))
+        self.assertTrue(any(item["actor"] != "rewritten" for item in self.store.audit_events()))
+
+    def test_metadata_rejects_malformed_mood_codec_energy_and_language_combinations(self):
+        invalid = [
+            {"mood": 7},
+            {"codec": []},
+            {"energy": True},
+            {"energy": 101},
+            {"language": "en", "languages": ["ml"]},
+            {"language": 7},
+            {"languages": ["en", "EN"]},
+        ]
+        for metadata in invalid:
+            with self.subTest(metadata=metadata), self.assertRaises(GovernanceError):
+                self.store.register_asset("music", "news.mp3", metadata, "operator")
+
+    def test_rights_reject_malformed_use_territory_and_restrictions(self):
+        invalid = [
+            {"uses": None, "territories": ["IN"], "restrictions": ""},
+            {"uses": [None], "territories": ["IN"], "restrictions": ""},
+            {"uses": ["linear_radio"], "territories": [None], "restrictions": ""},
+            {"uses": ["linear_radio"], "territories": ["IN"], "restrictions": 7},
+        ]
+        for case in invalid:
+            with self.subTest(case=case), self.assertRaises(GovernanceError):
+                self.store.add_rights(self.song["asset_id"], "Holder", "evidence/ref",
+                    self.evidence_hash, case["uses"], case["territories"], self.start,
+                    self.end, "reviewer", restrictions=case["restrictions"])
+
+    def test_rejected_and_expired_rights_never_allow_playout(self):
+        rejected = self.store.register_asset("music", "rejected.mp3", {}, "operator")
+        self.store.add_rights(rejected["asset_id"], "Holder", "evidence/rejected",
+            self.evidence_hash, ["linear_radio"], ["IN"], self.start, self.end,
+            "reviewer", status="rejected")
+        self.assertFalse(self.store.eligibility(rejected["asset_id"], "IN", "linear_radio").eligible)
+        expired = self.store.register_asset("music", "expired.mp3", {}, "operator")
+        expired_start = (self.now - timedelta(days=3)).isoformat()
+        expired_end = (self.now - timedelta(days=1)).isoformat()
+        self.store.add_rights(expired["asset_id"], "Holder", "evidence/expired",
+            self.evidence_hash, ["linear_radio"], ["IN"], expired_start, expired_end,
+            "reviewer", status="approved")
+        result = self.store.eligibility(expired["asset_id"], "IN", "linear_radio")
+        self.assertFalse(result.eligible)
+        self.assertIn("no_current_matching_rights", result.reason_codes)
 
 if __name__ == "__main__":
     unittest.main()
