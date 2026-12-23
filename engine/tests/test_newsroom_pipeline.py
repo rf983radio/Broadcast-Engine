@@ -24,11 +24,10 @@ class BulletinPipelineTests(unittest.TestCase):
         self.now = now
         # Use a deterministic upcoming IST half-hour boundary.
         local = now.astimezone(timezone(timedelta(hours=5, minutes=30)))
-        minute = 30 if local.minute < 30 else 0
-        self.start = local.replace(minute=minute, second=0, microsecond=0)
-        if self.start <= local:
-            from datetime import timedelta as td
-            self.start += td(minutes=30)
+        if local.minute < 30:
+            self.start = local.replace(minute=30, second=0, microsecond=0)
+        else:
+            self.start = local.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
         self.end = self.start + timedelta(minutes=10)
         self.asset = self.store.register_asset("news", "bulletin.mp3", {"language": "ml"}, "operator")
         digest = hashlib.sha256(b"rights").hexdigest()
