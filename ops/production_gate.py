@@ -10,6 +10,7 @@ import json
 import math
 import os
 import re
+import re
 import stat
 import sys
 from datetime import datetime, timedelta, timezone
@@ -227,7 +228,7 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
                 isinstance(value, str)
                 and value == value.strip().lower()
                 and (
-                    (value.startswith("audio/") and len(value) > len("audio/"))
+                    bool(re.fullmatch(r"audio/[a-z0-9!#(value.startswith("audio/") and len(value) > len("audio/"))^_.+-]+", value))
                     or value in accepted_application_types
                 )
                 for value in content_types
