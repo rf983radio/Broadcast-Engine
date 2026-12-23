@@ -38,3 +38,25 @@ kernel counter, and can write only its private state under `/var/lib/rf983`.
 This is a static configuration audit. It does not query systemd, change unit
 files, enable/start services, test network exposure, decode audio, or certify
 public availability or uptime.
+
+
+## Effective public-watchdog sandbox verification
+
+The separate `effective_systemd_audit.py` command queries the properties of
+the units systemd has actually loaded, including drop-in overrides. For
+`rf983-watchdog.service`, it additionally requires the narrow network address
+families needed for HTTP(S), an empty capability and ambient-capability set,
+private devices, kernel/control-group/clock protections, hidden process
+details, PID-only procfs, namespace/SUID/realtime restrictions, locked
+personality, native syscall architecture and write/execute memory protection.
+
+The watchdog unit template carries the same restrictions. Its writable paths
+remain limited to `/var/lib/rf983` and `/var/log/rf983`. The effective audit
+must be run after `systemctl daemon-reload` and the approved unit installation;
+a stale or overridden loaded unit fails closed. The `ProtectProc` and
+`ProcSubset` settings require a sufficiently recent systemd (systemd 247 or
+newer). Do not weaken or remove these settings to silence an audit failure:
+confirm host compatibility and review the exact effective property instead.
+
+This change updates a unit template and an audit tool only. It does not install
+the template, reload systemd, restart the watchdog or alter a production host.
