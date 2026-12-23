@@ -10,7 +10,6 @@ import json
 import math
 import os
 import re
-import re
 import stat
 import sys
 from datetime import datetime, timedelta, timezone
@@ -123,6 +122,15 @@ def _count(value: Any, label: str) -> int:
     return value
 
 
+def _audio_media_type(value: Any) -> bool:
+    """Accept only normalized audio subtypes or the documented Ogg/octet types."""
+    if not isinstance(value, str) or value != value.strip().lower():
+        return False
+    if value in {"application/ogg", "application/x-ogg", "application/octet-stream"}:
+        return True
+    return re.fullmatch(r"audio/[a-z0-9][a-z0-9.+_-]*", value) is not None
+
+
 def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
                       max_age_hours: float = 24, min_soak_seconds: float = 300,
                       min_listeners: int = 2, min_audio_seconds: float = 20,
@@ -195,9 +203,7 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
         content_type = soak.get("content_type")
         if not isinstance(content_type, str) or not content_type or content_type != content_type.strip().lower():
             raise ValueError("stream content_type must be a normalized media type")
-        media_type = content_type.split(";", 1)[0]
-        accepted_application_types = {"application/ogg", "application/x-ogg", "application/octet-stream"}
-        audio_type_ok = (media_type.startswith("audio/") and len(media_type) > len("audio/")) or media_type in accepted_application_types
+        audio_type_ok = _audio_media_type(content_type)
         soak_ok = (
             soak.get("ok") is True and 200 <= status < 300 and audio_type_ok
             and received > 0 and reads > 0 and connections == 1
@@ -218,27 +224,10 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
         attempted = _count(listeners.get("attempted_listeners"), "attempted_listeners")
         succeeded = _count(listeners.get("successful_listeners"), "successful_listeners")
         content_types = listeners.get("content_types")
-        accepted_application_types = {
-            "application/ogg", "application/x-ogg", "application/octet-stream"
-        }
         valid_audio_types = (
             isinstance(content_types, list)
             and bool(content_types)
-            and all(
-                isinstance(value, str)
-                and value == value.strip().lower()
-                and (
-                    (
-                        value.startswith("audio/")
-                        and re.fullmatch(
-                            r"[a-z0-9][a-z0-9.+_-]*/[a-z0-9][a-z0-9.+_-]*",
-                            value,
-                        ) is not None
-                    )
-                    or value in accepted_application_types
-                )
-                for value in content_types
-            )
+            and all(_audio_media_type(value) for value in content_types)
             and len(content_types) == len(set(content_types))
         )
         listener_ok = (
