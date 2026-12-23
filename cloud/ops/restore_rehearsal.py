@@ -39,19 +39,49 @@ def _regular_file(path: Path, label: str) -> os.stat_result:
         info = path.lstat()
     except OSError as exc:
         raise BackupError(f"{label} is missing or unreadable.") from exc
-    if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
-        raise BackupError(f"{label} must be a regular file, not a link or special file.")
+    if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode) or info.st_nlink != 1:
+        raise BackupError(f"{label} must be a single-link regular file, not a link or special file.")
     if info.st_mode & 0o077:
         raise BackupError(f"{label} permissions are too broad; require owner-only access.")
     return info
 
 
+def _open_regular(path: Path, label: str):
+    """Open a private regular file without following a final-component symlink."""
+    try:
+        descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except OSError as exc:
+        raise BackupError(f"{label} could not be opened safely.") from exc
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_mode & 0o077:
+            raise BackupError(f"{label} changed or is not a private single-link regular file.")
+        return os.fdopen(descriptor, "rb")
+    except Exception:
+        os.close(descriptor)
+        raise
+
+
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
-    with path.open("rb") as stream:
+    with _open_regular(path, path.name) as stream:
         for chunk in iter(lambda: stream.read(CHUNK_BYTES), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _copy_private(source: Path, destination: Path, label: str) -> None:
+    with _open_regular(source, label) as input_stream:
+        descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL |
+                             getattr(os, "O_NOFOLLOW", 0), 0o600)
+        try:
+            with os.fdopen(descriptor, "wb") as output:
+                shutil.copyfileobj(input_stream, output, CHUNK_BYTES)
+                output.flush()
+                os.fsync(output.fileno())
+        except Exception:
+            destination.unlink(missing_ok=True)
+            raise
 
 
 def verify_backup(backup_dir: Path, max_age_hours: float = 26.0) -> dict[str, object]:
@@ -79,7 +109,8 @@ def verify_backup(backup_dir: Path, max_age_hours: float = 26.0) -> dict[str, ob
 
     entries: dict[str, str] = {}
     try:
-        lines = manifest.read_text(encoding="ascii").splitlines()
+        with _open_regular(manifest, "Checksum manifest") as stream:
+            lines = stream.read(MAX_MANIFEST_BYTES + 1).decode("ascii").splitlines()
     except (OSError, UnicodeError) as exc:
         raise BackupError("Checksum manifest cannot be decoded safely.") from exc
     for line in lines:
@@ -175,8 +206,8 @@ def _safe_target(target: Path) -> tuple[Path, Path]:
         raise BackupError("Staging parent path must not contain symbolic-link components.")
     if hasattr(os, "geteuid") and info.st_uid != os.geteuid():
         raise BackupError("Staging parent must be owned by the current operator.")
-    if info.st_mode & 0o022:
-        raise BackupError("Staging parent must not be group- or world-writable.")
+    if info.st_mode & 0o077:
+        raise BackupError("Staging parent must be owner-only; group/world access is not permitted.")
     return parent.resolve(strict=True), target
 
 
@@ -229,11 +260,9 @@ def stage_restore(backup_dir: Path, target: Path, max_age_hours: float = 26.0) -
 
     os.mkdir(destination, 0o700)
     try:
-        shutil.copyfile(backup["database"], destination / "database.sql")
-        os.chmod(destination / "database.sql", 0o600)
+        _copy_private(backup["database"], destination / "database.sql", "Database dump")
         if backup["audit"] is not None:
-            shutil.copyfile(backup["audit"], destination / "control-api-audit.jsonl")
-            os.chmod(destination / "control-api-audit.jsonl", 0o600)
+            _copy_private(backup["audit"], destination / "control-api-audit.jsonl", "Control API audit file")
         files_root = destination / "nextcloud-files"
         files_root.mkdir(mode=0o700)
         _extract_archive(backup["archive"], members, files_root)
