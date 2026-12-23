@@ -81,16 +81,16 @@ class AutomationTests(unittest.TestCase):
             "Next bulletin", "news.mp3", "2026-12-20T09:30:00+05:30", 600
         )
         before_first = self.store.due_items(
-            datetime(2026, 12, 20, 8, 59, 59, tzinfo=timezone.utc)
+            datetime(2026, 12, 20, 2, 59, 59, tzinfo=timezone.utc)
         )
         during_first = self.store.due_items(
-            datetime(2026, 12, 20, 9, 5, tzinfo=timezone.utc)
+            datetime(2026, 12, 20, 3, 35, tzinfo=timezone.utc)
         )
         during_second = self.store.due_items(
-            datetime(2026, 12, 20, 9, 35, tzinfo=timezone.utc)
+            datetime(2026, 12, 20, 4, 5, tzinfo=timezone.utc)
         )
         after_second = self.store.due_items(
-            datetime(2026, 12, 20, 9, 40, tzinfo=timezone.utc)
+            datetime(2026, 12, 20, 4, 10, tzinfo=timezone.utc)
         )
         self.assertNotIn(first, {item.id for item in before_first})
         self.assertEqual([item.id for item in during_first if item.kind == "news"], [first])
