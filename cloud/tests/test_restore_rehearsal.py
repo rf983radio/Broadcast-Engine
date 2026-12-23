@@ -5,6 +5,7 @@ from pathlib import Path
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from cloud.ops.restore_rehearsal import (
     BackupError, inspect_archive, stage_restore, verify_backup,
@@ -156,9 +157,33 @@ class RestoreRehearsalTests(unittest.TestCase):
             if os.name != "nt":
                 manifest.chmod(0o600)
             target = base / "partial"
-            # The staged archive is valid, so a successful extraction leaves no partial failure.
-            report = stage_restore(backup, target)
-            self.assertEqual(report["result"], "STAGED_FOR_ISOLATED_REHEARSAL")
+            with patch("cloud.ops.restore_rehearsal._extract_archive",
+                       side_effect=RuntimeError("simulated extraction failure")):
+                with self.assertRaisesRegex(RuntimeError, "simulated"):
+                    stage_restore(backup, target)
+            self.assertFalse(target.exists())
+
+    def test_rejects_archive_missing_required_data_roots(self):
+        with tempfile.TemporaryDirectory() as folder:
+            archive = Path(folder) / "incomplete.tar.gz"
+            make_archive(archive, [("config", None), ("data", None), ("custom_apps", None)])
+            with self.assertRaisesRegex(BackupError, "missing"):
+                inspect_archive(archive)
+
+    def test_rejects_archive_setuid_permissions(self):
+        with tempfile.TemporaryDirectory() as folder:
+            archive = Path(folder) / "unsafe.tar.gz"
+            with tarfile.open(archive, "w:gz") as tar:
+                for name in ("config", "data", "custom_apps", "themes"):
+                    item = tarfile.TarInfo(name + "/")
+                    item.type = tarfile.DIRTYPE
+                    tar.addfile(item)
+                item = tarfile.TarInfo("data/privileged")
+                item.mode = 0o4755
+                item.size = 1
+                tar.addfile(item, io.BytesIO(b"x"))
+            with self.assertRaisesRegex(BackupError, "setuid"):
+                inspect_archive(archive)
 
 
 if __name__ == "__main__":
