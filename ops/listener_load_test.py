@@ -199,6 +199,20 @@ def write_private_report(path: str | Path, report: dict) -> None:
                     component, os.O_RDONLY | directory_flag | nofollow_flag,
                     dir_fd=parent_fd,
                 )
+            except NotADirectoryError:
+                # On POSIX, O_DIRECTORY|O_NOFOLLOW may report ENOTDIR rather
+                # than ELOOP for a symlink to a directory. Inspect the entry
+                # without following it so callers receive the intended
+                # fail-closed symlink rejection.
+                try:
+                    component_info = os.stat(
+                        component, dir_fd=parent_fd, follow_symlinks=False
+                    )
+                except OSError:
+                    raise
+                if stat.S_ISLNK(component_info.st_mode):
+                    raise ValueError("report path must not contain symbolic links") from None
+                raise
             except FileNotFoundError:
                 try:
                     os.mkdir(component, mode=0o700, dir_fd=parent_fd)
