@@ -10,6 +10,7 @@ This checklist is intentionally fail-closed. A green local diagnostic is not pro
 - [ ] Reverse proxy is configured with explicit trusted proxy addresses; admin endpoints are not exposed.
 - [ ] `cloud/ops/preflight.py` passes on the deployment host.
 - [ ] All four Compose services (database, Redis, Nextcloud, cron) are running and healthy.
+- [ ] `cloud/ops/preflight.py` passes, including the immutable image audit; all four resolved service images use reviewed immutable SHA-256 digests and Nextcloud web/cron share one exact image reference.
 - [ ] Nextcloud setup is complete; unique admin credentials are held offline by the operator.
 - [ ] Upload, download, rename, delete, sharing and account-permission tests pass with non-sensitive test files.
 - [ ] External HTTPS and certificate checks pass from outside the host network.
@@ -26,6 +27,7 @@ This checklist is intentionally fail-closed. A green local diagnostic is not pro
 From the repository root on the host:
 
 ```sh
+python3 cloud/ops/compose_image_pin_audit.py --env-file cloud/.env
 python3 cloud/ops/preflight.py
 python3 cloud/ops/release_readiness.py \
   --local-url http://127.0.0.1:8088/status.php \
@@ -90,3 +92,6 @@ This is an operator attestation, not cryptographic proof that the restore steps
 occurred. Keep supporting logs and measurements privately; do not fabricate the
 report. The verifier binds it to the exact backup and enforces freshness/schema,
 but a human operator must still witness the isolated restore and approve RTO/RPO.
+
+
+The image pin audit must pass before `docker compose up -d` or systemd activation. Mutable tags such as `latest`, `apache`, `11.4` or `7.4-alpine` without a digest are not acceptable for production because a later pull could silently change the deployed bits. Use an explicit reviewed tag plus its immutable registry digest.
