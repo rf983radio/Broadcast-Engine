@@ -144,7 +144,7 @@ def audit_news_schedule_approval_binding(database: str | Path,
             db.row_factory = sqlite3.Row
             tables = {row[0] for row in db.execute(
                 "SELECT name FROM sqlite_master WHERE type='table'")}
-            required = {"news_items", "content_assets", "news_sources"}
+            required = {"news_items", "content_assets", "news_sources", "governance_audit"}
             if not required.issubset(tables):
                 return {"ok": False, "checked": 0,
                         "error": "news_governance_schedule_schema_unavailable",
@@ -160,18 +160,23 @@ def audit_news_schedule_approval_binding(database: str | Path,
                     JOIN content_assets a ON a.asset_id=n.asset_id
                     JOIN news_sources s ON s.source_id=n.source_id
                     WHERE n.news_id=?""", (item["id"],)).fetchone()
-                records[item["id"]] = record
+                approval_event = db.execute("""SELECT actor,occurred_at,details_json
+                    FROM governance_audit
+                    WHERE event_type='news.editorially_approved' AND entity_id=?
+                    ORDER BY occurred_at DESC LIMIT 1""", (item["id"],)).fetchone()
+                records[item["id"]] = (record, approval_event)
     except (sqlite3.Error, OSError):
         return {"ok": False, "checked": 0,
                 "error": "news_governance_schedule_read_failed",
                 "failures": [{"reason": "news_governance_schedule_read_failed"}]}
 
     for item in operational_news:
-        record = records.get(item["id"])
+        pair = records.get(item["id"])
         reasons = []
-        if record is None:
+        if pair is None or pair[0] is None:
             reasons.append("news_governance_approval_missing")
         else:
+            record, approval_event = pair
             try:
                 operational_start = _aware(item["start_at"], "news_start")
                 duration = item["duration_seconds"]
@@ -198,6 +203,8 @@ def audit_news_schedule_approval_binding(database: str | Path,
                     reviewed = _aware(record["editorially_verified_at"], "editorial_review")
                     if reviewed > checked_at:
                         reasons.append("news_editorial_review_timestamp_in_future")
+                    if reviewed > operational_start:
+                        reasons.append("news_editorial_review_after_scheduled_start")
                 if record["audio_reviewed"] != 1 or not record["audio_reviewer"]:
                     reasons.append("news_human_audio_review_missing")
                 elif record["editor"] and record["editor"].casefold() == record["audio_reviewer"].casefold():
@@ -218,6 +225,28 @@ def audit_news_schedule_approval_binding(database: str | Path,
                     retrieved = _aware(record["retrieved_at"], "news_retrieval")
                     if published > retrieved or retrieved > checked_at:
                         reasons.append("news_source_publication_or_retrieval_chronology_invalid")
+                    if record["editorially_verified_at"] and reviewed < retrieved:
+                        reasons.append("news_editorial_review_precedes_news_retrieval")
+                if approval_event is None:
+                    reasons.append("news_approval_audit_evidence_missing")
+                else:
+                    try:
+                        event_time = _aware(approval_event["occurred_at"], "news_approval_audit")
+                        event_details = json.loads(approval_event["details_json"])
+                        if approval_event["actor"] != record["editor"]:
+                            reasons.append("news_approval_audit_actor_mismatch")
+                        if event_time > operational_start:
+                            reasons.append("news_approval_audit_after_scheduled_start")
+                        if not isinstance(event_details, dict) or event_details.get("audio_reviewed") is not True:
+                            reasons.append("news_approval_audit_audio_review_missing")
+                        elif event_details.get("audio_reviewer") != record["audio_reviewer"]:
+                            reasons.append("news_approval_audit_audio_reviewer_mismatch")
+                        if event_details.get("scheduled_start") and _aware(event_details["scheduled_start"], "audit_scheduled_start") != approved_start:
+                            reasons.append("news_approval_audit_start_mismatch")
+                        if event_details.get("scheduled_end") and _aware(event_details["scheduled_end"], "audit_scheduled_end") != approved_end:
+                            reasons.append("news_approval_audit_end_mismatch")
+                    except (ValueError, TypeError, json.JSONDecodeError):
+                        reasons.append("news_approval_audit_evidence_malformed")
                 if not record["expires_at"]:
                     reasons.append("news_approval_expiry_missing")
                 else:
