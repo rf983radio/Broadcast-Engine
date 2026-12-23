@@ -99,6 +99,10 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
         self.assertTrue(self.readiness_arguments["require_separate_backup_filesystems"])
         self.assertEqual(self.readiness_arguments["state_backup_directory"], self.state)
         self.assertEqual(self.readiness_arguments["backup_directory"], self.media_backups)
+        self.assertEqual(self.readiness_arguments["storage_paths"]["media"], self.media)
+        self.assertEqual(self.readiness_arguments["process_env"]["RF983_MEDIA_ROOT"], str(self.media))
+        self.assertEqual(self.readiness_arguments["process_env"]["RF983_BACKUP_DIR"], str(self.state))
+        self.assertEqual(self.readiness_arguments["process_env"]["RF983_MEDIA_BACKUP_DIR"], str(self.media_backups))
 
     def test_missing_disaster_recovery_evidence_blocks_public_release(self):
         self.readiness = lambda **kwargs: {
