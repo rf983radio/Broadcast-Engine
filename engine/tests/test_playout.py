@@ -54,6 +54,53 @@ class PlayoutCommandTests(unittest.TestCase):
             with ProcessLock(lock_path):
                 self.assertTrue(lock_path.is_file())
 
+    def test_process_lock_rejects_symlink_without_touching_target(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / "important.txt"
+            target.write_text("do not modify", encoding="utf-8")
+            lock_path = root / "playout.lock"
+            lock_path.symlink_to(target)
+            with self.assertRaises(OSError):
+                with ProcessLock(lock_path):
+                    self.fail("symlink lock unexpectedly opened")
+            self.assertEqual(target.read_text(encoding="utf-8"), "do not modify")
+
+    def test_process_lock_rejects_hard_linked_lock_inode(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            original = root / "original"
+            original.write_text("unrelated data", encoding="utf-8")
+            lock_path = root / "playout.lock"
+            import os
+            os.link(original, lock_path)
+            with self.assertRaisesRegex(RuntimeError, "singly-linked regular file"):
+                with ProcessLock(lock_path):
+                    self.fail("hard-linked lock unexpectedly accepted")
+            self.assertEqual(original.read_text(encoding="utf-8"), "unrelated data")
+
+    def test_process_lock_restricts_existing_lock_permissions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            lock_path = Path(directory) / "playout.lock"
+            lock_path.write_text("old pid", encoding="ascii")
+            lock_path.chmod(0o644)
+            with ProcessLock(lock_path):
+                self.assertEqual(lock_path.stat().st_mode & 0o777, 0o600)
+
+    def test_process_lock_rejects_group_writable_lock_directory(self):
+        import os
+        if not hasattr(os, "geteuid"):
+            self.skipTest("POSIX ownership checks are required")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            root.chmod(0o770)
+            try:
+                with self.assertRaisesRegex(RuntimeError, "not group/world-writable"):
+                    with ProcessLock(root / "playout.lock"):
+                        self.fail("unsafe lock directory unexpectedly accepted")
+            finally:
+                root.chmod(0o700)
+
     def test_encoder_is_one_icecast_mp3_output(self):
         url = "icecast://source:secret@example.test:8000/live"
         command = encoder_command(url)
