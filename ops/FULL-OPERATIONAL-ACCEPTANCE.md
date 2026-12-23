@@ -12,7 +12,7 @@ For a longer public-stream acceptance window:
 sudo -u rf983 sh -c '. /etc/rf983/rf983.env; export STREAM_URL; python3 /opt/rf983/Broadcast-Engine/ops/full_operational_acceptance.py --soak-seconds 3600 --listeners 10 --audio-seconds 60'
 ```
 
-The command combines ten fail-closed local and live gates. Before running it, configure `RF983_CONTENT_EVIDENCE_ROOT` in the protected RF983 environment file to an absolute, owner-only directory containing the SHA-256-referenced rights/news source documents and the `source-permissions.json` manifest. The optional `RF983_SOURCE_PERMISSIONS_MANIFEST` selects a different manifest filename (relative to that evidence root); the default is `source-permissions.json`. The runtime `RF983_REQUIRE_MEDIA_PROBE=1` gate must also be enabled. Missing roots, missing manifest coverage, expired source permissions or evidence hash mismatches are NO_GO.
+Before running it, configure `RF983_CONTENT_EVIDENCE_ROOT` in the protected RF983 environment file to an absolute, owner-only directory containing the SHA-256-referenced rights/news source documents and the `source-permissions.json` manifest. The optional `RF983_SOURCE_PERMISSIONS_MANIFEST` selects a different manifest filename (relative to that evidence root); the default is `source-permissions.json`. The runtime `RF983_REQUIRE_MEDIA_PROBE=1` gate must also be enabled. Missing roots, missing manifest coverage, expired source permissions or evidence hash mismatches are NO_GO.
 
 The command combines ten fail-closed local and live gates. The host-clock check runs first; the public-stream release gate runs last and includes independent evidence checks, including the Part 5 full-catalogue content-governance and source-evidence provenance audits:
 
