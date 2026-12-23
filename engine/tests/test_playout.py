@@ -238,7 +238,7 @@ class PlayoutCommandTests(unittest.TestCase):
             def poll(self): return None
         with patch("playout.os.set_blocking") as set_blocking:
             with self.assertRaisesRegex(ValueError, "complete stereo PCM frames"):
-                write_encoder_chunk(Encoder(), b"\\x01\\x02\\x03")
+                write_encoder_chunk(Encoder(), bytes([1, 2, 3]))
         set_blocking.assert_not_called()
 
     def test_encoder_exit_is_reported_without_waiting_for_timeout(self):
