@@ -102,6 +102,7 @@ def build_report(database: Path, media_root: Path, rights_registry: Path,
         codec = media.get("codec")
         sample_rate = media.get("sample_rate")
         channels = media.get("channels")
+        bit_rate = media.get("bit_rate")
         if codec:
             format_counts[codec] = format_counts.get(codec, 0) + 1
         if media.get("ok"):
@@ -117,6 +118,10 @@ def build_report(database: Path, media_root: Path, rights_registry: Path,
                 findings.append({"severity": "error", "code": "unsupported_channel_count",
                                  "track_id": str(track["id"]),
                                  "detail": "Music must be mono or stereo; multichannel assets require review."})
+            if codec in LOSSY_CODECS and (not isinstance(bit_rate, int) or not 96000 <= bit_rate <= 320000):
+                findings.append({"severity": "error", "code": "unsupported_bit_rate",
+                                 "track_id": str(track["id"]),
+                                 "detail": "Lossy source bitrate must be measurable and between 96 and 320 kbit/s."})
         track_rows.append({
             "track_id": str(track["id"]),
             "title": track.get("title"),
@@ -129,8 +134,10 @@ def build_report(database: Path, media_root: Path, rights_registry: Path,
             "codec": codec,
             "sample_rate": sample_rate,
             "channels": channels,
+            "bit_rate": bit_rate,
             "technical_ok": bool(media.get("ok")) and codec in SUPPORTED_CODECS
-                and sample_rate in SUPPORTED_SAMPLE_RATES and channels in (1, 2),
+                and sample_rate in SUPPORTED_SAMPLE_RATES and channels in (1, 2)
+                and (codec not in LOSSY_CODECS or (isinstance(bit_rate, int) and 96000 <= bit_rate <= 320000)),
         })
 
     findings.extend(catalogue.get("findings", []))
