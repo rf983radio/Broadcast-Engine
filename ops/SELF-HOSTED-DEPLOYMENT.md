@@ -172,6 +172,16 @@ directories. It rejects symlinked paths and never prints secret values. It
 makes no changes; fix failures manually and rerun it. See
 [Host secret and permission audit](HOST-SECRET-PERMISSION-AUDIT.md).
 
+## Mandatory separate-filesystem backup gate
+
+Before any production activation, run the strict storage acceptance command as the RF983 service account:
+
+```sh
+sudo -u rf983 python3 /opt/rf983/Broadcast-Engine/ops/storage_layout_audit.py --require-separated-backups --json
+```
+
+The state backup destination must be on a different filesystem from `/var/lib/rf983`, and the media backup destination must be on a different filesystem from the media source. A second directory, bind mount or Docker volume backed by the same filesystem is not sufficient. The check compares filesystem device IDs; it does not prove that the second filesystem is physically off-host, encrypted, independently powered, or recoverable. Those require operator-confirmed hardware topology and a successful isolated restore rehearsal. A strict-gate failure blocks production activation.
+
 ## Recovery and release evidence
 
 The host installs a daily state-backup timer and a separate weekly media-backup timer. Media archives are written to RF983-controlled local storage and verified with per-file SHA-256 checksums. They are separate from the JSON/SQLite state bundle and are not off-host disaster recovery. See [Backup and recovery](BACKUP_RECOVERY.md) for safe verification and restore steps.
