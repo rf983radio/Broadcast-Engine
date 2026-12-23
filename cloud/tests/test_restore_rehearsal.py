@@ -48,6 +48,7 @@ def make_backup(root: Path, archive_members=None) -> Path:
     lines = []
     for name in ("database.sql", "nextcloud-files.tar.gz"):
         lines.append(f"{hashlib.sha256((root / name).read_bytes()).hexdigest()}  {name}")
+    (root / "README.txt").write_text("RF983 CLOUD test backup metadata.\\n", encoding="utf-8")
     manifest = root / "SHA256SUMS"
     manifest.write_text("\n".join(lines) + "\n", encoding="ascii")
     if os.name != "nt":
