@@ -28,7 +28,7 @@ DEFAULT_READ_BYTES = 4096
 MAX_READ_BYTES = 1024 * 1024
 MAX_TIMEOUT_SECONDS = 60
 MAX_REDIRECTS = 3
-_AUDIO_APPLICATION_TYPES = {"application/ogg", "application/x-ogg", "application/octet-stream"}
+_AUDIO_APPLICATION_TYPES = {"application/ogg", "application/x-ogg"}
 
 
 def _validate_https_stream_url(url: str) -> tuple[str, str, int]:
@@ -60,7 +60,9 @@ def _validated_audio_content_type(headers) -> str:
     raw = headers.get("Content-Type", "")
     if not isinstance(raw, str):
         raise ValueError("listener response has no valid Content-Type")
-    media_type = raw.split(";", 1)[0].strip().lower()
+    if raw != raw.strip() or raw != raw.lower() or ";" in raw:
+        raise ValueError("listener response Content-Type must be a normalized media type without parameters")
+    media_type = raw
     valid_audio = (
         media_type.startswith("audio/")
         and re.fullmatch(r"[a-z0-9][a-z0-9.+_-]*/[a-z0-9][a-z0-9.+_-]*", media_type) is not None
