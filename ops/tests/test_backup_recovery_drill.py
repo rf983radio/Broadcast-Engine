@@ -7,6 +7,7 @@ import unittest
 import zipfile
 import tarfile
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backup_bundle import create_bundle
@@ -103,7 +104,7 @@ class BackupRecoveryDrillTests(unittest.TestCase):
             with Path(bundle).open("ab") as stream:
                 stream.write(b"unexpected-source-change")
 
-        with unittest.mock.patch.object(
+        with patch.object(
             backup_recovery_drill, "restore_bundle", side_effect=restore_then_mutate
         ):
             report = run_recovery_drill(self.bundle)
