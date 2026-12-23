@@ -1,0 +1,121 @@
+import hashlib
+import json
+import sqlite3
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from content_evidence_preflight import run_preflight
+
+
+class ContentEvidencePreflightTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.evidence = self.root / "evidence"
+        self.evidence.mkdir()
+        self.db = self.root / "governance.sqlite3"
+        self.now = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
+        self.rights_bytes = b"actual licence evidence"
+        self.news_bytes = b"actual news source capture"
+        self.source_bytes = b"written source permission"
+        for name, data in (("rights.pdf", self.rights_bytes), ("news.html", self.news_bytes),
+                           ("source-permission.pdf", self.source_bytes)):
+            (self.evidence / name).write_bytes(data)
+        with sqlite3.connect(self.db) as db:
+            db.executescript("""
+                CREATE TABLE content_rights(rights_id TEXT,asset_id TEXT,evidence_ref TEXT,evidence_sha256 TEXT,status TEXT);
+                CREATE TABLE news_items(news_id TEXT,evidence_ref TEXT,evidence_sha256 TEXT);
+                CREATE TABLE news_sources(source_id TEXT,publisher TEXT,identity_verified INTEGER,review_expires_at TEXT,enabled INTEGER);
+                INSERT INTO content_rights VALUES('r1','a1','rights.pdf','%s','approved');
+                INSERT INTO news_items VALUES('n1','news.html','%s');
+                INSERT INTO news_sources VALUES('s1','Publisher',1,'2027-01-01T00:00:00+00:00',1);
+            """ % (hashlib.sha256(self.rights_bytes).hexdigest(), hashlib.sha256(self.news_bytes).hexdigest()))
+        self.manifest = {
+            "schema_version": 1,
+            "sources": [{
+                "source_id": "s1", "evidence_ref": "source-permission.pdf",
+                "evidence_sha256": hashlib.sha256(self.source_bytes).hexdigest(),
+                "reviewer": "source-rights-reviewer",
+                "reviewed_at": "2026-12-20T10:00:00+00:00",
+                "valid_until": "2027-01-01T00:00:00+00:00"
+            }]
+        }
+        (self.evidence / "source-permissions.json").write_text(json.dumps(self.manifest), encoding="utf-8")
+
+    def run_check(self):
+        return run_preflight(self.db, self.evidence, at=self.now.isoformat())
+
+    def test_matching_rights_news_and_source_evidence_pass(self):
+        report = self.run_check()
+        self.assertTrue(report["ok"])
+        self.assertEqual(report["counts"]["rights_records"], 1)
+        self.assertEqual(report["counts"]["news_records"], 1)
+        self.assertEqual(report["counts"]["enabled_sources"], 1)
+        self.assertFalse(report["broadcast_authorized"])
+
+    def test_rights_evidence_tampering_blocks(self):
+        (self.evidence / "rights.pdf").write_bytes(b"tampered")
+        report = self.run_check()
+        self.assertFalse(report["ok"])
+        self.assertIn("evidence_sha256_mismatch", [x.get("reason") for x in report["failures"]])
+
+    def test_missing_news_evidence_blocks(self):
+        (self.evidence / "news.html").unlink()
+        self.assertFalse(self.run_check()["ok"])
+
+    def test_symlinked_evidence_is_rejected(self):
+        target = self.root / "outside.pdf"
+        target.write_bytes(self.rights_bytes)
+        (self.evidence / "rights.pdf").unlink()
+        (self.evidence / "rights.pdf").symlink_to(target)
+        self.assertIn("evidence_symlink_forbidden", [x.get("reason") for x in self.run_check()["failures"]])
+
+    def test_path_traversal_is_rejected(self):
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE content_rights SET evidence_ref='../outside.pdf'")
+        self.assertIn("evidence_reference_unsafe_path", [x.get("reason") for x in self.run_check()["failures"]])
+
+    def test_unverified_source_identity_blocks(self):
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE news_sources SET identity_verified=0")
+        self.assertIn("source_identity_not_verified", [x.get("reason") for x in self.run_check()["failures"]])
+
+    def test_missing_source_permission_manifest_entry_blocks(self):
+        self.manifest["sources"] = []
+        (self.evidence / "source-permissions.json").write_text(json.dumps(self.manifest), encoding="utf-8")
+        self.assertIn("source_permission_manifest_coverage_mismatch", self.run_check()["error"])
+
+    def test_expired_source_permission_blocks(self):
+        self.manifest["sources"][0]["valid_until"] = "2026-12-22T00:00:00+00:00"
+        (self.evidence / "source-permissions.json").write_text(json.dumps(self.manifest), encoding="utf-8")
+        self.assertIn("source_permission_not_current", self.run_check()["error"])
+
+    def test_source_permission_digest_mismatch_blocks(self):
+        self.manifest["sources"][0]["evidence_sha256"] = "0" * 64
+        (self.evidence / "source-permissions.json").write_text(json.dumps(self.manifest), encoding="utf-8")
+        self.assertIn("evidence_sha256_mismatch", [x.get("reason") for x in self.run_check()["failures"]])
+
+    def test_missing_database_and_schema_fail_closed(self):
+        self.assertFalse(run_preflight(self.root / "missing.sqlite3", self.evidence)["ok"])
+        empty = self.root / "empty.sqlite3"
+        empty.touch()
+        self.assertFalse(run_preflight(empty, self.evidence)["ok"])
+
+    def test_naive_review_timestamp_is_rejected(self):
+        self.manifest["sources"][0]["reviewed_at"] = "2026-12-20T10:00:00"
+        (self.evidence / "source-permissions.json").write_text(json.dumps(self.manifest), encoding="utf-8")
+        self.assertIn("timezone_missing", self.run_check()["error"])
+
+    def test_read_only_does_not_modify_database(self):
+        before = self.db.stat().st_mtime_ns
+        self.run_check()
+        self.assertEqual(before, self.db.stat().st_mtime_ns)
+
+
+if __name__ == "__main__":
+    unittest.main()
