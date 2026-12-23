@@ -61,15 +61,11 @@ def _validated_audio_content_type(headers) -> str:
     if not isinstance(raw, str):
         raise ValueError("listener response has no valid Content-Type")
     media_type = raw.split(";", 1)[0].strip().lower()
-    if not re.fullmatch(r"[a-z0-9!#    media_type = raw.split(";", 1)[0].strip().lower()
-    if not (media_type.startswith("audio/") or media_type in _AUDIO_APPLICATION_TYPES):
-        raise ValueError("listener response Content-Type is not an accepted audio media type")
-^_.+-]+/[a-z0-9!#    media_type = raw.split(";", 1)[0].strip().lower()
-    if not (media_type.startswith("audio/") or media_type in _AUDIO_APPLICATION_TYPES):
-        raise ValueError("listener response Content-Type is not an accepted audio media type")
-^_.+-]+", media_type):
-        raise ValueError("listener response Content-Type is malformed")
-    if not (media_type.startswith("audio/") or media_type in _AUDIO_APPLICATION_TYPES):
+    valid_audio = (
+        media_type.startswith("audio/")
+        and re.fullmatch(r"[a-z0-9][a-z0-9.+_-]*/[a-z0-9][a-z0-9.+_-]*", media_type) is not None
+    )
+    if not (valid_audio or media_type in _AUDIO_APPLICATION_TYPES):
         raise ValueError("listener response Content-Type is not an accepted audio media type")
     return media_type
 
