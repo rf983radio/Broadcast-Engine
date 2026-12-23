@@ -130,7 +130,7 @@ class NewsCadenceAuditTests(unittest.TestCase):
     def test_window_must_be_half_hour_aligned_and_bounded(self):
         with self.assertRaisesRegex(ValueError, "align"):
             audit_news_cadence([], "2026-12-26T18:01:00+05:30", END)
-        with self.assertRaisesRegex(ValueError, "seven days"):
+        with self.assertRaisesRegex(ValueError, "cannot_exceed_seven_days"):
             audit_news_cadence([], START, "2027-01-04T18:00:00+05:30")
         with self.assertRaises(ValueError):
             audit_news_cadence([], END, START)
