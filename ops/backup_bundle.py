@@ -12,6 +12,8 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+BACKUP_FILES = {"state.json", "automation.sqlite3", "manifest.json"}
+
 
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
@@ -34,6 +36,51 @@ def _sqlite_snapshot(source: Path, target: Path) -> None:
     finally:
         dst.close()
         src.close()
+
+
+def _verify_staged_bundle(path: Path, expected_manifest: dict) -> None:
+    """Read back the closed archive and verify its exact members and payload hashes."""
+    expected_names = BACKUP_FILES
+    try:
+        with zipfile.ZipFile(path, "r") as archive:
+            infos = archive.infolist()
+            names = [item.filename for item in infos]
+            if len(names) != len(expected_names) or set(names) != expected_names:
+                raise RuntimeError("staged backup has unexpected or missing archive members")
+            if any(item.is_dir() or item.flag_bits & 0x1 for item in infos):
+                raise RuntimeError("staged backup contains a directory or encrypted member")
+            bad_member = archive.testzip()
+            if bad_member is not None:
+                raise RuntimeError(f"staged backup CRC check failed: {bad_member}")
+            try:
+                stored_manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
+            except (UnicodeError, json.JSONDecodeError) as exc:
+                raise RuntimeError("staged backup manifest is unreadable") from exc
+            if stored_manifest != expected_manifest:
+                raise RuntimeError("staged backup manifest does not match the generated snapshot")
+            for name in ("state.json", "automation.sqlite3"):
+                metadata = expected_manifest["files"][name]
+                digest = hashlib.sha256()
+                size = 0
+                with archive.open(name, "r") as stream:
+                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                        digest.update(chunk)
+                        size += len(chunk)
+                if size != metadata["bytes"] or digest.hexdigest() != metadata["sha256"]:
+                    raise RuntimeError(f"staged backup payload verification failed: {name}")
+    except zipfile.BadZipFile as exc:
+        raise RuntimeError("staged backup is not a valid ZIP archive") from exc
+
+
+def _sync_directory(directory: Path) -> None:
+    """Persist the published directory entry on POSIX filesystems."""
+    if os.name != "posix":
+        return
+    descriptor = os.open(directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
 
 
 def create_bundle(state_file: Path, database_file: Path, destination: Path, keep: int = 14) -> Path:
@@ -76,7 +123,12 @@ def create_bundle(state_file: Path, database_file: Path, destination: Path, keep
                 archive.write(db_copy, "automation.sqlite3")
                 archive.writestr("manifest.json", json.dumps(manifest, indent=2) + "\n")
             os.chmod(temporary, 0o600)
+            with temporary.open("rb") as stream:
+                os.fsync(stream.fileno())
+            _verify_staged_bundle(temporary, manifest)
+            # Publish only after a complete read-back verification of the archive.
             os.replace(temporary, target)
+            _sync_directory(destination)
         finally:
             temporary.unlink(missing_ok=True)
 
