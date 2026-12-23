@@ -116,11 +116,15 @@ class AutomationAdminTests(unittest.TestCase):
         item = update_programme(self.store, self.programme_id, {"enabled": False})
         self.assertFalse(item["enabled"])
 
-    def test_news_update_preserves_malayalam_only(self):
+    def test_news_update_preserves_malayalam_and_bulletin_schedule_rules(self):
         item = update_news(self.store, self.news_id, {"title": "പുതിയ വാർത്ത"})
         self.assertEqual(item["language"], "ml")
         with self.assertRaises(AutomationError):
             update_news(self.store, self.news_id, {"language": "en"})
+        with self.assertRaisesRegex(AutomationError, "exactly 600 seconds"):
+            update_news(self.store, self.news_id, {"duration_seconds": 300})
+        with self.assertRaisesRegex(AutomationError, "at :00 or :30"):
+            update_news(self.store, self.news_id, {"start_at": "2026-12-20T10:15:00+05:30"})
 
     def test_delete_and_audit_history(self):
         delete_resource(self.store, "news", self.news_id)
