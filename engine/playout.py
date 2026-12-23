@@ -327,12 +327,15 @@ def validate_content_governance_for_playout(database: str | Path, media_root: st
 
 
 def should_preempt_for_news(current_decision, due_items) -> bool:
-    """Return true when newly due Malayalam news should interrupt current media."""
+    """Preempt an intro for due news; let every music item finish naturally.
+
+    Due news remains highest priority in the next-play planner. This in-item
+    preemption hook is intentionally narrower: it may stop an intro, but never
+    a music/fallback/programme item that could contain an active song. Once the
+    current media reaches EOF, the next planner decision can select the due news.
+    """
     next_news = next((item for item in due_items if item.kind == "news"), None)
-    return bool(
-        next_news is not None
-        and (current_decision.kind != "news" or current_decision.item_id != next_news.id)
-    )
+    return bool(next_news is not None and current_decision.kind == "intro")
 
 
 def should_record_failed_music_attempt(kind: str, output_bytes: int,
