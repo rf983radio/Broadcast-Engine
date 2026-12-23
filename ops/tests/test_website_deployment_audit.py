@@ -50,6 +50,21 @@ class WebsiteDeploymentAuditTests(unittest.TestCase):
         self.assertEqual(report["decision"], "GO")
         self.assertEqual(report["summary"]["failed"], 0)
 
+    def test_expected_source_revision_must_match_deployed_release_manifest(self):
+        self.assertTrue(audit_site(
+            self.root, expected_source_revision="a" * 40
+        )["ok"])
+        report = audit_site(
+            self.root, expected_source_revision="b" * 40
+        )
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["source_revision"], "a" * 40)
+        check = next(
+            item for item in report["checks"]
+            if item["name"] == "website_source_revision_alignment"
+        )
+        self.assertFalse(check["ok"])
+
     def test_expected_stream_url_must_match_public_player_config(self):
         self.assertTrue(audit_site(
             self.root, expected_stream_url="https://radio.rf983.in/stream"
