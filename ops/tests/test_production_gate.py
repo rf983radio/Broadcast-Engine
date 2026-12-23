@@ -26,7 +26,8 @@ class ProductionGateTests(unittest.TestCase):
             "soak": {"generated_at": stamp, "ok": True, "duration_seconds": 360, "bytes_received": 100000,
                      "http_status": 200, "content_type": "audio/mpeg", "connections": 1,
                      "read_operations": 25, "audio_decoded": False},
-            "listeners": {"generated_at": stamp, "ok": True, "attempted_listeners": 5, "successful_listeners": 5},
+            "listeners": {"generated_at": stamp, "ok": True, "attempted_listeners": 5, "successful_listeners": 5,
+                          "content_types": ["audio/mpeg"]},
             "media": {"generated_at": stamp, "total": 12, "passed": 12, "failed": 0},
             "rights": {"schema_version": 1, "generated_at": stamp, "territory": "IN", "ok": True,
                        "summary": {"enabled_assets": 12, "assets_with_rights_records": 12, "errors": 0, "warnings": 0},
@@ -344,6 +345,34 @@ class ProductionGateTests(unittest.TestCase):
         self.evidence["listeners"]["attempted_listeners"] = 5
         self.evidence["media"]["total"] = True
         self.assertFalse(self.evaluate()["checks"][4]["ok"])
+
+    def test_listener_evidence_requires_audio_media_types(self):
+        for invalid in (
+            None,
+            [],
+            ["text/html"],
+            ["application/json"],
+            ["audio/"],
+            ["AUDIO/MPEG"],
+            [" audio/mpeg"],
+            ["audio/mpeg", "audio/mpeg"],
+            ["audio/mpeg", None],
+            ["audio/mpeg", {}],
+            ["audio/mpeg", []],
+            ["audio//mpeg"],
+            ["audio/mpeg; charset=utf-8"],
+            ["audio/☃"],
+        ):
+            with self.subTest(content_types=invalid):
+                self.evidence["listeners"]["content_types"] = invalid
+                self.assertFalse(self.evaluate()["checks"][3]["ok"])
+
+        self.evidence["listeners"]["content_types"] = ["audio/mpeg"]
+        self.assertTrue(self.evaluate()["checks"][3]["ok"])
+        self.evidence["listeners"]["content_types"] = [
+            "audio/mpeg", "application/ogg"
+        ]
+        self.assertTrue(self.evaluate()["checks"][3]["ok"])
 
     def test_inconsistent_listener_and_media_counts_fail(self):
         self.evidence["listeners"]["successful_listeners"] = 6

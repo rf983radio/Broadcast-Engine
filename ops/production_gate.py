@@ -10,6 +10,7 @@ import json
 import math
 import os
 import re
+import re
 import stat
 import sys
 from datetime import datetime, timedelta, timezone
@@ -216,8 +217,43 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
         _fresh(listeners.get("generated_at"), "listener smoke test", current, max_age)
         attempted = _count(listeners.get("attempted_listeners"), "attempted_listeners")
         succeeded = _count(listeners.get("successful_listeners"), "successful_listeners")
-        listener_ok = listeners.get("ok") is True and attempted >= min_listeners and succeeded == attempted
-        add("concurrent_listener_smoke", listener_ok, f"{succeeded}/{attempted} listener probes succeeded" if listener_ok else "listener smoke test failed or did not meet the minimum sample size")
+        content_types = listeners.get("content_types")
+        accepted_application_types = {
+            "application/ogg", "application/x-ogg", "application/octet-stream"
+        }
+        valid_audio_types = (
+            isinstance(content_types, list)
+            and bool(content_types)
+            and all(
+                isinstance(value, str)
+                and value == value.strip().lower()
+                and (
+                    (
+                        value.startswith("audio/")
+                        and re.fullmatch(
+                            r"[a-z0-9][a-z0-9.+_-]*/[a-z0-9][a-z0-9.+_-]*",
+                            value,
+                        ) is not None
+                    )
+                    or value in accepted_application_types
+                )
+                for value in content_types
+            )
+            and len(content_types) == len(set(content_types))
+        )
+        listener_ok = (
+            listeners.get("ok") is True
+            and attempted >= min_listeners
+            and succeeded == attempted
+            and valid_audio_types
+        )
+        add(
+            "concurrent_listener_smoke",
+            listener_ok,
+            f"{succeeded}/{attempted} listener probes succeeded with audio media types"
+            if listener_ok else
+            "listener smoke test failed, lacks valid audio media-type evidence, or did not meet the minimum sample size",
+        )
     except (TypeError, ValueError, OverflowError):
         add("concurrent_listener_smoke", False, "listener metrics or timestamp are invalid")
 
