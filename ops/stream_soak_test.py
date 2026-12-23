@@ -24,7 +24,7 @@ from typing import Callable
 from urllib.parse import urlsplit
 
 READ_BYTES = 8192
-_AUDIO_APPLICATION_TYPES = {"application/ogg", "application/x-ogg", "application/octet-stream"}
+_AUDIO_APPLICATION_TYPES = {"application/ogg", "application/x-ogg"}
 DEFAULT_MIN_KBIT_S = 16.0
 
 
