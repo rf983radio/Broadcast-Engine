@@ -48,7 +48,13 @@ even one published bulletin is missing. It also rejects multiple bulletin IDs
 occupying the same half-hour slot. This independently checks the public feed
 rather than assuming the internal SQLite schedule is what listeners see.
 
-The public API check validates schedule metadata only. It does not establish
-that the bulletin audio is intelligible Malayalam, editorially approved,
-rights-cleared, or successfully decoded; those independent controls remain
-mandatory.
+The public API check validates schedule metadata only. It also compares the
+fresh public programme and news snapshots as UTC intervals and fails closed if
+any programme overlaps a Malayalam bulletin. If either endpoint fails its own
+contract, cross-feed acceptance is NO-GO rather than silently skipped.
+
+This does not establish that the bulletin audio is intelligible Malayalam,
+editorially approved, rights-cleared, or successfully decoded; those
+independent controls remain mandatory. The check compares the two public
+listener-facing feeds; it does not claim that either feed is identical to the
+internal SQLite database or prove actual playout.

@@ -22,7 +22,7 @@ Run `python3 ops/storage_layout_audit.py --json` before provisioning media
 or relying on local backups. The read-only audit checks data, media, SQLite
 parent and backup directories for availability, symlink components and free
 capacity. It reports ownership and permission metadata, and warns when source
-and backup directories share a filesystem. The database may be absent before
+and backup directories share a filesystem. Use `--require-separated-backups` for production acceptance; it fails if either backup pair shares a filesystem. The database may be absent before
 first startup, but its parent must exist. See
 [Persistent storage layout audit](STORAGE-LAYOUT-AUDIT.md). This does not
 write test files, verify archive contents or establish off-host recovery.

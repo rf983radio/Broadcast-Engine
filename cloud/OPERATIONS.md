@@ -18,6 +18,8 @@ The full preflight checks required values, rejects obvious placeholders, rejects
 
 Before a production release, run `python3 cloud/ops/preflight.py --production`. This resolves the Compose model to JSON and requires every service image to be referenced by an immutable `@sha256:` digest. The repository intentionally does not invent or commit upstream image digests: the operator must resolve, review and pin the exact versions for the target host before release. Production mode cannot be combined with `--skip-compose`. The command validates configuration only; it does not pull images, start services or deploy anything.
 
+The point-in-time release-readiness diagnostic also loads the same `cloud/.env` explicitly when inspecting Compose service state. It refuses to run that status command if the environment file is missing or is a symlink, and never includes secret values in its command arguments or status output.
+
 On Windows, run the full stack from WSL2. Keep the repository and Docker Compose working directory in WSL2. The permission check is skipped on native Windows because POSIX mode bits do not represent Windows ACLs; protect the env file with Windows account ACLs.
 
 ## Start and inspect
@@ -97,3 +99,18 @@ python3 cloud/ops/restore_rehearsal.py \
 The tool creates a new mode-0700 staging directory, copies the verified SQL dump and optional Control API audit JSONL with mode 0600, and extracts only regular files/directories into a normalized tree with owner-only permissions. It never follows archive links, imports SQL, starts containers, or writes to production. If staging fails, the incomplete staging tree is removed.
 
 The staging step is not a complete restore certification. Continue by creating a separate, empty RF983-controlled test deployment with the matching Nextcloud image/version, importing the SQL dump only into that test database, restoring the staged config/data/apps/themes, and running the documented Nextcloud repair and user/file-access checks. Record the tested backup identifier, software versions, start/end timestamps, operator, outcome and measured RTO/RPO. Do not connect the test instance to production storage, production database or public DNS. Do not delete or overwrite the source backup after the rehearsal.
+
+
+## Read-only host capacity audit
+
+Before production preparation, inspect every existing RF983-controlled storage mount used by the Cloud stack and check available host memory:
+
+```sh
+python3 cloud/ops/host_capacity_audit.py \
+  --path /var/lib/rf983-cloud \
+  --path /var/lib/docker \
+  --min-free-bytes 1073741824 \
+  --min-available-memory-bytes 1073741824
+```
+
+Repeat `--path` for each actual storage directory on the target host; replace the example paths with the real provisioned mount points. The audit is read-only, requires absolute existing directories, rejects symlinked and duplicate paths, reports free bytes and filesystem device IDs, and reads Linux `MemAvailable`. Missing paths or unavailable memory metrics fail closed. Thresholds are operator inputs, not a certified RF983 workload sizing profile. A passing result is only a point-in-time capacity observation: it does not benchmark disk/network throughput, establish redundancy, verify a separate backup device, or prove the host can sustain the radio's listener target. Run it on the actual host; repository CI cannot establish host capacity.

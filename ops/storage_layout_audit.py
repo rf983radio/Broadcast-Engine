@@ -40,9 +40,12 @@ def audit_storage_layout(
     paths: Mapping[str, str | Path] | None = None,
     *,
     min_free_bytes: int = 1024**3,
+    require_separate_backups: bool = False,
 ) -> dict:
     if isinstance(min_free_bytes, bool) or not isinstance(min_free_bytes, int) or min_free_bytes < 0:
         raise ValueError("minimum free bytes must be a non-negative integer")
+    if not isinstance(require_separate_backups, bool):
+        raise ValueError("separate-backup requirement must be boolean")
     configured = dict(DEFAULTS)
     if paths:
         unknown = set(paths) - set(DEFAULTS)
@@ -119,8 +122,8 @@ def audit_storage_layout(
         if left in reports and right in reports and devices[left] == devices[right]:
             checks.append({
                 "name": f"{left}_backup_filesystem_separation",
-                "ok": True, "warning": True,
-                "detail": "backup and source currently share a filesystem; host loss can affect both",
+                "ok": not require_separate_backups, "warning": not require_separate_backups,
+                "detail": ("backup and source share a filesystem; strict launch acceptance requires separate filesystems" if require_separate_backups else "backup and source currently share a filesystem; host loss can affect both"),
             })
 
     failed = sum(1 for item in checks if not item["ok"])
@@ -128,6 +131,7 @@ def audit_storage_layout(
     return {
         "schema_version": 1, "ready": failed == 0, "failed": failed,
         "warnings": warnings, "minimum_free_bytes": min_free_bytes,
+        "separate_backup_filesystems_required": require_separate_backups,
         "storage": reports, "checks": checks,
         "scope": (
             "read-only local path, permission metadata and free-capacity audit; "
@@ -142,11 +146,12 @@ def main() -> int:
     for role, default in DEFAULTS.items():
         parser.add_argument("--" + role.replace("_", "-"), default=default)
     parser.add_argument("--min-free-bytes", type=int, default=1024**3)
+    parser.add_argument("--require-separated-backups", action="store_true", help="fail if state or media backups share a filesystem with their source")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     paths = {role: getattr(args, role) for role in DEFAULTS}
     try:
-        report = audit_storage_layout(paths, min_free_bytes=args.min_free_bytes)
+        report = audit_storage_layout(paths, min_free_bytes=args.min_free_bytes, require_separate_backups=args.require_separated_backups)
     except ValueError as exc:
         print(f"RF983 storage audit failed: {exc}", file=sys.stderr)
         return 2

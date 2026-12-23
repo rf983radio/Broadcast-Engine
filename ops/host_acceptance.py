@@ -89,6 +89,12 @@ def _command_check(name: str, command: list[str], env: dict[str, str]) -> dict:
         return {"name":name,"ok":result.returncode == 0,"detail":"passed" if result.returncode == 0 else f"failed (exit {result.returncode})"}
     except (OSError, subprocess.SubprocessError): return {"name":name,"ok":False,"detail":"could not execute check"}
 
+def _configured_stream_url(env: dict[str, str], explicit: str | None = None) -> str:
+    """Prefer the documented public URL; retain STREAM_URL for legacy installs."""
+    requested = (explicit or "").strip()
+    return requested or (env.get("RF983_PUBLIC_STREAM_URL") or env.get("STREAM_URL") or "").strip()
+
+
 def build_report(env: dict[str, str] | None = None, *, control_url: str = "http://127.0.0.1:8783/health",
                  stream_url: str | None = None, require_audio: bool = False, max_status_age: int = 30) -> dict:
     env = dict(os.environ if env is None else env)
@@ -101,10 +107,10 @@ def build_report(env: dict[str, str] | None = None, *, control_url: str = "http:
     control_command = [sys.executable,str(ROOT/"ops"/"control_api_check.py"),"--url",control_url]
     if require_audio: control_command.append("--require-audio")
     checks.append(_command_check("control_api",control_command,env))
-    stream_url = (stream_url or env.get("STREAM_URL","")).strip()
+    stream_url = _configured_stream_url(env, stream_url)
     if stream_url:
         checks.append(_command_check("public_stream",[sys.executable,str(ROOT/"ops"/"stream_healthcheck.py")],{**env,"STREAM_URL":stream_url}))
-    else: checks.append({"name":"public_stream","ok":False,"detail":"STREAM_URL is not configured; public listener check not run"})
+    else: checks.append({"name":"public_stream","ok":False,"detail":"RF983_PUBLIC_STREAM_URL (or legacy STREAM_URL) is not configured; public listener check not run"})
     return {"ok":all(c["ok"] for c in checks),"generated_at":datetime.now(timezone.utc).isoformat(),"checks":checks}
 
 def main() -> int:
