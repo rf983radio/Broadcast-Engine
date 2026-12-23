@@ -35,7 +35,7 @@ class ExtendedStreamEvidenceTests(unittest.TestCase):
         self.assertFalse(result["checks"][0]["ok"])
 
     def test_short_or_partial_audio_decode_fails(self):
-        for duration in (3600, 80000):
+        for duration in (3600, 80000, 86399):
             with self.subTest(duration=duration):
                 soak, listeners, audio = reports()
                 audio["duration_decoded_seconds"] = duration
