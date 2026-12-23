@@ -31,7 +31,7 @@ class Part5LaunchReadinessTests(unittest.TestCase):
             "RF983_MEDIA_RIGHTS_TERRITORY": "IN",
         }
         self.patches = [
-            patch.object(readiness, "audit_rights", return_value={"ok": True, "summary": {"enabled_assets": 0}, "findings": []}),
+            patch.object(readiness, "audit_rights", return_value={"ok": True, "summary": {"enabled_assets": 1, "assets_with_rights_records": 1}, "findings": []}),
             patch.object(readiness, "run_preflight", return_value={"ok": True, "checked": 1, "failures": []}),
             patch.object(readiness, "build_expiry_report", return_value={"ok": True, "counts": {}}),
             patch.object(readiness, "run_evidence_preflight", return_value={"ok": True, "checks": [], "failures": []}),
@@ -51,6 +51,30 @@ class Part5LaunchReadinessTests(unittest.TestCase):
         self.assertTrue(report["part5_ready"])
         self.assertFalse(report["broadcast_authorized"])
         self.assertEqual(report["decision"], "PART5_CHECKS_PASSED_REQUIRES_WHOLE_PROJECT_APPROVAL")
+
+    def test_empty_enabled_catalogue_cannot_pass_part5_launch_readiness(self):
+        with patch.object(
+            readiness, "audit_rights",
+            return_value={"ok": True, "summary": {
+                "enabled_assets": 0, "assets_with_rights_records": 0
+            }, "findings": []},
+        ):
+            report = self.run_report()
+        self.assertFalse(report["part5_ready"])
+        self.assertFalse(report["checks"]["enabled_catalogue_coverage"]["ok"])
+        self.assertEqual(report["checks"]["enabled_catalogue_coverage"]["enabled_assets"], 0)
+        self.assertFalse(report["broadcast_authorized"])
+
+    def test_incomplete_enabled_catalogue_rights_coverage_blocks(self):
+        with patch.object(
+            readiness, "audit_rights",
+            return_value={"ok": True, "summary": {
+                "enabled_assets": 2, "assets_with_rights_records": 1
+            }, "findings": []},
+        ):
+            report = self.run_report()
+        self.assertFalse(report["part5_ready"])
+        self.assertFalse(report["checks"]["enabled_catalogue_coverage"]["ok"])
 
     def test_each_required_runtime_gate_is_mandatory(self):
         for key in ("RF983_REQUIRE_MEDIA_RIGHTS", "RF983_REQUIRE_CONTENT_GOVERNANCE", "RF983_REQUIRE_MEDIA_PROBE"):
