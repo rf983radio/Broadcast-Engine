@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 import json
 import math
 import os
+import re
 import stat
 import sys
 import tempfile
@@ -58,7 +59,14 @@ def _validated_content_type(headers) -> str:
     if not isinstance(raw, str):
         raise ValueError("stream response has no valid Content-Type")
     media_type = raw.split(";", 1)[0].strip().lower()
-    if not (media_type.startswith("audio/") or media_type in _AUDIO_APPLICATION_TYPES):
+    valid_audio = (
+        media_type.startswith("audio/")
+        and re.fullmatch(
+            r"[a-z0-9][a-z0-9.+_-]*/[a-z0-9][a-z0-9.+_-]*",
+            media_type,
+        ) is not None
+    )
+    if not (valid_audio or media_type in _AUDIO_APPLICATION_TYPES):
         raise ValueError("stream response Content-Type is not an accepted audio media type")
     return media_type
 
