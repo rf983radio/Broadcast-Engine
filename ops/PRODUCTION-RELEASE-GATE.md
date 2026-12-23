@@ -141,6 +141,11 @@ owned by that account and not writable by other users. Preserve the evidence
 directory on RF983-controlled storage; the integrity manifest detects later
 content changes but does not authenticate who created the reports.
 
+The concurrent-listener smoke-test report uses a pinned directory descriptor,
+rejects symlinked path components and unsafe existing targets, and is written
+with owner-only permissions through a flushed and fsynced temporary file before
+atomic replacement. The report path must be absolute and normalized.
+
 
 ## Ordered launch acceptance command
 

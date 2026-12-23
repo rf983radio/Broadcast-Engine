@@ -268,7 +268,7 @@ def verify_bundle(directory: Path) -> dict:
                 or any(code != 0 for code in step_codes.values())
             ):
                 raise EvidenceError(
-                    "GO decision must contain nine passing release checks, "
+                    "GO decision must contain exactly nine passing release checks, "
                     "a zero gate exit code, and nine successful producer exit statuses"
                 )
         elif gate_code == 0 or all_checks_pass:
