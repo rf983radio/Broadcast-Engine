@@ -94,6 +94,39 @@ class SelfHostedPreflightTests(unittest.TestCase):
         self.env["RF983_ICECAST_SOURCE_URL"] = "icecast://source:secret@radio.local:8000/live"
         self.assertTrue(self.preflight()["ready"])
 
+    def test_systemctl_checks_use_resolved_executable(self):
+        calls = []
+
+        def custom_which(name):
+            return f"/srv/rf983/bin/{name}"
+
+        def recording_run(args, **kwargs):
+            calls.append(args)
+            result = Mock()
+            result.returncode = 0
+            result.stdout = (
+                "yes" if "timedatectl" in args
+                else " A..... libmp3lame MP3 (MPEG audio layer 3)"
+            )
+            result.stderr = ""
+            return result
+
+        report = run_preflight(
+            self.env, which=custom_which, run=recording_run,
+            python_version=(3, 12), is_dir=lambda path: True,
+            access=lambda path, mode: True,
+            disk_usage=lambda path: Mock(free=2 * 1024 ** 3),
+        )
+        self.assertTrue(report["ready"])
+        self.assertIn(
+            ["/srv/rf983/bin/systemctl", "is-active", "--quiet", "icecast2"],
+            calls,
+        )
+        self.assertIn(
+            ["/srv/rf983/bin/systemctl", "is-enabled", "--quiet", "icecast2"],
+            calls,
+        )
+
     def test_icecast_service_must_be_enabled_for_boot(self):
         def active_but_disabled(args, **kwargs):
             result = Mock()
