@@ -31,6 +31,8 @@ python3 ops/part5_launch_readiness.py \
   --database /var/lib/rf983/automation.sqlite3 \
   --media-root /var/lib/rf983/media \
   --rights-registry /etc/rf983/media-rights.json \
+  --evidence-root /var/lib/rf983/content-evidence \\
+  --source-permissions-manifest source-permissions.json \\
   --territory IN \
   --within-days 14
 ```
