@@ -528,7 +528,7 @@ class ContentGovernanceStore:
                 failures.append(item)
         for item in news:
             with self._connect() as db:
-                record = db.execute("""SELECT a.media_path FROM news_items n
+                record = db.execute("""SELECT a.asset_id,a.media_path FROM news_items n
                     JOIN content_assets a ON a.asset_id=n.asset_id WHERE n.news_id=?""",
                     (item["id"],)).fetchone()
             result = self.news_eligibility(item["id"], territory, checked_at.isoformat(),
@@ -538,13 +538,8 @@ class ContentGovernanceStore:
                 reasons.append("news_editorial_record_missing")
             elif record["media_path"] != item["media_path"]:
                 reasons.append("asset_path_mismatch")
-            else:
-                with self._connect() as db:
-                    news_asset = db.execute(
-                        "SELECT asset_id FROM news_items WHERE news_id=?", (item["id"],)
-                    ).fetchone()
-                if news_asset and news_asset["asset_id"] in duplicate_asset_ids:
-                    reasons.append("duplicate_media_sha256")
+            elif record["asset_id"] in duplicate_asset_ids:
+                reasons.append("duplicate_media_sha256")
             checked_item = {"asset_id": item["id"], "kind": "news",
                             "reason_codes": list(dict.fromkeys(reasons))}
             checked.append(checked_item)
