@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, 'feat/rf983-cloud-*']
   pull_request:
-    branches: [main]
+    branches: [main, 'feat/public-malayalam-news-cadence-contract-*']
 
 permissions:
   contents: read
