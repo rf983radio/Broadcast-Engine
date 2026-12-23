@@ -158,6 +158,21 @@ def run_preflight(
         "host-owned Icecast service is active" if active
         else "icecast2 system service is not active")
 
+    if binaries["systemctl"]:
+        try:
+            enabled_result = run(
+                [binaries["systemctl"], "is-enabled", "--quiet", "icecast2"],
+                capture_output=True, text=True, timeout=5, check=False,
+            )
+            enabled = enabled_result.returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            enabled = False
+    else:
+        enabled = False
+    add("icecast_service_enabled", enabled,
+        "host-owned Icecast service is enabled for boot" if enabled
+        else "icecast2 system service is not enabled for boot")
+
     failed = sum(not item["ok"] for item in checks)
     return {"ready": failed == 0, "failed": failed, "checks": checks,
             "scope": "local host readiness only; not a public-stream or uptime certification"}
