@@ -4,7 +4,7 @@ ops/content_evidence_preflight.py verifies that the evidence bytes recorded by t
 
 ## Required evidence layout
 
-The evidence root must be a real directory, not a symlink. Every evidence_ref in content_rights and news_items is a relative path beneath that root. Absolute paths, traversal, symlink components, non-regular files, empty files and files larger than 50 MiB are rejected.
+The evidence root and every nested evidence directory must be owned by the RF983 service/operator account and have owner-only permissions (no group/world access). The verifier walks directories using descriptor-relative no-follow opens; it rejects symlinked path components, hard-linked evidence files, non-regular files, group/world-accessible files, empty files and files larger than 50 MiB. Every evidence_ref in content_rights and news_items is a relative path beneath that root. Absolute paths and traversal are rejected.
 
 The root must also contain source-permissions.json (or the explicitly configured manifest name). Its schema is:
 
