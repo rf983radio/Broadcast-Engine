@@ -83,6 +83,14 @@ class AutomationTests(unittest.TestCase):
         due = self.store.due_items(datetime(2026, 12, 20, 10, 20, tzinfo=timezone(timedelta(hours=5, minutes=30))))
         self.assertNotIn("legacy", {item.id for item in due})
 
+    def test_suppressed_ineligible_news_allows_music_to_continue(self):
+        news_id = self.store.add_news("Pending review", "news.mp3", "2026-12-20T10:00:00+00:00", 600)
+        decision = self.store.next_decision(
+            self.playlist, datetime(2026, 12, 20, 10, 2, tzinfo=timezone.utc),
+            exclude_news_ids={news_id}, cooldown_tracks=0,
+        )
+        self.assertEqual(decision.kind, "music")
+
     def test_news_wins_over_programme(self):
         self.store.add_programme("Morning", "2026-12-20T09:00:00+00:00",
                                  "2026-12-20T11:00:00+00:00", "Asia/Kolkata", self.playlist)
