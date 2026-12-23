@@ -10,9 +10,13 @@ chmod 600 cloud/.env
 # Generate unique values locally; never paste secrets into chat or commit them.
 python3 cloud/ops/preflight.py --skip-compose
 python3 cloud/ops/preflight.py
+# Production release gate: all resolved images must be digest-pinned.
+python3 cloud/ops/preflight.py --production
 ```
 
-The full preflight checks required values, rejects obvious placeholders, rejects reused database/root passwords, checks Unix env-file permissions and asks Docker Compose to validate the configuration quietly. It does not contact or certify a production host.
+The full preflight checks required values, rejects obvious placeholders, rejects reused database/root passwords, rejects symlinked/non-regular/hard-linked env files, checks Unix env-file permissions and asks Docker Compose to validate the configuration quietly. It does not contact or certify a production host.
+
+Before a production release, run `python3 cloud/ops/preflight.py --production`. This resolves the Compose model to JSON and requires every service image to be referenced by an immutable `@sha256:` digest. The repository intentionally does not invent or commit upstream image digests: the operator must resolve, review and pin the exact versions for the target host before release. Production mode cannot be combined with `--skip-compose`. The command validates configuration only; it does not pull images, start services or deploy anything.
 
 On Windows, run the full stack from WSL2. Keep the repository and Docker Compose working directory in WSL2. The permission check is skipped on native Windows because POSIX mode bits do not represent Windows ACLs; protect the env file with Windows account ACLs.
 
