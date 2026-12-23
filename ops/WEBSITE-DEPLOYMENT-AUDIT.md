@@ -61,12 +61,15 @@ SOURCE_REVISION=$(git -C /opt/rf983/RF983-Radio rev-parse HEAD)
 python3 /opt/rf983/Broadcast-Engine/ops/website_release_manifest.py \
   --site-root /var/www/rf983 --write --source-revision "$SOURCE_REVISION"
 python3 /opt/rf983/Broadcast-Engine/ops/website_release_manifest.py \
-  --site-root /var/www/rf983 --verify
+  --site-root /var/www/rf983 --verify --expected-source-revision "$SOURCE_REVISION"
 ~~~
 
 The manifest records every regular file below the document root (except the
 manifest itself), its byte count and SHA-256 digest. Verification rejects
-missing, changed, extra, symlinked or unsafe files. Recreate the manifest only
+missing, changed, extra, symlinked or unsafe files, malformed/duplicate JSON
+fields, non-integer schema versions, invalid or future-dated timestamps, and a
+source SHA that differs from the approved release when `--expected-source-revision`
+is supplied. Recreate the manifest only
 for an intentional deployment update, then rerun the static deployment audit.
 The source revision is operator-supplied metadata: the manifest detects drift
 from the recorded snapshot, but is not a digital signature and does not prove

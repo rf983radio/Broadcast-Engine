@@ -31,6 +31,48 @@ class WebsiteReleaseManifestTests(unittest.TestCase):
         self.assertEqual(report["source_revision"], REVISION)
         self.assertEqual(report["file_count"], 2)
 
+    def _rewrite_manifest(self, mutate):
+        path = self.root / MANIFEST_NAME
+        document = json.loads(path.read_text(encoding="utf-8"))
+        mutate(document)
+        path.write_text(json.dumps(document), encoding="utf-8")
+
+    def test_rejects_boolean_float_and_string_schema_versions(self):
+        for value in (True, 1.0, "1", None):
+            with self.subTest(schema_version=value):
+                write_manifest(self.root, REVISION)
+                self._rewrite_manifest(lambda doc: doc.update(schema_version=value))
+                self.assertFalse(verify_manifest(self.root)["ok"])
+
+    def test_rejects_naive_malformed_and_future_generation_timestamps(self):
+        for value in ("not-a-date", "2026-12-23T10:00:00", "2999-01-01T00:00:00Z"):
+            with self.subTest(generated_at=value):
+                write_manifest(self.root, REVISION)
+                self._rewrite_manifest(lambda doc: doc.update(generated_at=value))
+                self.assertFalse(verify_manifest(self.root)["ok"])
+
+    def test_rejects_unknown_manifest_and_entry_fields(self):
+        write_manifest(self.root, REVISION)
+        self._rewrite_manifest(lambda doc: doc.update(unreviewed=True))
+        self.assertFalse(verify_manifest(self.root)["ok"])
+        write_manifest(self.root, REVISION)
+        self._rewrite_manifest(lambda doc: doc["files"][0].update(unreviewed=True))
+        self.assertFalse(verify_manifest(self.root)["ok"])
+
+    def test_rejects_duplicate_json_object_keys(self):
+        write_manifest(self.root, REVISION)
+        path = self.root / MANIFEST_NAME
+        encoded = path.read_text(encoding="utf-8")
+        encoded = encoded.replace('"schema_version": 1', '"schema_version": 1, "schema_version": 1', 1)
+        path.write_text(encoded, encoding="utf-8")
+        self.assertFalse(verify_manifest(self.root)["ok"])
+
+    def test_can_require_exact_approved_source_revision(self):
+        write_manifest(self.root, REVISION)
+        self.assertTrue(verify_manifest(self.root, REVISION)["ok"])
+        self.assertFalse(verify_manifest(self.root, "b" * 40)["ok"])
+        self.assertFalse(verify_manifest(self.root, "main")["ok"])
+
     def test_detects_modified_file(self):
         write_manifest(self.root, REVISION)
         (self.root / "index.html").write_text("<html>changed</html>", encoding="utf-8")
