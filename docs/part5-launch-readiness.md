@@ -37,7 +37,7 @@ python3 ops/part5_launch_readiness.py \
 
 Exit code 0 means the Part 5 checks passed at the instant of the audit.
 Exit code 1 means a required runtime switch, path/territory match, rights
-audit, content preflight, or expiry check failed. Upcoming expiry warnings
+audit, content preflight, evidence provenance, or expiry check failed. Upcoming expiry warnings
 are shown in the report; already-expired approvals block it. Save the JSON
 output in the private RF983 operations evidence directory.
 
