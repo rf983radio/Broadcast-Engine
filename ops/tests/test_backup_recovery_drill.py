@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backup_bundle import create_bundle
+import backup_recovery_drill
 from backup_recovery_drill import run_recovery_drill
 from media_backup import create_media_backup
 
@@ -42,6 +43,10 @@ class BackupRecoveryDrillTests(unittest.TestCase):
         self.assertTrue(report["ok"])
         self.assertEqual(report["scope"], "isolated_temporary_restore")
         self.assertEqual(report["summary"]["failed"], 0)
+        self.assertEqual(len(report["artifacts"]), 1)
+        self.assertEqual(report["artifacts"][0]["kind"], "state_database_zip")
+        self.assertEqual(len(report["artifacts"][0]["sha256"]), 64)
+        self.assertIn("source_artifacts_unchanged", {item["name"] for item in report["checks"]})
         names = {item["name"] for item in report["checks"]}
         self.assertEqual(names, {
             "isolated_restore",
@@ -88,6 +93,38 @@ class BackupRecoveryDrillTests(unittest.TestCase):
                 connection.execute("SELECT title FROM tracks WHERE id='track-1'").fetchone()[0],
                 original_title,
             )
+
+
+    def test_source_archive_mutation_during_drill_fails_closed(self):
+        real_restore = backup_recovery_drill.restore_bundle
+
+        def restore_then_mutate(bundle, state_target, database_target):
+            real_restore(bundle, state_target, database_target)
+            with Path(bundle).open("ab") as stream:
+                stream.write(b"unexpected-source-change")
+
+        with unittest.mock.patch.object(
+            backup_recovery_drill, "restore_bundle", side_effect=restore_then_mutate
+        ):
+            report = run_recovery_drill(self.bundle)
+        self.assertFalse(report["ok"])
+        check = next(
+            item for item in report["checks"]
+            if item["name"] == "source_artifacts_unchanged"
+        )
+        self.assertFalse(check["ok"])
+
+    def test_evidence_report_is_private_atomic_and_never_overwrites(self):
+        report = run_recovery_drill(self.bundle, self.media_bundle)
+        destination = self.root / "evidence" / "recovery.json"
+        backup_recovery_drill._write_json_report(report, destination)
+        self.assertEqual(destination.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(json.loads(destination.read_text(encoding="utf-8")), report)
+        with self.assertRaises(FileExistsError):
+            backup_recovery_drill._write_json_report(report, destination)
+        self.assertEqual(
+            list(destination.parent.glob(".rf983-recovery-report-*.tmp")), []
+        )
 
     def test_tampered_bundle_fails_closed(self):
         tampered = self.backups / "tampered.zip"
