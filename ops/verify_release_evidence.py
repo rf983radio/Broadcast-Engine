@@ -163,7 +163,7 @@ def verify_bundle(directory: Path) -> dict:
         )
         manifest = _decode_object(manifest_raw, "integrity-manifest.json")
         schema = manifest.get("schema_version")
-        if isinstance(schema, bool) or schema != 1:
+        if isinstance(schema, bool) or not isinstance(schema, int) or schema != 1:
             raise EvidenceError("unsupported integrity manifest schema")
         artifacts = manifest.get("artifacts")
         if not isinstance(artifacts, list) or len(artifacts) != len(EXPECTED):
@@ -208,7 +208,11 @@ def verify_bundle(directory: Path) -> dict:
         if manifest.get("decision") != decision_name:
             raise EvidenceError("manifest decision does not match decision report")
         gate_code = manifest.get("gate_exit_code")
-        if isinstance(gate_code, bool) or not isinstance(gate_code, int):
+        if (
+            isinstance(gate_code, bool)
+            or not isinstance(gate_code, int)
+            or not 0 <= gate_code <= 255
+        ):
             raise EvidenceError("manifest gate exit code is invalid")
 
         steps = manifest.get("steps")
@@ -220,37 +224,57 @@ def verify_bundle(directory: Path) -> dict:
             if not isinstance(step, dict) or not isinstance(step.get("name"), str):
                 raise EvidenceError("invalid producer status entry")
             code = step.get("exit_code")
-            if isinstance(code, bool) or not isinstance(code, int):
+            if (
+                isinstance(code, bool)
+                or not isinstance(code, int)
+                or not 0 <= code <= 255
+            ):
                 raise EvidenceError("invalid producer exit code")
             step_names.append(step["name"])
             step_codes[step["name"]] = code
         if set(step_names) != EXPECTED_STEPS or len(step_names) != len(set(step_names)):
             raise EvidenceError("manifest producer statuses are incomplete or duplicated")
 
+        if not isinstance(decision_name, str) or decision_name not in {"GO", "NO_GO"}:
+            raise EvidenceError("decision report must use the GO or NO_GO decision")
+        checks = decision.get("checks")
+        decision_schema = decision.get("schema_version")
+        if (
+            isinstance(decision_schema, bool)
+            or not isinstance(decision_schema, int)
+            or decision_schema != 3
+            or decision.get("ok") is not (decision_name == "GO")
+            or not isinstance(checks, list)
+            or len(checks) != len(REQUIRED_GO_CHECKS)
+            or any(
+                not isinstance(check, dict)
+                or not isinstance(check.get("name"), str)
+                or not isinstance(check.get("ok"), bool)
+                for check in checks
+            )
+            or {check["name"] for check in checks} != REQUIRED_GO_CHECKS
+            or len({check["name"] for check in checks}) != len(checks)
+        ):
+            raise EvidenceError(
+                "decision report must use schema 3, a consistent decision flag, "
+                "and exactly nine uniquely named boolean release checks"
+            )
+
+        all_checks_pass = all(check["ok"] is True for check in checks)
         if decision_name == "GO":
-            checks = decision.get("checks")
             if (
                 gate_code != 0
-                or decision.get("ok") is not True
-                or decision.get("schema_version") != 3
-                or not isinstance(checks, list)
-                or len(checks) != len(REQUIRED_GO_CHECKS)
-                or any(
-                    not isinstance(check, dict)
-                    or not isinstance(check.get("name"), str)
-                    or check.get("ok") is not True
-                    for check in checks
-                )
-                or {check["name"] for check in checks} != REQUIRED_GO_CHECKS
-                or len({check["name"] for check in checks}) != len(checks)
+                or not all_checks_pass
                 or any(code != 0 for code in step_codes.values())
             ):
                 raise EvidenceError(
-                    "GO decision must contain exactly nine passing release checks, "
+                    "GO decision must contain nine passing release checks, "
                     "a zero gate exit code, and nine successful producer exit statuses"
                 )
-        elif gate_code == 0:
-            raise EvidenceError("non-GO decision cannot have a successful gate exit code")
+        elif gate_code == 0 or all_checks_pass:
+            raise EvidenceError(
+                "NO_GO decision must contain a failed release check and a non-zero gate exit code"
+            )
 
         if not _path_still_matches_directory(directory, directory_fd):
             raise EvidenceError("evidence directory path changed during verification")
