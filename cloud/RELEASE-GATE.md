@@ -54,18 +54,18 @@ The second command only stages verified files. It does not import SQL or prove t
 
 ## Required isolated restore evidence
 
-The release diagnostic now returns \`BLOCKED\` unless \`--restore-evidence\` and
-\`--backup-dir\` are both supplied. The evidence file must be private (owner-only,
+The release diagnostic now returns `BLOCKED` unless `--restore-evidence` and
+`--backup-dir` are both supplied. The evidence file must be private (owner-only,
 single-link regular file), no larger than 64 KiB, timezone-aware and no older
-than 26 hours. Its \`backup_manifest_sha256\` must match the exact \`SHA256SUMS\`
+than 26 hours. Its `backup_manifest_sha256` must match the exact `SHA256SUMS`
 file in the verified backup directory. Unknown/duplicate JSON keys, missing
 checks, false checks, stale timestamps and boolean schema versions are rejected.
 
 After importing the staged database and files into a separate test instance,
 create a private JSON report with exactly this shape (all checks must be the
-boolean \`true\`):
+boolean `true`):
 
-\`\`\`json
+```json
 {
   "schema_version": 1,
   "generated_at": "2026-12-23T18:00:00+05:30",
@@ -83,7 +83,7 @@ boolean \`true\`):
     "production_untouched": true
   }
 }
-\`\`\`
+```
 
 This is an operator attestation, not cryptographic proof that the restore steps
 occurred. Keep supporting logs and measurements privately; do not fabricate the

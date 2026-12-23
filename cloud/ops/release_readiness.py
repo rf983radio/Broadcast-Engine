@@ -144,7 +144,8 @@ def check_restore_evidence(evidence_path: Path, backup_dir: Path,
         verified = verify_backup(backup_dir, max_age_hours=max_age_hours)
         info = evidence_path.lstat()
         if (not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode)
-                or info.st_nlink != 1 or info.st_mode & 0o077):
+                or info.st_nlink != 1 or info.st_mode & 0o077
+                or (hasattr(os, "geteuid") and info.st_uid != os.geteuid())):
             raise ValueError("evidence must be a private single-link regular file")
         if info.st_size <= 0 or info.st_size > MAX_RESTORE_EVIDENCE_BYTES:
             raise ValueError("evidence file is empty or too large")
@@ -152,7 +153,9 @@ def check_restore_evidence(evidence_path: Path, backup_dir: Path,
         try:
             opened = os.fstat(descriptor)
             if (not stat.S_ISREG(opened.st_mode) or opened.st_nlink != 1
-                    or opened.st_mode & 0o077 or opened.st_size != info.st_size):
+                    or opened.st_mode & 0o077 or opened.st_size != info.st_size
+                    or opened.st_dev != info.st_dev or opened.st_ino != info.st_ino
+                    or (hasattr(os, "geteuid") and opened.st_uid != os.geteuid())):
                 raise ValueError("evidence changed during validation")
             with os.fdopen(descriptor, "r", encoding="utf-8") as stream:
                 descriptor = -1
