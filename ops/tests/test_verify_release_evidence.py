@@ -14,15 +14,15 @@ GO_CHECKS = (
     "host_acceptance", "independent_monitor", "continuous_stream_soak",
     "concurrent_listener_smoke", "media_decode_audit",
     "broadcast_rights_clearance", "public_audio_decode",
-    "content_governance_clearance",
+    "content_governance_clearance", "part5_content_evidence_clearance",
 )
 PRODUCER_STEPS = (
     "host_acceptance", "broadcast_rights_clearance",
-    "content_governance_clearance", "monitor", "soak", "listeners", "media", "audio",
+    "content_governance_clearance", "part5_content_evidence_clearance", "monitor", "soak", "listeners", "media", "audio",
 )
 ARTIFACTS = (
     "host", "monitor", "soak", "listeners", "media", "rights",
-    "audio", "content_governance", "decision",
+    "audio", "content_governance", "part5", "decision",
 )
 
 
@@ -76,7 +76,7 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             result = verify_bundle(self._bundle(Path(tmp)))
             self.assertTrue(result["ok"])
-            self.assertEqual(len(result["verified_files"]), 9)
+            self.assertEqual(len(result["verified_files"]), 10)
             self.assertIn("content_governance", result["verified_files"])
 
     def test_detects_modified_report(self):
@@ -151,7 +151,7 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
             directory = self._bundle(Path(tmp))
             decision = json.loads((directory / "decision.json").read_text())
             self._rewrite_decision(directory, decision, gate_code=2)
-            with self.assertRaisesRegex(EvidenceError, "exactly eight"):
+            with self.assertRaisesRegex(EvidenceError, "exactly nine"):
                 verify_bundle(directory)
 
     def test_rejects_go_decision_with_missing_required_check(self):
@@ -160,7 +160,7 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
             decision = json.loads((directory / "decision.json").read_text())
             decision["checks"] = decision["checks"][:-1]
             self._rewrite_decision(directory, decision)
-            with self.assertRaisesRegex(EvidenceError, "exactly eight"):
+            with self.assertRaisesRegex(EvidenceError, "exactly nine"):
                 verify_bundle(directory)
 
     def test_rejects_go_decision_with_unknown_or_duplicate_checks(self):
@@ -170,7 +170,7 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
                 decision = json.loads((directory / "decision.json").read_text())
                 decision["checks"][-1]["name"] = replacement
                 self._rewrite_decision(directory, decision)
-                with self.assertRaisesRegex(EvidenceError, "exactly eight"):
+                with self.assertRaisesRegex(EvidenceError, "exactly nine"):
                     verify_bundle(directory)
 
     def test_rejects_go_when_content_governance_producer_failed(self):
@@ -180,6 +180,40 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
             self._rewrite_decision(
                 directory, decision,
                 step_overrides={"content_governance_clearance": 1},
+            )
+            with self.assertRaisesRegex(EvidenceError, "producer exit statuses"):
+                verify_bundle(directory)
+
+    def test_rejects_go_when_part5_required_check_is_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = self._bundle(Path(tmp))
+            decision = json.loads((directory / "decision.json").read_text())
+            decision["checks"] = [
+                check for check in decision["checks"]
+                if check["name"] != "part5_content_evidence_clearance"
+            ]
+            self._rewrite_decision(directory, decision)
+            with self.assertRaisesRegex(EvidenceError, "exactly nine"):
+                verify_bundle(directory)
+
+    def test_rejects_go_when_part5_required_check_failed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = self._bundle(Path(tmp))
+            decision = json.loads((directory / "decision.json").read_text())
+            for check in decision["checks"]:
+                if check["name"] == "part5_content_evidence_clearance":
+                    check["ok"] = False
+            self._rewrite_decision(directory, decision)
+            with self.assertRaisesRegex(EvidenceError, "exactly nine"):
+                verify_bundle(directory)
+
+    def test_rejects_go_when_part5_producer_failed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = self._bundle(Path(tmp))
+            decision = json.loads((directory / "decision.json").read_text())
+            self._rewrite_decision(
+                directory, decision,
+                step_overrides={"part5_content_evidence_clearance": 1},
             )
             with self.assertRaisesRegex(EvidenceError, "producer exit statuses"):
                 verify_bundle(directory)
