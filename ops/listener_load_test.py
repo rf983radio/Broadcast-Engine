@@ -30,6 +30,15 @@ MAX_TIMEOUT_SECONDS = 60
 MAX_REDIRECTS = 3
 _AUDIO_APPLICATION_TYPES = {"application/ogg", "application/x-ogg", "application/octet-stream"}
 
+# Snapshot dir_fd support once at import. os.open can be wrapped by test
+# instrumentation; comparing that temporary wrapper by identity with
+# os.supports_dir_fd at call time incorrectly reports a capable POSIX host
+# as unsupported.
+_DIR_FD_REPORT_WRITES_SUPPORTED = all(
+    operation in getattr(os, "supports_dir_fd", set())
+    for operation in (os.open, os.mkdir, os.stat, os.rename)
+)
+
 
 def _validate_https_stream_url(url: str) -> tuple[str, str, int]:
     if not isinstance(url, str) or not url or any(ch.isspace() for ch in url):
@@ -184,10 +193,7 @@ def write_private_report(path: str | Path, report: dict) -> None:
     nofollow_flag = getattr(os, "O_NOFOLLOW", 0)
     if (
         not directory_flag or not nofollow_flag
-        or os.open not in getattr(os, "supports_dir_fd", set())
-        or os.mkdir not in getattr(os, "supports_dir_fd", set())
-        or os.stat not in getattr(os, "supports_dir_fd", set())
-        or os.rename not in getattr(os, "supports_dir_fd", set())
+        or not _DIR_FD_REPORT_WRITES_SUPPORTED
     ):
         raise OSError("race-resistant private report writing is unavailable")
 
