@@ -58,7 +58,7 @@ def run_preflight(
         f"Python {version[0]}.{version[1]} (3.10+ required)")
 
     binaries = {}
-    for name in ("ffmpeg", "ffprobe", "systemctl", "icecast2"):
+    for name in ("ffmpeg", "ffprobe", "systemctl", "timedatectl", "icecast2"):
         binaries[name] = which(name)
         add(f"binary_{name}", bool(binaries[name]),
             f"{name} is installed" if binaries[name] else f"{name} is not installed")
@@ -147,7 +147,7 @@ def run_preflight(
 
     if binaries["systemctl"]:
         try:
-            service = run(["systemctl", "is-active", "--quiet", "icecast2"],
+            service = run([binaries["systemctl"], "is-active", "--quiet", "icecast2"],
                           capture_output=True, text=True, timeout=5, check=False)
             active = service.returncode == 0
         except (OSError, subprocess.SubprocessError):
@@ -157,6 +157,38 @@ def run_preflight(
     add("icecast_service", active,
         "host-owned Icecast service is active" if active
         else "icecast2 system service is not active")
+
+    if binaries["systemctl"]:
+        try:
+            enabled_result = run(
+                [binaries["systemctl"], "is-enabled", "--quiet", "icecast2"],
+                capture_output=True, text=True, timeout=5, check=False,
+            )
+            enabled = enabled_result.returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            enabled = False
+    else:
+        enabled = False
+    add("icecast_service_enabled", enabled,
+        "host-owned Icecast service is enabled for boot" if enabled
+        else "icecast2 system service is not enabled for boot")
+
+    clock_synced = False
+    if binaries["timedatectl"]:
+        try:
+            clock_result = run(
+                [binaries["timedatectl"], "show", "--property=NTPSynchronized", "--value"],
+                capture_output=True, text=True, timeout=5, check=False,
+            )
+            clock_synced = (
+                clock_result.returncode == 0
+                and (clock_result.stdout or "").strip().lower() == "yes"
+            )
+        except (OSError, subprocess.SubprocessError):
+            clock_synced = False
+    add("system_clock_synchronized", clock_synced,
+        "system clock reports NTP synchronization" if clock_synced
+        else "system clock synchronization could not be confirmed by timedatectl")
 
     failed = sum(not item["ok"] for item in checks)
     return {"ready": failed == 0, "failed": failed, "checks": checks,
