@@ -96,6 +96,7 @@ The release gate rejects malformed evidence rather than trying to repair it:
 - Public audio evidence must include a successful decode, an explicit silence-check marker, internally consistent silence totals, and a longest silence no greater than both the probe-reported and release-gate limits.
 - Listener/media counts must be non-negative integers (booleans are not counts); listener successes must equal attempts, and media pass/fail totals must be internally consistent.
 - Source reports are not copied into the decision report. URLs, paths and raw report details stay out of the redacted decision.
+- Duplicate JSON object keys are rejected at every nesting level; contradictory duplicate fields cannot be silently resolved using last-key-wins parsing.
 
 Run the complete regression suite after changing the gate:
 
