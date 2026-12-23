@@ -38,7 +38,7 @@ Run from the deployed release checkout on the production host, using the same se
 python3 ops/self_hosted_preflight.py --json
 ```
 
-Require exit status 0 and every check to pass. The preflight is read-only. It verifies the local software prerequisites, private control bind, secret presence/length without printing it, private Icecast source shape, playlist configuration, persistent directory access, free-byte and free-inode reserves, and Icecast service activity.
+Require exit status 0 and every check to pass. The preflight is read-only. It verifies the local software prerequisites, private control bind, secret presence/length without printing it, private Icecast source shape, playlist configuration, persistent directory access, free-byte and free-inode reserves, and that Icecast is both active now and enabled to start at boot.
 
 The default reserve is 1 GiB free per persistent destination and 4,096 free inodes per destination. Change thresholds only through reviewed host configuration based on measured media growth and backup requirements; never lower them just to force a pass.
 
