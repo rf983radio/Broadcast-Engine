@@ -210,17 +210,20 @@ class ContentEvidencePreflightTests(unittest.TestCase):
         with sqlite3.connect(self.db) as db:
             db.execute("UPDATE content_rights SET evidence_ref='nested/rights.pdf'")
 
-        original_open = os.open
+        original_stat = os.stat
         swapped = False
-        def replace_directory_then_open(path, flags, *args, **kwargs):
+
+        def stat_then_swap(path, *args, **kwargs):
             nonlocal swapped
-            if path == "nested" and not swapped:
+            result = original_stat(path, *args, **kwargs)
+            if (os.fsdecode(path) == "nested" and kwargs.get("dir_fd") is not None
+                    and kwargs.get("follow_symlinks") is False and not swapped):
                 nested.rename(self.evidence / "nested-original")
                 nested.symlink_to(outside, target_is_directory=True)
                 swapped = True
-            return original_open(path, flags, *args, **kwargs)
+            return result
 
-        with patch("content_evidence_preflight.os.open", side_effect=replace_directory_then_open):
+        with patch("content_evidence_preflight.os.stat", side_effect=stat_then_swap):
             report = self.run_check()
         self.assertTrue(swapped)
         self.assertIn("evidence_symlink_forbidden",
