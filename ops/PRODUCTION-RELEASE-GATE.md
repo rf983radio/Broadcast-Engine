@@ -82,6 +82,7 @@ python3 ops/production_gate.py \
   --rights-report /var/tmp/rf983-rights.json --rights-territory IN \
   --audio-report /var/tmp/rf983-audio.json \
   --content-governance-report /var/tmp/rf983-content-governance.json \
+  --part5-report /var/tmp/rf983-part5-readiness.json \
   --min-audio-seconds 20 \
   --max-silence-seconds 3 \
   --report /var/tmp/rf983-release-decision.json
