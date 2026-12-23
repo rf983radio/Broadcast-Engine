@@ -299,6 +299,7 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
         add("media_decode_audit", False, "media audit counts or timestamp are invalid")
 
     rights = evidence["rights"]
+    rights_identities: set[tuple[str, str]] | None = None
     try:
         _fresh(rights.get("generated_at"), "broadcast rights audit", current, max_age)
         territory = rights.get("territory")
@@ -377,7 +378,10 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
             governance.get("checked_assets"), source="content governance",
             id_field="asset_id",
         )
-        inventory_matches = governance_identities == rights_identities
+        inventory_matches = (
+            rights_identities is not None
+            and governance_identities == rights_identities
+        )
         governance_ok = (
             governance.get("ok") is True
             and governance.get("territory") == required_territory
