@@ -37,9 +37,13 @@ def _validated_checks(report: dict, label: str) -> tuple[list[dict], dict, bool]
     if not isinstance(checks, list) or not checks or not isinstance(summary, dict):
         raise ValueError(label + " report has an invalid schema")
     safe_checks = []
+    seen_names: set[str] = set()
     for item in checks:
         if not isinstance(item, dict) or not isinstance(item.get("name"), str) or not item["name"]:
             raise ValueError(label + " report contains an invalid check")
+        if item["name"] in seen_names:
+            raise ValueError(label + " report contains duplicate check names")
+        seen_names.add(item["name"])
         if not isinstance(item.get("ok"), bool):
             raise ValueError(label + " report contains a non-boolean check result")
         if not isinstance(item.get("detail"), str):
