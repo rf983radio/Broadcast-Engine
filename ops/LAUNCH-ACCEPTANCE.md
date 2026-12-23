@@ -130,3 +130,19 @@ listener stream is healthy now. The evidence bundle stores only an allowlisted
 status summary, not listener URLs, FFmpeg command lines, credentials, or raw
 diagnostics. Freshness is controlled by
 `RF983_WATCHDOG_STATUS_MAX_AGE` (default 120 seconds).
+
+## Mandatory host clock synchronization gate
+
+The full operational acceptance sequence begins with the read-only host clock
+synchronization audit, before host readiness, rights, backup/recovery, watchdog
+or public-stream release checks. The required check is named
+`host_clock_synchronization`; its evidence is written to the private
+`host-clock-sync.json` artifact. If systemd cannot confirm
+`NTPSynchronized=yes`, the audit may use `chronyc tracking` and requires a
+normal leap status plus an absolute measured offset no greater than the
+configured threshold (0.5 seconds by default). If neither supported interface
+proves synchronization, or the audit raises an error, acceptance is NO_GO and
+the public-stream release checks are not run. See
+[HOST-CLOCK-SYNCHRONIZATION.md](HOST-CLOCK-SYNCHRONIZATION.md) for the read-only
+audit contract and threshold override. This is a point-in-time gate; it does
+not configure NTP or guarantee future synchronization.

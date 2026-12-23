@@ -373,5 +373,19 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
                     self.assertEqual(runner.call_args.kwargs["stream_url"], expected)
 
 
+    def test_launch_acceptance_document_describes_mandatory_clock_gate(self):
+        launch_doc = Path(__file__).resolve().parents[1] / "LAUNCH-ACCEPTANCE.md"
+        content = launch_doc.read_text(encoding="utf-8")
+        for required in (
+            "## Mandatory host clock synchronization gate",
+            "`host_clock_synchronization`",
+            "`host-clock-sync.json`",
+            "NO_GO",
+            "HOST-CLOCK-SYNCHRONIZATION.md",
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, content)
+
+
 if __name__ == "__main__":
     unittest.main()
