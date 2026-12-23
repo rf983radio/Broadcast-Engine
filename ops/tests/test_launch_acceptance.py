@@ -87,6 +87,11 @@ class LaunchAcceptanceTests(unittest.TestCase):
         )
         self.assertEqual(report["decision"], "GO")
         self.assertTrue(report["ok"])
+        for section_name in (
+            "website_deployment", "public_website_live", "public_live_api",
+            "public_content_feeds", "operational_acceptance",
+        ):
+            self.assertIsInstance(report[section_name].get("checked_at"), str)
         operational.assert_called_once()
         self.assertEqual(operational.call_args.kwargs["stream_url"], "https://public.example/stream")
         self.assertNotIn("/private/path", str(report))
