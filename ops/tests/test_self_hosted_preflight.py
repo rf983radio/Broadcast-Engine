@@ -156,7 +156,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
             result = Mock()
             result.returncode = 0
             result.stdout = (
-                "no" if "timedatectl" in args
+                "no" if str(args[0]).endswith("timedatectl")
                 else " A..... libmp3lame MP3 (MPEG audio layer 3)"
             )
             result.stderr = ""
@@ -189,6 +189,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
             python_version=(3, 12), is_dir=lambda path: True,
             access=lambda path, mode: True,
             disk_usage=lambda path: Mock(free=2 * 1024 ** 3),
+            inode_usage=lambda path: Mock(f_favail=20000),
         )
         self.assertTrue(report["ready"])
         self.assertIn(
