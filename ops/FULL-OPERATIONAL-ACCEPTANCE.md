@@ -43,3 +43,18 @@ The live public-stream checks run only after all nine local prerequisite gates p
 GO is a point-in-time acceptance result for the configured host, current local recovery artifacts and the selected public listener checks. It is not a 24/7 uptime certificate, a capacity benchmark beyond the selected listener smoke test, off-host disaster recovery proof, or protection against a privileged host/database administrator rewriting local evidence. Keep separate offline or independently administered RF983-controlled recovery copies.
 
 A NO_GO report includes per-gate reasons suitable for an operator to diagnose. Exit code 0 means GO, 1 means one or more acceptance gates failed, and 2 means the run could not safely start.
+
+
+## Descriptor-pinned release evidence verification
+
+The release evidence verifier opens the absolute evidence directory by walking
+from the filesystem root with directory descriptors and no-follow flags. It
+then opens the manifest and every report relative to that pinned directory
+descriptor, without resolving artifact paths again. The evidence directory
+and files must be owned by the verifier account and have owner-only permissions;
+hard-linked files are rejected. Each file is checked for mutation while being
+read, and the selected directory path must still identify the pinned directory
+when verification completes. Platforms without the required descriptor-relative
+no-follow primitives fail closed. These controls reduce symlink and path-swap
+risks; they do not defend against a privileged host administrator or prove the
+authenticity of the underlying rights/news source documents.
