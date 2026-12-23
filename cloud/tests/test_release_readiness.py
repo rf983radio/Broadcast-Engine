@@ -4,12 +4,13 @@ import json
 import os
 import tarfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from cloud.ops.release_readiness import (
-    check_backup, check_http, check_tls, parse_compose_services,
+    check_backup, check_http, check_restore_evidence, check_tls, parse_compose_services,
 )
 
 
@@ -48,6 +49,101 @@ class ReleaseReadinessTests(unittest.TestCase):
             for item in root.iterdir():
                 item.chmod(0o600)
             root.chmod(0o700)
+
+
+    def _make_restore_evidence(self, folder: Path, backup: Path, updates=None) -> Path:
+        report = {
+            "schema_version": 1,
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "test_instance": "isolated-nextcloud-restore-test",
+            "backup_manifest_sha256": hashlib.sha256((backup / "SHA256SUMS").read_bytes()).hexdigest(),
+            "checks": {
+                "isolated_instance": True, "database_import": True, "nextcloud_start": True,
+                "health_check": True, "file_read": True, "file_write": True,
+                "user_access": True, "version_match": True, "production_untouched": True,
+            },
+        }
+        if updates:
+            report.update(updates)
+        path = folder / "restore-evidence.json"
+        path.write_text(json.dumps(report), encoding="utf-8")
+        if os.name != "nt":
+            path.chmod(0o600)
+        return path
+
+    def test_restore_evidence_requires_matching_backup_and_all_checks(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            backup = root / "backup"
+            backup.mkdir(mode=0o700)
+            self._make_backup(backup)
+            evidence = self._make_restore_evidence(root, backup)
+            passed, message = check_restore_evidence(evidence, backup)
+        self.assertTrue(passed, message)
+        self.assertIn("matches the verified backup", message)
+
+    def test_restore_evidence_rejects_boolean_schema_version(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            backup = root / "backup"
+            backup.mkdir(mode=0o700)
+            self._make_backup(backup)
+            evidence = self._make_restore_evidence(root, backup, {"schema_version": True})
+            passed, _ = check_restore_evidence(evidence, backup)
+        self.assertFalse(passed)
+
+    def test_restore_evidence_rejects_stale_timestamp(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            backup = root / "backup"
+            backup.mkdir(mode=0o700)
+            self._make_backup(backup)
+            evidence = self._make_restore_evidence(
+                root, backup,
+                {"generated_at": (datetime.now(timezone.utc) - timedelta(hours=27)).isoformat()},
+            )
+            passed, _ = check_restore_evidence(evidence, backup)
+        self.assertFalse(passed)
+
+    def test_restore_evidence_rejects_backup_identity_mismatch(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            backup = root / "backup"
+            backup.mkdir(mode=0o700)
+            self._make_backup(backup)
+            evidence = self._make_restore_evidence(root, backup, {"backup_manifest_sha256": "0" * 64})
+            passed, _ = check_restore_evidence(evidence, backup)
+        self.assertFalse(passed)
+
+    def test_restore_evidence_rejects_failed_or_missing_check(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            backup = root / "backup"
+            backup.mkdir(mode=0o700)
+            self._make_backup(backup)
+            checks = {
+                "isolated_instance": True, "database_import": True, "nextcloud_start": True,
+                "health_check": True, "file_read": True, "file_write": False,
+                "user_access": True, "version_match": True, "production_untouched": True,
+            }
+            evidence = self._make_restore_evidence(root, backup, {"checks": checks})
+            passed, _ = check_restore_evidence(evidence, backup)
+        self.assertFalse(passed)
+
+    def test_restore_evidence_rejects_naive_timestamp_and_unknown_fields(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            backup = root / "backup"
+            backup.mkdir(mode=0o700)
+            self._make_backup(backup)
+            evidence = self._make_restore_evidence(
+                root, backup, {"generated_at": datetime.now().replace(microsecond=0).isoformat()}
+            )
+            passed, _ = check_restore_evidence(evidence, backup)
+            evidence = self._make_restore_evidence(root, backup, {"unexpected": "value"})
+            unknown_passed, _ = check_restore_evidence(evidence, backup)
+        self.assertFalse(passed)
+        self.assertFalse(unknown_passed)
 
     def test_backup_requires_manifest(self):
         with TemporaryDirectory() as folder:
