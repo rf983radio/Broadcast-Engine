@@ -334,15 +334,17 @@ class AutomationStore:
                 # Legacy or manually altered non-compliant bulletins fail closed.
                 continue
             end = start + timedelta(seconds=row["duration_seconds"])
-            # Once a bulletin becomes due it remains pending beyond its nominal
-            # ten-minute window until completed or terminally failed. Playback
-            # occurs at the next item boundary; delayed polling/restarts must not
-            # silently drop a scheduled bulletin.
-            if row["playback_status"] in {"completed", "failed"} or start > now:
+            start_utc = start.astimezone(timezone.utc)
+            # A bulletin stays due after its nominal ten-minute duration until
+            # it is completed or terminally failed. Compare normalized UTC
+            # instants so stored offset variants cannot change due ordering.
+            if row["playback_status"] in {"completed", "failed"} or start_utc > now:
                 continue
             retry_at = row["next_attempt_at"]
-            if retry_at and datetime.fromisoformat(retry_at).astimezone(timezone.utc) > now:
-                continue
+            if retry_at:
+                retry_utc = datetime.fromisoformat(retry_at).astimezone(timezone.utc)
+                if retry_utc > now:
+                    continue
             result.append(ScheduledItem(row["id"], "news", row["title"],
                 start.isoformat(), end.isoformat(), "timestamp-offset",
                 media_path=row["media_path"], language=row["language"]))
