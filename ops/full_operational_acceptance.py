@@ -339,6 +339,10 @@ def run_operational_acceptance(
 
     watchdog_path = Path(environment.get("RF983_WATCHDOG_STATUS_FILE", "/var/lib/rf983/watchdog-status.json"))
     try:
+        raw_watchdog_age = environment.get("RF983_WATCHDOG_STATUS_MAX_AGE", "120")
+        watchdog_max_age = int(raw_watchdog_age)
+        if not 15 <= watchdog_max_age <= 3600:
+            raise ValueError("watchdog freshness policy is outside the permitted range")
         watchdog_reader = watchdog_status_fn or read_watchdog_status
         watchdog = watchdog_reader(path=watchdog_path)
         probe = watchdog.get("last_probe") if isinstance(watchdog, dict) else None
@@ -352,7 +356,7 @@ def run_operational_acceptance(
             and watchdog.get("checks") >= 1
             and type(watchdog.get("age_seconds")) in (int, float)
             and math.isfinite(watchdog.get("age_seconds"))
-            and watchdog.get("age_seconds") >= 0
+            and 0 <= watchdog.get("age_seconds") <= watchdog_max_age
             and isinstance(probe, dict)
             and probe.get("ok") is True
             and probe.get("audio_decoded") is True
