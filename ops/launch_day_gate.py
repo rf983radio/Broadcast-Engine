@@ -107,7 +107,10 @@ def validate_launch_report(
     if report.get("ok") is not top_ok or report.get("decision") != ("GO" if top_ok else "NO_GO"):
         raise ValueError("top-level launch decision contradicts its checks")
 
-    website_ok = _gate(report.get("website_deployment"), "website deployment")
+    website = report.get("website_deployment")
+    website_ok = _gate(website, "website deployment")
+    if website.get("skipped") is True:
+        website_ok = False
     live_website = report.get("public_website_live")
     live_ok = _gate(live_website, "live public website")
     if live_website.get("skipped") is True:
