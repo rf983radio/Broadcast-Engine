@@ -128,6 +128,7 @@ def validate_snapshot(snapshot: dict[str, Any], *, now: datetime | None = None,
 
     seen: set[str] = set()
     summaries = []
+    part_status_by_id = {part.get("part_id"): part.get("status") for part in parts if isinstance(part, dict)}
     all_ready = True
     for index, part in enumerate(parts, start=1):
         _strict_keys(part, {"part_id", "title", "owner", "status", "updated_at",

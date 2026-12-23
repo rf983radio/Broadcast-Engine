@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from project_coordination import PARTS, _read_regular_json, validate_snapshot
+from project_coordination import DEPENDENCIES, PARTS, _read_regular_json, validate_snapshot
 
 NOW = datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc)
 SHA = "a" * 40
@@ -24,6 +24,7 @@ def make_snapshot():
             "updated_at": (NOW - timedelta(minutes=5)).isoformat(),
             "summary": "Implementation underway; no production readiness claimed.",
             "blockers": [],
+            "dependencies": list(DEPENDENCIES[part_id]),
             "pull_requests": [{
                 "url": f"https://github.com/rf983radio/Broadcast-Engine/pull/{int(part_id[-1]) + 400}",
                 "head_sha": SHA,
@@ -60,6 +61,30 @@ class ProjectCoordinationTests(unittest.TestCase):
         result = validate_snapshot(snapshot, now=NOW)
         self.assertEqual(result["coordination_state"], "ALL_PARTS_REPORTED_READY")
         self.assertEqual(result["launch_decision"], "NOT_AUTHORIZED")
+
+
+    def test_ready_claim_with_unready_dependency_is_rejected(self):
+        snapshot = make_snapshot()
+        for part in snapshot["parts"]:
+            part["status"] = "ready"
+            part["acceptance"] = {"status": "passed", "evidence": ["verified"]}
+            part["pull_requests"][0]["ci"] = "success"
+        snapshot["parts"][1]["status"] = "in_progress"
+        snapshot["parts"][1]["acceptance"] = {"status": "pending", "evidence": []}
+        with self.assertRaisesRegex(ValueError, "claims ready"):
+            validate_snapshot(snapshot, now=NOW)
+
+    def test_unapproved_dependency_map_is_rejected(self):
+        snapshot = make_snapshot()
+        snapshot["parts"][3]["dependencies"] = ["part-2"]
+        with self.assertRaisesRegex(ValueError, "approved project dependency map"):
+            validate_snapshot(snapshot, now=NOW)
+
+    def test_unhashable_status_is_rejected_cleanly(self):
+        snapshot = make_snapshot()
+        snapshot["parts"][0]["status"] = []
+        with self.assertRaisesRegex(ValueError, "status is invalid"):
+            validate_snapshot(snapshot, now=NOW)
 
     def test_ready_claim_without_evidence_is_rejected(self):
         snapshot = make_snapshot()

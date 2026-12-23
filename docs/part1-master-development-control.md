@@ -85,7 +85,7 @@ Open PRs are not approved releases. Refresh PR state, head SHA, mergeability and
 
 ## Eight-part status snapshot format
 
-Part owners should maintain a private JSON status snapshot matching schema version 1 consumed by `ops/project_coordination.py`. It requires exactly eight unique part reports, timezone-aware timestamps, explicit status, blockers, PR head SHAs/CI state, acceptance state and evidence references.
+Part owners should maintain a private JSON status snapshot matching schema version 1 consumed by `ops/project_coordination.py`. It requires exactly eight unique part reports, timezone-aware timestamps, explicit status, blockers, the approved cross-part dependency map, PR head SHAs/CI state, acceptance state and evidence references.
 
 Example shape (illustrative metadata only; not actual project status):
 
@@ -107,6 +107,7 @@ Example shape (illustrative metadata only; not actual project status):
       "updated_at": "2026-12-23T11:55:00+05:30",
       "summary": "Master coordination contract under development.",
       "blockers": [],
+      "dependencies": [],
       "pull_requests": [],
       "acceptance": {
         "status": "pending",
@@ -127,7 +128,7 @@ python3 ops/project_coordination.py \\
   --output /absolute/private/path/coordination-summary.json
 ```
 
-The tool rejects duplicate JSON keys, unknown/missing fields, stale or future timestamps, incomplete workstream lists, malformed PR URLs/SHAs and unsupported states. It does not contact GitHub or authenticate the evidence. A part can report `ready` only with a passed acceptance state, at least one evidence reference, no blockers and successful CI for every listed PR.
+The tool rejects duplicate JSON keys, unknown/missing fields, stale or future timestamps, incomplete workstream lists, incorrect dependency maps, unready prerequisites, malformed PR URLs/SHAs and unsupported states. It does not contact GitHub or authenticate the evidence. A part can report `ready` only with a passed acceptance state, at least one evidence reference, no blockers and successful CI for every listed PR.
 
 **Important:** the summary always sets `launch_decision=NOT_AUTHORIZED`. It is a coordination aid, not the production release gate, rights approval, editorial sign-off or launch authorization.
 
