@@ -9,6 +9,7 @@ This checklist is intentionally fail-closed. A green local diagnostic is not pro
 - [ ] Public hostname, DNS and trusted HTTPS certificate work externally.
 - [ ] Reverse proxy is configured with explicit trusted proxy addresses; admin endpoints are not exposed.
 - [ ] `cloud/ops/preflight.py` passes on the deployment host.
+- [ ] `cloud/ops/preflight.py --production` passes with every Compose service pinned to an operator-reviewed immutable SHA-256 image digest.
 - [ ] All four Compose services (database, Redis, Nextcloud, cron) are running and healthy.
 - [ ] `cloud/ops/preflight.py` passes, including the immutable image audit; all four resolved service images use reviewed immutable SHA-256 digests and Nextcloud web/cron share one exact image reference.
 - [ ] Nextcloud setup is complete; unique admin credentials are held offline by the operator.
@@ -29,6 +30,7 @@ From the repository root on the host:
 ```sh
 python3 cloud/ops/compose_image_pin_audit.py --env-file cloud/.env
 python3 cloud/ops/preflight.py
+python3 cloud/ops/preflight.py --production
 python3 cloud/ops/release_readiness.py \
   --local-url http://127.0.0.1:8088/status.php \
   --public-url https://cloud.YOUR-REAL-DOMAIN \
@@ -36,7 +38,7 @@ python3 cloud/ops/release_readiness.py \
   --restore-evidence /absolute/path/to/private/restore-evidence.json
 ```
 
-The diagnostic checks Docker Compose service states, local Nextcloud HTTP, public HTTPS, certificate trust/expiry, backup manifest checksums and a fresh isolated application-restore evidence report. It does not test authentication, WebDAV workflows, storage performance, firewall policy or backup encryption.
+The diagnostic checks Docker Compose service states, local Nextcloud HTTP, public HTTPS, certificate trust/expiry, backup manifest checksums and a fresh isolated application-restore evidence report. The separate production preflight additionally blocks mutable image tags until the operator supplies reviewed digest-pinned image references. It does not test authentication, WebDAV workflows, storage performance, firewall policy or backup encryption.
 
 ## Launch decision
 
