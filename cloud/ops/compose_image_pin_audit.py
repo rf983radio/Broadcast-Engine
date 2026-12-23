@@ -51,6 +51,8 @@ def audit_compose_images(
         }
     images = [line.strip() for line in result.stdout.splitlines() if line.strip()]
     invalid = [image for image in images if not is_immutable_image_reference(image)]
+    if len(images) != 4 or len(set(images)) != 3:
+        invalid.append("<expected four service images with one shared Nextcloud web/cron image>")
     if not images:
         invalid = ["<no images resolved>"]
     return {
