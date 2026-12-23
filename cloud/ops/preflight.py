@@ -11,6 +11,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 CLOUD = ROOT / "cloud"
+sys.path.insert(0, str(CLOUD / "ops"))
+from compose_image_pin_audit import audit_compose_images
 ENV_FILE = CLOUD / ".env"
 COMPOSE_FILE = CLOUD / "compose.yaml"
 REQUIRED = ("MYSQL_DATABASE", "MYSQL_USER", "MYSQL_PASSWORD", "MYSQL_ROOT_PASSWORD")
@@ -63,6 +65,10 @@ def validate(env_file: Path = ENV_FILE, run_compose: bool = True) -> list[str]:
             )
             if result.returncode:
                 errors.append("Docker Compose configuration validation failed; inspect local Docker output without sharing secrets.")
+            else:
+                image_report = audit_compose_images(env_file, COMPOSE_FILE)
+                if image_report.get("ready") is not True:
+                    errors.append("Immutable container image audit failed; every service must use the reviewed digest-pinned image references.")
     return errors
 
 

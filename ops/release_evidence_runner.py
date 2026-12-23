@@ -4,9 +4,21 @@ from __future__ import annotations
 import argparse, hashlib, ipaddress, json, math, os, re, stat, subprocess, sys
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 ROOT=Path(__file__).resolve().parents[1]
 OPS=ROOT/"ops"
+MAX_REPORT_BYTES=2*1024*1024
+
+def _reject_duplicate_json_keys(pairs:list[tuple[str,Any]])->dict[str,Any]:
+    """Reject ambiguous duplicate fields in every nested evidence object."""
+    result={}
+    for key,value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON object key: {key}")
+        result[key]=value
+    return result
+
 _REQUIRED_GO_CHECKS={"host_acceptance","independent_monitor","continuous_stream_soak",
     "concurrent_listener_smoke","media_decode_audit","broadcast_rights_clearance","public_audio_decode",
     "content_governance_clearance","part5_content_evidence_clearance"}
@@ -51,7 +63,28 @@ def _write_json(path:Path,payload:dict)->None:
     finally: temp.unlink(missing_ok=True)
 
 def _load_json(path:Path)->dict:
-    with path.open("r",encoding="utf-8") as handle: value=json.load(handle)
+    """Load one bounded regular report and reject duplicate keys recursively."""
+    _reject_symlink_components(path,"evidence report")
+    flags=os.O_RDONLY|getattr(os,"O_NOFOLLOW",0)|getattr(os,"O_NONBLOCK",0)
+    descriptor=os.open(path,flags)
+    try:
+        info=os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError("report must be a regular file")
+        if info.st_size>MAX_REPORT_BYTES:
+            raise ValueError("report exceeds the 2 MiB limit")
+        chunks=[]
+        remaining=MAX_REPORT_BYTES+1
+        while remaining:
+            chunk=os.read(descriptor,min(65536,remaining))
+            if not chunk: break
+            chunks.append(chunk); remaining-=len(chunk)
+        raw=b"".join(chunks)
+        if len(raw)>MAX_REPORT_BYTES:
+            raise ValueError("report exceeds the 2 MiB limit")
+        value=json.loads(raw.decode("utf-8"),object_pairs_hook=_reject_duplicate_json_keys)
+    finally:
+        os.close(descriptor)
     if not isinstance(value,dict): raise ValueError("report must be a JSON object")
     return value
 

@@ -41,12 +41,34 @@ def _private_regular_file(path: Path, *, max_bytes: int | None = None) -> tuple[
         return False, "file is not readable by the acceptance operator"
     return True, "file is private and readable"
 
+def _private_media_directory(path: Path) -> tuple[bool, str]:
+    if not path.is_absolute():
+        return False, "media root must be an absolute path"
+    for component in (path, *path.parents):
+        try:
+            if component.is_symlink():
+                return False, "media root path contains a symbolic link"
+        except OSError as exc:
+            return False, type(exc).__name__
+    try:
+        metadata = path.lstat()
+    except OSError as exc:
+        return False, type(exc).__name__
+    if not stat.S_ISDIR(metadata.st_mode):
+        return False, "media root is not a regular directory"
+    if stat.S_IMODE(metadata.st_mode) & 0o022:
+        return False, "media root is group/world-writable"
+    if not os.access(path, os.R_OK | os.X_OK):
+        return False, "media root is not accessible to the acceptance operator"
+    return True, "media root is a non-symlink, non-writable directory"
+
 
 def audit_runtime_rights_configuration(
     env_file: str | Path = "/etc/rf983/rf983.env",
     unit_file: str | Path = "/etc/systemd/system/rf983-playout.service",
     *,
     rights_audit_fn=audit_rights,
+    content_governance_audit_fn=None,
     environment_loader=load_environment_file,
 ) -> dict:
     """Check the configured playout environment and all enabled asset rights."""
@@ -116,7 +138,8 @@ def audit_runtime_rights_configuration(
         if exec_ok else "effective ExecStart is missing, ambiguous, or does not invoke the RF983 playout engine",
     ))
 
-    protected_unset = {"RF983_REQUIRE_MEDIA_RIGHTS", "RF983_AUTOMATION_DB",
+    protected_unset = {"RF983_REQUIRE_MEDIA_RIGHTS", "RF983_REQUIRE_CONTENT_GOVERNANCE",
+                       "RF983_REQUIRE_MEDIA_PROBE", "RF983_AUTOMATION_DB", "RF983_MEDIA_ROOT",
                        "RF983_MEDIA_RIGHTS_REGISTRY", "RF983_MEDIA_RIGHTS_TERRITORY"}
     unset_ok = not any(
         token.split("=", 1)[0] in protected_unset for value in unset_variables
@@ -156,18 +179,34 @@ def audit_runtime_rights_configuration(
         if enabled else "RF983_REQUIRE_MEDIA_RIGHTS must be explicitly set to 1/true/yes/on",
     ))
 
+    governance_enabled = values.get("RF983_REQUIRE_CONTENT_GOVERNANCE", "").strip().lower() in _TRUTHY
+    checks.append(_check(
+        "runtime_content_governance_enabled", governance_enabled,
+        "RF983_REQUIRE_CONTENT_GOVERNANCE is explicitly enabled"
+        if governance_enabled else "RF983_REQUIRE_CONTENT_GOVERNANCE must be explicitly set to 1/true/yes/on",
+    ))
+
+    media_probe_enabled = values.get("RF983_REQUIRE_MEDIA_PROBE", "").strip().lower() in _TRUTHY
+    checks.append(_check(
+        "runtime_media_probe_enabled", media_probe_enabled,
+        "RF983_REQUIRE_MEDIA_PROBE is explicitly enabled"
+        if media_probe_enabled else "RF983_REQUIRE_MEDIA_PROBE must be explicitly set to 1/true/yes/on",
+    ))
+
     database_value = values.get("RF983_AUTOMATION_DB", "").strip()
     registry_value = values.get("RF983_MEDIA_RIGHTS_REGISTRY", "").strip()
+    media_root_value = values.get("RF983_MEDIA_ROOT", "").strip()
     territory = values.get("RF983_MEDIA_RIGHTS_TERRITORY", "").strip().upper()
     paths_configured = (
-        bool(database_value) and bool(registry_value)
+        bool(database_value) and bool(registry_value) and bool(media_root_value)
         and Path(database_value).is_absolute() and Path(registry_value).is_absolute()
+        and Path(media_root_value).is_absolute()
         and bool(re.fullmatch(r"[A-Z]{2}", territory))
     )
     checks.append(_check(
         "rights_inputs_configured", paths_configured,
-        "absolute database and registry paths plus a two-letter territory are configured"
-        if paths_configured else "database, registry and two-letter territory settings are required",
+        "absolute database, registry and media-root paths plus a two-letter territory are configured"
+        if paths_configured else "database, registry, media-root and two-letter territory settings are required",
     ))
 
     if paths_configured:
@@ -179,6 +218,13 @@ def audit_runtime_rights_configuration(
         database_detail = registry_detail = "required configuration is unavailable"
     checks.append(_check("automation_database_private", database_ok, database_detail))
     checks.append(_check("rights_registry_private", registry_ok, registry_detail))
+
+    media_root = Path(media_root_value) if media_root_value else Path("/")
+    media_root_ok, media_root_detail = (
+        _private_media_directory(media_root) if media_root_value
+        else (False, "media root is not configured")
+    )
+    checks.append(_check("media_root_private_and_accessible", media_root_ok, media_root_detail))
 
     report = None
     if paths_configured and database_ok and registry_ok and enabled and unit_ok and env_private and parsed_ok:
@@ -209,6 +255,41 @@ def audit_runtime_rights_configuration(
         "broadcast_rights_clearance", structurally_valid,
         "every enabled catalogue asset has current broadcast permission for the configured territory"
         if structurally_valid else "rights audit failed, was unavailable, or did not clear every enabled asset",
+    ))
+
+    governance_report = None
+    if paths_configured and database_ok and media_root_ok and governance_enabled and unit_ok and env_private and parsed_ok:
+        try:
+            if content_governance_audit_fn is None:
+                from content_governance import ContentGovernanceStore
+                governance_store = ContentGovernanceStore(
+                    database, media_root, initialize_schema=False,
+                )
+                governance_report = governance_store.audit_catalogue(territory=territory)
+            else:
+                governance_report = content_governance_audit_fn(database, territory=territory)
+        except Exception:
+            governance_report = None
+
+    governance_checked = (
+        governance_report.get("checked") if isinstance(governance_report, dict) else None
+    )
+    governance_failures = (
+        governance_report.get("failures") if isinstance(governance_report, dict) else None
+    )
+    governance_valid = (
+        isinstance(governance_report, dict)
+        and governance_report.get("ok") is True
+        and isinstance(governance_checked, int) and not isinstance(governance_checked, bool)
+        and governance_checked > 0
+        and isinstance(governance_failures, list) and not governance_failures
+        and isinstance(governance_report.get("checked_assets"), list)
+        and len(governance_report["checked_assets"]) == governance_checked
+    )
+    checks.append(_check(
+        "content_governance_catalogue_clearance", governance_valid,
+        "every enabled music/news item passed current Part 5 content, rights and editorial governance"
+        if governance_valid else "content-governance audit was unavailable, incomplete, or rejected one or more enabled assets",
     ))
     failed = sum(item["ok"] is False for item in checks)
     return {

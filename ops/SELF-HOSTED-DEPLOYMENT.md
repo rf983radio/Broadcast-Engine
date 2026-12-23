@@ -108,7 +108,7 @@ sudo -u rf983 sh -c 'set -a; . /etc/rf983/rf983.env; set +a; python3 ops/self_ho
 python3 ops/self_hosted_preflight.py --json
 ```
 
-The check validates Python, FFmpeg, ffprobe, systemd, Icecast installation
+The public listener URL is read from `RF983_PUBLIC_STREAM_URL`; the legacy `STREAM_URL` name remains a fallback for older installations. An explicit `--stream-url` argument takes precedence. The check validates Python, FFmpeg, ffprobe, systemd, Icecast installation
 and service state, MP3 encoder availability, loopback-only control binding,
 operator-token length, private/local Icecast source configuration, playlist
 configuration and persistent directory access. It never prints credentials.
@@ -171,6 +171,16 @@ ownership plus exact modes of the persistent data, media, backup and log
 directories. It rejects symlinked paths and never prints secret values. It
 makes no changes; fix failures manually and rerun it. See
 [Host secret and permission audit](HOST-SECRET-PERMISSION-AUDIT.md).
+
+## Mandatory separate-filesystem backup gate
+
+Before any production activation, run the strict storage acceptance command as the RF983 service account:
+
+```sh
+sudo -u rf983 python3 /opt/rf983/Broadcast-Engine/ops/storage_layout_audit.py --require-separated-backups --json
+```
+
+The state backup destination must be on a different filesystem from `/var/lib/rf983`, and the media backup destination must be on a different filesystem from the media source. A second directory, bind mount or Docker volume backed by the same filesystem is not sufficient. The check compares filesystem device IDs; it does not prove that the second filesystem is physically off-host, encrypted, independently powered, or recoverable. Those require operator-confirmed hardware topology and a successful isolated restore rehearsal. A strict-gate failure blocks production activation.
 
 ## Recovery and release evidence
 
