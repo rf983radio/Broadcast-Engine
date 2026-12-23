@@ -44,8 +44,9 @@ feed over its complete rolling seven-day window. In addition to the Malayalam
 language marker, every bulletin must declare `Asia/Kolkata`, begin exactly on
 a local :00 or :30 boundary, and last exactly 600 seconds. The probe calculates
 every expected half-hour slot from the requested window and fails closed if
-even one published bulletin is missing. This independently checks the public
-feed rather than assuming the internal SQLite schedule is what listeners see.
+even one published bulletin is missing. It also rejects multiple bulletin IDs
+occupying the same half-hour slot. This independently checks the public feed
+rather than assuming the internal SQLite schedule is what listeners see.
 
 The public API check validates schedule metadata only. It does not establish
 that the bulletin audio is intelligible Malayalam, editorially approved,
