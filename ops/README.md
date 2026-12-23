@@ -1,3 +1,7 @@
+## Part 5 evidence provenance release gate
+
+Before the Part 5 launch-readiness report, run `python3 ops/content_evidence_preflight.py --database /var/lib/rf983/automation.sqlite3 --evidence-root /var/lib/rf983/content-evidence --source-permissions-manifest source-permissions.json`. It verifies the actual bytes for every recorded rights/news evidence reference and requires a current, hash-bound human permission record for every enabled news source. The combined `part5_launch_readiness.py` and `daily_operations_report.py` now require this gate; the evidence directory and manifest remain private host data and must never be committed to Git. See [Part 5 evidence provenance](../docs/part5-evidence-provenance.md).
+
 ## Playout decision provenance
 
 The local runtime status records why the current item was selected,
