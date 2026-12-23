@@ -46,6 +46,7 @@ def run_preflight(
     is_dir: Callable[[str | Path], bool] = Path.is_dir,
     access: Callable[[str | Path, int], bool] = os.access,
     disk_usage: Callable[[str | Path], object] = shutil.disk_usage,
+    inode_usage: Callable[[str | Path], object] = os.statvfs,
 ) -> dict:
     values = os.environ if env is None else env
     checks: list[dict] = []
@@ -143,6 +144,35 @@ def run_preflight(
             except (OSError, AttributeError, TypeError, ValueError):
                 enough = False
                 detail = "filesystem free space could not be determined"
+            add(name, enough, detail)
+
+    raw_minimum_inodes = values.get("RF983_MIN_FREE_INODES", "4096").strip()
+    try:
+        minimum_inodes = int(raw_minimum_inodes)
+        minimum_inodes_valid = minimum_inodes > 0
+    except (TypeError, ValueError):
+        minimum_inodes = 0
+        minimum_inodes_valid = False
+    add("minimum_free_inodes_config", minimum_inodes_valid,
+        f"minimum free-inode threshold is {minimum_inodes}" if minimum_inodes_valid
+        else "RF983_MIN_FREE_INODES must be a positive integer")
+    if minimum_inodes_valid:
+        for name, path in (("data_free_inodes", data_dir), ("media_free_inodes", media_dir),
+                           ("backup_free_inodes", backup_dir),
+                           ("media_backup_free_inodes", media_backup_dir)):
+            try:
+                stats = inode_usage(path)
+                available_inodes = getattr(stats, "f_favail", None)
+                if available_inodes is None:
+                    available_inodes = stats.f_ffree
+                available_inodes = int(available_inodes)
+                enough = available_inodes >= minimum_inodes
+                detail = (f"{available_inodes} free inodes (minimum {minimum_inodes})"
+                          if enough else
+                          f"only {available_inodes} free inodes; minimum is {minimum_inodes}")
+            except (OSError, AttributeError, TypeError, ValueError):
+                enough = False
+                detail = "filesystem free inode capacity could not be determined"
             add(name, enough, detail)
 
     if binaries["systemctl"]:

@@ -35,10 +35,12 @@ class SelfHostedPreflightTests(unittest.TestCase):
     def preflight(self, **kwargs):
         usage = Mock()
         usage.free = 2 * 1024 ** 3
+        usage.f_favail = 20000
         return run_preflight(self.env, which=self.which, run=self.run,
                              python_version=(3, 12), is_dir=lambda path: True,
                              access=lambda path, mode: True,
-                             disk_usage=lambda path: usage, **kwargs)
+                             disk_usage=lambda path: usage,
+                             inode_usage=lambda path: usage, **kwargs)
 
     def test_complete_private_host_passes(self):
         report = self.preflight()
@@ -139,6 +141,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
             self.env, which=self.which, run=self.run, python_version=(3, 12),
             is_dir=lambda path: True, access=lambda path, mode: True,
             disk_usage=lambda path: usage,
+            inode_usage=lambda path: type("InodeUsage", (), {"f_favail": 20000})(),
         )
         self.assertTrue(report["ready"])
 
@@ -171,6 +174,46 @@ class SelfHostedPreflightTests(unittest.TestCase):
         report = run_preflight(self.env, which=self.which, run=no_encoder,
                                python_version=(3, 12))
         self.assertFalse(next(x for x in report["checks"] if x["name"] == "ffmpeg_mp3_encoder")["ok"])
+
+
+    def test_low_free_inodes_fails_each_persistent_destination(self):
+        usage = Mock()
+        usage.f_favail = 100
+        report = run_preflight(
+            self.env, which=self.which, run=self.run, python_version=(3, 12),
+            is_dir=lambda path: True, access=lambda path, mode: True,
+            disk_usage=lambda path: type("Usage", (), {"free": 2 * 1024 ** 3})(),
+            inode_usage=lambda path: usage,
+        )
+        failed = {item["name"] for item in report["checks"] if not item["ok"]}
+        self.assertTrue({
+            "data_free_inodes", "media_free_inodes",
+            "backup_free_inodes", "media_backup_free_inodes",
+        }.issubset(failed))
+
+    def test_free_inode_threshold_can_be_configured(self):
+        self.env["RF983_MIN_FREE_INODES"] = "1000"
+        self.assertTrue(self.preflight()["ready"])
+
+    def test_invalid_free_inode_threshold_fails_closed(self):
+        self.env["RF983_MIN_FREE_INODES"] = "0"
+        report = self.preflight()
+        check = next(item for item in report["checks"]
+                     if item["name"] == "minimum_free_inodes_config")
+        self.assertFalse(check["ok"])
+        self.assertFalse(report["ready"])
+
+    def test_unavailable_inode_capacity_fails_closed(self):
+        def unavailable(path):
+            raise OSError("unavailable")
+        report = run_preflight(
+            self.env, which=self.which, run=self.run, python_version=(3, 12),
+            is_dir=lambda path: True, access=lambda path, mode: True,
+            disk_usage=lambda path: type("Usage", (), {"free": 2 * 1024 ** 3})(),
+            inode_usage=unavailable,
+        )
+        self.assertFalse(report["ready"])
+        self.assertIn("data_free_inodes", {item["name"] for item in report["checks"]})
 
     def test_url_validator_rejects_query_and_fragment(self):
         self.assertFalse(_private_icecast_url("icecast://source:secret@127.0.0.1:8000/live?x=1"))
