@@ -75,6 +75,17 @@ class ListenerLoadTests(unittest.TestCase):
         self.assertFalse(report["ok"])
         self.assertEqual(report["successful_listeners"], 0)
 
+    def test_malformed_audio_content_types_are_not_accepted(self):
+        for media_type in ("audio/", "audio /mpeg", "audio/mpeg junk", "/mpeg", "audio\\n/mpeg"):
+            with self.subTest(media_type=media_type):
+                report = run_load_test(
+                    "https://stream.example/live", listeners=1,
+                    opener=lambda *_args, _type=media_type, **_kwargs: FakeResponse(_type),
+                    clock=lambda: 1.0,
+                )
+                self.assertFalse(report["ok"])
+                self.assertEqual(report["successful_listeners"], 0)
+
     def test_missing_content_type_is_not_accepted(self):
         class MissingTypeResponse(FakeResponse):
             def __init__(self):
