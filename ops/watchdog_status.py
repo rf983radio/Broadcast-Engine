@@ -37,6 +37,74 @@ def _safe_failure() -> dict:
     }
 
 
+
+
+
+def _read_snapshot(target: Path) -> dict:
+    """Read one private regular-file snapshot through no-follow directory handles.
+
+    Opening each path component relative to the already-open parent prevents a
+    concurrent symlink swap from redirecting the evidence read. The final file
+    is read through one descriptor and checked again after the bounded read.
+    """
+    if not target.is_absolute() or not target.name or ".." in target.parts:
+        raise ValueError("watchdog status path is invalid")
+    if os.name != "posix" or not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY"):
+        raise OSError("safe no-follow status reads are unavailable on this platform")
+
+    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    file_flags = os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0)
+    directory_fd = os.open("/", directory_flags)
+    try:
+        for component in target.parts[1:-1]:
+            if component in {"", ".", ".."}:
+                raise ValueError("watchdog status path contains an unsafe component")
+            next_fd = os.open(component, directory_flags, dir_fd=directory_fd)
+            os.close(directory_fd)
+            directory_fd = next_fd
+
+        descriptor = os.open(target.name, file_flags, dir_fd=directory_fd)
+        try:
+            before = os.fstat(descriptor)
+            if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+                raise ValueError("watchdog status must be a single-link regular file")
+            if stat.S_IMODE(before.st_mode) & 0o077:
+                raise PermissionError("watchdog status permissions are too broad")
+            if before.st_size <= 0 or before.st_size > MAX_STATUS_BYTES:
+                raise ValueError("watchdog status size is outside policy")
+
+            chunks = []
+            total = 0
+            while total <= MAX_STATUS_BYTES:
+                chunk = os.read(descriptor, min(8192, MAX_STATUS_BYTES + 1 - total))
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                total += len(chunk)
+            raw = b"".join(chunks)
+            after = os.fstat(descriptor)
+            before_state = (
+                before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns,
+                before.st_ctime_ns, before.st_nlink,
+            )
+            after_state = (
+                after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns,
+                after.st_ctime_ns, after.st_nlink,
+            )
+            if (total > MAX_STATUS_BYTES or total != before.st_size
+                    or before_state != after_state):
+                raise ValueError("watchdog status changed while being read")
+        finally:
+            os.close(descriptor)
+    finally:
+        os.close(directory_fd)
+
+    payload = json.loads(raw.decode("utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError("watchdog status root must be an object")
+    return payload
+
+
 def read_status(
     path: str | Path | None = None,
     *,
@@ -52,19 +120,8 @@ def read_status(
     if not target.is_absolute():
         return _safe_failure()
     try:
-        for component in (target, *target.parents):
-            if component.is_symlink():
-                return _safe_failure()
-        info = target.stat(follow_symlinks=False)
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-            return _safe_failure()
-        if os.name == "posix" and stat.S_IMODE(info.st_mode) & 0o077:
-            return _safe_failure()
-        if info.st_size <= 0 or info.st_size > MAX_STATUS_BYTES:
-            return _safe_failure()
-        raw = target.read_text(encoding="utf-8")
-        payload = json.loads(raw)
-    except (OSError, UnicodeError, ValueError, TypeError):
+        payload = _read_snapshot(target)
+    except (OSError, UnicodeError, ValueError, TypeError, json.JSONDecodeError):
         return _safe_failure()
 
     if not isinstance(payload, dict) or payload.get("service") != "rf983-stream-watchdog":
