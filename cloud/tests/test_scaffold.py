@@ -38,3 +38,21 @@ class CloudScaffoldTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_control_api_service_is_unprivileged_and_loopback_only(self):
+        unit = (CLOUD / "systemd" / "rf983-cloud-control-api.service").read_text(encoding="utf-8")
+        self.assertIn("User=rf983-cloud-api", unit)
+        self.assertIn("NoNewPrivileges=true", unit)
+        self.assertIn("ProtectSystem=strict", unit)
+        self.assertNotIn("docker.sock", unit)
+        self.assertNotIn("Group=docker", unit)
+
+    def test_compose_collector_is_separate_root_service_and_timer(self):
+        service = (CLOUD / "systemd" / "rf983-cloud-compose-status.service").read_text(encoding="utf-8")
+        timer = (CLOUD / "systemd" / "rf983-cloud-compose-status.timer").read_text(encoding="utf-8")
+        self.assertIn("User=root", service)
+        self.assertIn("Group=rf983-cloud-api", service)
+        self.assertNotIn("EnvironmentFile=", service)
+        self.assertIn("ReadWritePaths=-/run/rf983-cloud", service)
+        self.assertIn("OnUnitActiveSec=30s", timer)

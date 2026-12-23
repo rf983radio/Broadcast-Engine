@@ -22,5 +22,5 @@ ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
 ReadWritePaths=/var/lib/rf983-cloud/audit
-ReadOnlyPaths=/run/rf983-cloud/compose-status.json
+ReadOnlyPaths=-/run/rf983-cloud
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
