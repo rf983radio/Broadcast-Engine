@@ -76,6 +76,10 @@ def _validate_metadata(asset_type: str, metadata: dict) -> None:
                   "original_filename", "provenance", "codec", "container"):
         if field in metadata:
             _text(metadata[field], field, 500)
+    if "language" in metadata and (
+            not isinstance(metadata["language"], str) or
+            not re.fullmatch(r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*", metadata["language"])):
+        raise GovernanceError("language must be a valid BCP-47-style tag")
     languages = metadata.get("languages", [metadata["language"]] if "language" in metadata else None)
     if languages is not None and (not isinstance(languages, list) or not languages or any(
             not isinstance(tag, str) or not re.fullmatch(
