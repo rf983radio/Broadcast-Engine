@@ -292,8 +292,8 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             with patch("release_evidence_runner._run", side_effect=fake) as call:
                 result = run_release_checks(stream_url="https://radio.rf983.in/stream", media_root=media,
                     output_dir=output, audio_seconds=3600, env=_release_env(root))
-            self.assertTrue(result["ok"]); self.assertEqual(call.call_count, 9)
-            self.assertEqual(len(result["steps"]), 8)
+            self.assertTrue(result["ok"]); self.assertEqual(call.call_count, 10)
+            self.assertEqual(len(result["steps"]), 9)
             self.assertTrue(Path(result["decision_report"]).is_file())
             manifest = json.loads(Path(result["integrity_manifest"]).read_text())
             self.assertEqual(manifest["decision"], "GO")
@@ -327,7 +327,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                             "part5_catalogue_preflight", "content_evidence_provenance",
                             "rights_news_expiry_watch")}}))
                     return 0
-                                if name == "host_acceptance.py":
+                if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 0
                 if name == "content_governance_preflight.py":
                     stdout.write(json.dumps({"ok": True, "checked": 1, "failures": []})); return 0
@@ -369,7 +369,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                             "part5_catalogue_preflight", "content_evidence_provenance",
                             "rights_news_expiry_watch")}}))
                     return 0
-                                if name == "host_acceptance.py":
+                if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 0
                 if name == "content_governance_preflight.py":
                     stdout.write(json.dumps({"ok": True, "checked": 1, "failures": []})); return 0
@@ -409,7 +409,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                             "part5_catalogue_preflight", "content_evidence_provenance",
                             "rights_news_expiry_watch")}}))
                     return 0
-                                if name == "host_acceptance.py":
+                if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 0
                 if name == "content_governance_preflight.py":
                     stdout.write(json.dumps({"ok": True, "checked": 1, "failures": []})); return 0
@@ -439,7 +439,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                             "part5_catalogue_preflight", "content_evidence_provenance",
                             "rights_news_expiry_watch")}}))
                     return 0
-                                if name == "host_acceptance.py":
+                if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 1
                 if name == "content_governance_preflight.py":
                     stdout.write(json.dumps({"ok": True, "checked": 1, "failures": []})); return 0
