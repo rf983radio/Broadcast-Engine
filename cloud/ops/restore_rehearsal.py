@@ -62,6 +62,10 @@ def verify_backup(backup_dir: Path, max_age_hours: float = 26.0) -> dict[str, ob
         raise BackupError("Backup directory is missing or unreadable.") from exc
     if not stat.S_ISDIR(root_info.st_mode) or stat.S_ISLNK(root_info.st_mode):
         raise BackupError("Backup path must be a real directory, not a symbolic link.")
+    if root_info.st_mode & 0o077:
+        raise BackupError("Backup directory permissions are too broad; require owner-only access.")
+    if hasattr(os, "geteuid") and root_info.st_uid != os.geteuid():
+        raise BackupError("Backup directory must be owned by the current operator.")
     root = backup_dir.resolve(strict=True)
 
     manifest = root / "SHA256SUMS"
@@ -164,6 +168,8 @@ def _safe_target(target: Path) -> tuple[Path, Path]:
         raise BackupError("Staging parent directory must already exist.") from exc
     if not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode):
         raise BackupError("Staging parent must be a real directory.")
+    if parent.absolute() != parent.resolve(strict=True):
+        raise BackupError("Staging parent path must not contain symbolic-link components.")
     if hasattr(os, "geteuid") and info.st_uid != os.geteuid():
         raise BackupError("Staging parent must be owned by the current operator.")
     if info.st_mode & 0o022:
@@ -252,15 +258,37 @@ def stage_restore(backup_dir: Path, target: Path, max_age_hours: float = 26.0) -
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("backup_dir", type=Path)
-    parser.add_argument("staging_dir", type=Path)
+    parser.add_argument("staging_dir", type=Path, nargs="?")
     parser.add_argument("--max-age-hours", type=float, default=26.0)
+    parser.add_argument("--verify-only", action="store_true",
+                        help="Verify checksums and archive safety without creating a staging directory.")
     args = parser.parse_args()
     try:
-        report = stage_restore(args.backup_dir, args.staging_dir, args.max_age_hours)
+        if args.verify_only:
+            if args.staging_dir is not None:
+                raise BackupError("Do not supply a staging directory with --verify-only.")
+            verified = verify_backup(args.backup_dir, args.max_age_hours)
+            _, unpacked, count = inspect_archive(verified["archive"])
+            report = {
+                "result": "VERIFIED_NOT_RESTORED",
+                "database_bytes": verified["database_bytes"],
+                "archive_bytes": verified["archive_bytes"],
+                "archive_entries": count,
+                "extracted_bytes": unpacked,
+                "manifest_age_hours": verified["manifest_age_hours"],
+                "production_restore_performed": False,
+            }
+        else:
+            if args.staging_dir is None:
+                raise BackupError("A new absolute staging directory is required unless --verify-only is used.")
+            report = stage_restore(args.backup_dir, args.staging_dir, args.max_age_hours)
     except (BackupError, OSError, tarfile.TarError) as exc:
         print(f"BLOCKED: {exc}")
         return 2
-    print("PASS: backup verified and safely staged; isolated application restore is still required.")
+    if report["result"] == "VERIFIED_NOT_RESTORED":
+        print("PASS: backup checksums and archive safety verified; no files were restored.")
+    else:
+        print("PASS: backup verified and safely staged; isolated application restore is still required.")
     print(json.dumps(report, sort_keys=True))
     return 0
 
