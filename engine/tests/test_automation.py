@@ -144,7 +144,7 @@ class AutomationTests(unittest.TestCase):
                     datetime(2026, 12, 20, 10, 2, tzinfo=timezone.utc))
         self.assertEqual(decision.kind, "news")
 
-    def test_news_bulletins_are_due_only_inside_their_ten_minute_window(self):
+    def test_overdue_news_remains_pending_in_slot_order_until_completed(self):
         first = self.store.add_news(
             "Morning bulletin", "news.mp3", "2026-12-20T09:00:00+05:30", 600
         )
@@ -154,19 +154,37 @@ class AutomationTests(unittest.TestCase):
         before_first = self.store.due_items(
             datetime(2026, 12, 20, 2, 59, 59, tzinfo=timezone.utc)
         )
-        during_first = self.store.due_items(
-            datetime(2026, 12, 20, 3, 35, tzinfo=timezone.utc)
-        )
-        during_second = self.store.due_items(
-            datetime(2026, 12, 20, 4, 5, tzinfo=timezone.utc)
-        )
-        after_second = self.store.due_items(
+        after_second_window = self.store.due_items(
             datetime(2026, 12, 20, 4, 10, tzinfo=timezone.utc)
         )
         self.assertNotIn(first, {item.id for item in before_first})
-        self.assertEqual([item.id for item in during_first if item.kind == "news"], [first])
-        self.assertEqual([item.id for item in during_second if item.kind == "news"], [second])
-        self.assertNotIn(second, {item.id for item in after_second})
+        self.assertEqual(
+            [item.id for item in after_second_window if item.kind == "news"],
+            [first, second],
+        )
+        decision = self.store.next_decision(
+            self.playlist, datetime(2026, 12, 20, 4, 10, tzinfo=timezone.utc),
+            cooldown_tracks=0,
+        )
+        self.assertEqual(decision.kind, "news")
+        self.assertEqual(decision.item_id, first)
+
+        self.store.record_news_completion(
+            first, datetime(2026, 12, 20, 4, 11, tzinfo=timezone.utc)
+        )
+        remaining = self.store.due_items(
+            datetime(2026, 12, 20, 4, 12, tzinfo=timezone.utc)
+        )
+        self.assertEqual(
+            [item.id for item in remaining if item.kind == "news"], [second]
+        )
+        self.store.record_news_completion(
+            second, datetime(2026, 12, 20, 4, 13, tzinfo=timezone.utc)
+        )
+        completed = self.store.due_items(
+            datetime(2026, 12, 20, 4, 14, tzinfo=timezone.utc)
+        )
+        self.assertEqual([item for item in completed if item.kind == "news"], [])
 
     def test_intro_uses_quarter_hour_ist_slots_once_completed(self):
         from zoneinfo import ZoneInfo
