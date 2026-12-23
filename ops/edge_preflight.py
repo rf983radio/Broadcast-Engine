@@ -88,10 +88,26 @@ def _is_loopback(host: str) -> bool:
         return host.lower() == "localhost"
 
 
+def _server_names(config: str) -> list[str]:
+    """Return concrete, non-placeholder Nginx server_name values."""
+    names: list[str] = []
+    for line in config.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        match = re.match(r"server_name\s+([^;]+);", stripped)
+        if match:
+            names.extend(match.group(1).split())
+    return sorted({name for name in names
+                   if name not in {"_", "localhost", "*"}
+                   and not name.endswith(".invalid") and "*" not in name})
+
+
 def evaluate_edge(*, nginx_config: str, socket_output: str,
                   certificate_paths: list[str], key_paths: list[str],
                   certificate_valid: Mapping[str, bool],
                   key_modes: Mapping[str, int], active_services: Mapping[str, bool],
+                  certificate_host_valid: Mapping[str, bool] | None = None,
                   icecast_port: int = DEFAULT_ICECAST_PORT,
                   control_port: int = DEFAULT_CONTROL_PORT) -> dict:
     """Evaluate captured host facts without running commands or exposing secrets."""
@@ -103,15 +119,7 @@ def evaluate_edge(*, nginx_config: str, socket_output: str,
                          "Nginx config contains a TLS-enabled 443 listener" if tls_listeners
                          else "Nginx config must contain listen 443 ssl"))
 
-    names = []
-    for line in nginx_config.splitlines():
-        stripped = line.strip()
-        if stripped and not stripped.startswith("#"):
-            match = re.match(r"server_name\s+([^;]+);", stripped)
-            if match:
-                names.extend(match.group(1).split())
-    concrete = [name for name in names if name not in {"_", "localhost", "*"}
-                and not name.endswith(".invalid") and "*" not in name]
+    concrete = _server_names(nginx_config)
     checks.append(_check("nginx_real_server_name", bool(concrete),
                          "a non-placeholder public server_name is configured" if concrete
                          else "replace example/placeholder server_name with the real RF983 domain"))
@@ -149,6 +157,12 @@ def evaluate_edge(*, nginx_config: str, socket_output: str,
     checks.append(_check("tls_certificate_validity", certs_ok,
                          "all configured certificates exist and meet the expiry threshold"
                          if certs_ok else "a configured TLS certificate is missing, unreadable or expires too soon"))
+
+    host_valid = certificate_host_valid or {}
+    hostnames_ok = bool(concrete) and all(host_valid.get(name) is True for name in concrete)
+    checks.append(_check("tls_certificate_hostname", hostnames_ok,
+                         "a configured certificate covers every concrete Nginx server name"
+                         if hostnames_ok else "TLS certificate SAN/CN does not cover every configured public server name"))
 
     keys_ok = bool(key_paths) and all(
         path in key_modes and (key_modes[path] & 0o077) == 0 for path in key_paths
@@ -268,6 +282,15 @@ def build_report(*, config_path: str = DEFAULT_NGINX_CONFIG,
         except OSError:
             continue
 
+    concrete_names = _server_names(dump)
+    certificate_host_valid: dict[str, bool] = {}
+    for hostname in concrete_names:
+        certificate_host_valid[hostname] = any(
+            _run([binaries["openssl"], "x509", "-in", path, "-noout",
+                  "-checkhost", hostname], run)[0]
+            for path in certs if cert_valid.get(path) is True
+        )
+
     socket_ok, socket_output = _run([binaries["ss"], "-H", "-ltn"], run)
     add("socket_table", socket_ok, "listening TCP sockets were inspected" if socket_ok
         else "ss could not inspect listening TCP sockets")
@@ -281,6 +304,7 @@ def build_report(*, config_path: str = DEFAULT_NGINX_CONFIG,
         certificate_paths=certs, key_paths=keys,
         certificate_valid=cert_valid, key_modes=key_modes,
         active_services=active_services,
+        certificate_host_valid=certificate_host_valid,
         icecast_port=icecast_port,
         control_port=control_port,
     )
