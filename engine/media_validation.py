@@ -57,9 +57,13 @@ def inspect_media(
     """
     media = Path(path)
     timeout = _valid_timeout(timeout, "timeout", 60.0)
-    duration_tolerance_seconds = _valid_timeout(
-        duration_tolerance_seconds, "duration_tolerance_seconds", 300.0
-    )
+    if (isinstance(duration_tolerance_seconds, bool)
+            or not isinstance(duration_tolerance_seconds, (int, float))
+            or not math.isfinite(float(duration_tolerance_seconds))
+            or float(duration_tolerance_seconds) < 0
+            or float(duration_tolerance_seconds) > 300):
+        raise ValueError("duration_tolerance_seconds must be between zero and 300 seconds")
+    duration_tolerance_seconds = float(duration_tolerance_seconds)
     if full_decode:
         decode_timeout = _valid_timeout(decode_timeout, "decode_timeout", 7200.0)
     if media.suffix.lower() not in AUDIO_EXTENSIONS:
@@ -79,6 +83,8 @@ def inspect_media(
         fd = os.open(media, flags)
         before = os.fstat(fd)
         if not stat.S_ISREG(before.st_mode) or before.st_size <= 0:
+            os.close(fd)
+            fd = None
             return {"ok": False, "state": "invalid", "reason": "missing_or_empty"}
     except OSError:
         if fd is not None:
@@ -176,4 +182,5 @@ def inspect_media(
             "full_decode": bool(full_decode),
         }
     finally:
-        os.close(fd)
+        if fd is not None:
+            os.close(fd)
