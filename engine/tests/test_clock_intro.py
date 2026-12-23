@@ -29,8 +29,12 @@ class FixedClockIntroTests(unittest.TestCase):
                 self.assertEqual(decision.kind, "intro")
                 self.assertEqual(decision.item_id, f"2026-12-23T10:{minute}:00+05:30")
                 self.store.record_intro_slot(decision.item_id)
+        self.store.add_news("News 10:00", "bulletin.mp3",
+            "2026-12-23T10:00:00+05:30", 600, news_id="news-1000")
+        self.store.add_news("News 10:30", "bulletin.mp3",
+            "2026-12-23T10:30:00+05:30", 600, news_id="news-1030")
         for minute in ("00", "30"):
-            with self.subTest(non_intro_minute=minute):
+            with self.subTest(news_boundary=minute):
                 self.assertIsNone(self.intro(f"2026-12-23T10:{minute}:00+05:30"))
     def test_completed_slot_is_not_repeated_after_restart(self):
         instant = self.at("2026-12-23T10:15:20+05:30")
@@ -43,15 +47,19 @@ class FixedClockIntroTests(unittest.TestCase):
         self.store.add_news("Malayalam bulletin", "bulletin.mp3",
             "2026-12-23T10:30:00+05:30", 600, news_id="news-1030")
         self.assertIsNone(self.intro("2026-12-23T10:35:00+05:30"))
-        delayed = self.intro("2026-12-23T10:40:01+05:30")
-        self.assertIsNotNone(delayed)
-        self.assertEqual(delayed.item_id, "2026-12-23T10:15:00+05:30")
-    def test_missed_slots_coalesce_to_latest_slot(self):
-        delayed = self.intro("2026-12-23T11:07:00+05:30")
+        self.assertIsNone(self.intro("2026-12-23T10:40:01+05:30"))
+        delayed = self.intro("2026-12-23T10:45:00+05:30")
         self.assertIsNotNone(delayed)
         self.assertEqual(delayed.item_id, "2026-12-23T10:45:00+05:30")
+    def test_missed_slot_waits_for_news_then_coalesces_to_latest_intro(self):
+        self.store.add_news("Extended bulletin", "bulletin.mp3",
+            "2026-12-23T11:00:00+05:30", 1200, news_id="news-1100")
+        self.assertIsNone(self.intro("2026-12-23T11:07:00+05:30"))
+        delayed = self.intro("2026-12-23T11:20:01+05:30")
+        self.assertIsNotNone(delayed)
+        self.assertEqual(delayed.item_id, "2026-12-23T11:15:00+05:30")
         self.store.record_intro_slot(delayed.item_id)
-        self.assertIsNone(self.intro("2026-12-23T11:07:30+05:30"))
+        self.assertIsNone(self.intro("2026-12-23T11:21:00+05:30"))
     def test_intro_history_rejects_news_clock_boundaries(self):
         for minute in ("00", "30"):
             with self.subTest(minute=minute):
