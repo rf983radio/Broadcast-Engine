@@ -239,6 +239,8 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
         invalid_decisions = (
             {"schema_version": 3, "decision": "MAYBE", "ok": False,
              "checks": [{"name": name, "ok": False} for name in GO_CHECKS]},
+            {"schema_version": 3, "decision": ["NO_GO"], "ok": False,
+             "checks": [{"name": name, "ok": False} for name in GO_CHECKS]},
             {"schema_version": 3, "decision": "NO_GO", "ok": True,
              "checks": [{"name": name, "ok": False} for name in GO_CHECKS]},
             {"schema_version": 3, "decision": "NO_GO", "ok": False,
