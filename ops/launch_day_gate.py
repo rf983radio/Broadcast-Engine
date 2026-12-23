@@ -226,6 +226,16 @@ def _open_evidence_file(path: Path) -> int:
         os.close(parent_fd)
 
 
+def _unique_json_object(pairs: list[tuple[str, object]]) -> dict:
+    """Reject duplicate keys instead of accepting JSON last-key-wins ambiguity."""
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("launch evidence contains a duplicate JSON object key")
+        result[key] = value
+    return result
+
+
 def _read_report(path: Path) -> object:
     if not path.is_absolute():
         raise ValueError("report path must be absolute")
@@ -257,7 +267,7 @@ def _read_report(path: Path) -> object:
         raw = b"".join(chunks)
     finally:
         os.close(descriptor)
-    value = json.loads(raw.decode("utf-8"))
+    value = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_json_object)
     if not isinstance(value, dict):
         raise ValueError("report must contain a JSON object")
     return value
