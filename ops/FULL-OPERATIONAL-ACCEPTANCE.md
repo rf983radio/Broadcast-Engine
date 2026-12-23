@@ -12,18 +12,20 @@ For a longer public-stream acceptance window:
 sudo -u rf983 sh -c '. /etc/rf983/rf983.env; export STREAM_URL; python3 /opt/rf983/Broadcast-Engine/ops/full_operational_acceptance.py --soak-seconds 3600 --listeners 10 --audio-seconds 60'
 ```
 
-The command combines eight fail-closed local and live gates; its final release gate requires eight independent evidence checks, including the Part 5 full-catalogue content-governance audit:
+The command combines ten fail-closed local and live gates. The host-clock check runs first; the public-stream release gate runs last and includes independent evidence checks, including the Part 5 full-catalogue content-governance audit:
 
-1. Local deployment and active systemd runtime readiness (`readiness_report.py --require-running`).
-2. Runtime broadcast-rights enforcement: the playout unit must reference the configured private environment file, the gate must be explicitly enabled, and every enabled catalogue asset must have current broadcast permission for the configured territory.
-3. Freshness of exactly one engine-state and one media-library backup class; duplicate, unknown, missing or stale classes fail closed.
-4. Full isolated restore of the newest state/SQLite bundle into disposable temporary storage, followed by JSON structure, SQLite quick-check and owner-only permission verification.
-5. Full media archive verification plus isolated temporary restore and restored-content checksum checks.
-6. Authenticated local operator audit-chain verification.
-7. Availability of all three local incident timeline sources: engine health, independent monitor and public-audio watchdog.
-8. The independent public-stream release gate: host acceptance, monitor, stream soak, concurrent listener smoke test, media audit, broadcast-rights clearance, full-catalogue Part 5 content-governance clearance and FFmpeg decode/silence probe.
+1. Host clock synchronization (`host_clock_sync_audit.py`): systemd must report `NTPSynchronized=yes`, or chrony must report a normal leap status and an absolute measured offset within 0.5 seconds by default. Missing, malformed or unsynchronized evidence fails closed. This check is read-only and never configures NTP or changes the clock.
+2. Local deployment and active systemd runtime readiness (`readiness_report.py --require-running`).
+3. Runtime broadcast-rights enforcement: the playout unit must reference the configured private environment file, the gate must be explicitly enabled, and every enabled catalogue asset must have current broadcast permission for the configured territory.
+4. Freshness of exactly one engine-state and one media-library backup class; duplicate, unknown, missing or stale classes fail closed.
+5. Full isolated restore of the newest state/SQLite bundle into disposable temporary storage, followed by JSON structure, SQLite quick-check and owner-only permission verification.
+6. Full media archive verification plus isolated temporary restore and restored-content checksum checks.
+7. Authenticated local operator audit-chain verification.
+8. Availability of all three local incident timeline sources: engine health, independent monitor and public-audio watchdog.
+9. Fresh public-audio watchdog evidence: exactly one current `rf983-stream-watchdog` status snapshot must be healthy, have completed checks, and prove the latest sample decoded audio and ran the silence check.
+10. The independent public-stream release gate: host acceptance, monitor, stream soak, concurrent listener smoke test, media audit, broadcast-rights clearance, full-catalogue Part 5 content-governance clearance and FFmpeg decode/silence probe.
 
-The live public-stream checks run only after all seven local prerequisite gates pass. The final report is GO only when every gate passes. Disabled runtime rights enforcement or content governance, missing or unsafe rights inputs, incomplete catalogue rights or Part 5 approvals, missing backups, unavailable incident sources, a corrupt archive, failed state or media restore, invalid audit chain or public audio NO-GO always produce NO_GO.
+The live public-stream checks run only after all nine local prerequisite gates pass. The final report is GO only when every gate passes. Unsynchronized host time, disabled runtime rights enforcement or content governance, missing or unsafe rights inputs, incomplete catalogue rights or Part 5 approvals, missing or stale backups, unavailable incident sources, stale or unhealthy public-audio watchdog evidence, a corrupt archive, failed state or media restore, invalid audit chain or public audio NO-GO always produce NO_GO.
 
 ## Security and side effects
 
