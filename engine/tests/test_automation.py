@@ -488,6 +488,47 @@ class AutomationTests(unittest.TestCase):
         self.assertIsNotNone(intro)
         self.assertEqual(intro.item_id, "2026-12-20T10:15:00+05:30")
 
+
+    def test_concurrent_news_failures_do_not_lose_attempts(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        news_id = self.store.add_news(
+            "Bulletin", "news.mp3", "2026-12-20T10:00:00+00:00", 600
+        )
+        failed_at = datetime(2026, 12, 20, 10, 15, tzinfo=timezone.utc)
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(
+                lambda _: self.store.record_news_failure(
+                    news_id, "decoder_failed", failed_at, max_attempts=100
+                ),
+                range(16),
+            ))
+        self.assertEqual(max(result["attempts"] for result in results), 16)
+        with self.store._connect() as db:
+            state = db.execute(
+                "SELECT attempts,status FROM news_play_state WHERE news_id=?",
+                (news_id,),
+            ).fetchone()
+        self.assertEqual(state["attempts"], 16)
+        self.assertEqual(state["status"], "retry")
+
+    def test_completion_wins_over_failure_after_concurrent_state_transition(self):
+        news_id = self.store.add_news(
+            "Bulletin", "news.mp3", "2026-12-20T10:00:00+00:00", 600
+        )
+        self.store.record_news_completion(
+            news_id, datetime(2026, 12, 20, 10, 10, tzinfo=timezone.utc)
+        )
+        result = self.store.record_news_failure(
+            news_id, "late_decoder_callback",
+            datetime(2026, 12, 20, 10, 11, tzinfo=timezone.utc),
+        )
+        self.assertEqual(result["status"], "completed")
+        due = self.store.due_items(
+            datetime(2026, 12, 20, 10, 20, tzinfo=timezone.utc)
+        )
+        self.assertNotIn(news_id, {item.id for item in due})
+
     def test_parse_time_requires_offset(self):
         with self.assertRaises(AutomationError):
             parse_time("2026-12-20T10:00:00")
