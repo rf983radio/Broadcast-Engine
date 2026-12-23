@@ -327,12 +327,13 @@ def validate_content_governance_for_playout(database: str | Path, media_root: st
 
 
 def should_preempt_for_news(current_decision, due_items) -> bool:
-    """Return true when newly due Malayalam news should interrupt current media."""
-    next_news = next((item for item in due_items if item.kind == "news"), None)
-    return bool(
-        next_news is not None
-        and (current_decision.kind != "news" or current_decision.item_id != next_news.id)
-    )
+    """News is selected at the next item boundary; never cut an active audio item.
+
+    This deliberately returns false for music, intro, fallback and news. The
+    persistent encoder continues receiving the current decoder's PCM until EOF;
+    the next scheduler decision then selects pending Malayalam news first.
+    """
+    return False
 
 
 def should_record_failed_music_attempt(kind: str, output_bytes: int,
@@ -477,6 +478,8 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                                   restart_count=restart_count)
                 print(f"Skipping unavailable media item {decision.item_id}: {type(exc).__name__}", file=sys.stderr)
                 record_failed_music_attempt(store, decision.kind, decision.item_id)
+                if decision.kind == "news":
+                    store.record_news_failure(decision.item_id, f"media_{type(exc).__name__}")
                 watchdog.ping()
                 time.sleep(0.2)
                 continue
@@ -492,6 +495,8 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                                   restart_count=restart_count)
                 print(f"Skipping media item {decision.item_id}: integrity check {reason}", file=sys.stderr)
                 record_failed_music_attempt(store, decision.kind, decision.item_id)
+                if decision.kind == "news":
+                    store.record_news_failure(decision.item_id, f"media_probe_{reason}")
                 watchdog.ping()
                 time.sleep(0.2)
                 continue
@@ -593,23 +598,23 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                     if not started_recorded and decision.kind == "music":
                         store.record_play(decision.item_id)
                         started_recorded = True
-                    # Check the schedule once per second while decoding. A news
-                    # bulletin may preempt music without reconnecting the encoder.
-                    now_monotonic = time.monotonic()
-                    if now_monotonic - last_schedule_check >= 1.0:
-                        last_schedule_check = now_monotonic
-                        due_now = store.due_items(
-                            __import__("datetime").datetime.now().astimezone()
-                        )
-                        if should_preempt_for_news(decision, due_now):
-                            preempted = True
-                            print(
-                                f"Preempting {decision.kind} for scheduled Malayalam news",
-                                file=sys.stderr,
-                            )
-                            _terminate(decoder)
-                            break
+                    # Scheduling changes are applied only after this media item
+                    # reaches EOF; no news event may truncate an active song.
                 code = decoder.wait()
+                news_decode_failed = (
+                    decision.kind == "news"
+                    and (code != 0 or decoder_stalled or decoder_pcm_invalid
+                         or decoder_output_bytes <= 0 or preempted)
+                )
+                if decision.kind == "news":
+                    if news_decode_failed:
+                        reason = ("media_pcm_frame_alignment_failed" if decoder_pcm_invalid else
+                                  "media_decoder_stalled" if decoder_stalled else
+                                  "media_decode_failed" if code != 0 else
+                                  "media_no_audio_output")
+                        store.record_news_failure(decision.item_id, reason)
+                    else:
+                        store.record_news_completion(decision.item_id)
                 if decision.kind == "intro" and code == 0 and not preempted:
                     store.record_intro_slot(decision.item_id)
                 if should_record_failed_music_attempt(
