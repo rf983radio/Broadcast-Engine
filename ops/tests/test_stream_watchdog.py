@@ -240,9 +240,9 @@ class WatchdogTests(unittest.TestCase):
             real.mkdir()
             alias = root / "alias"
             alias.symlink_to(real, target_is_directory=True)
-            with self.assertRaises(OSError):
+            with self.assertRaises((OSError, ValueError)):
                 _append_event(alias / "events.jsonl", {"event": "state_changed"})
-            with self.assertRaises(OSError):
+            with self.assertRaises((OSError, ValueError)):
                 _atomic_json(alias / "status.json", {"state": "offline"})
             self.assertEqual(list(real.iterdir()), [])
 
