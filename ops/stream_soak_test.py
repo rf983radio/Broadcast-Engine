@@ -58,7 +58,9 @@ def _validated_content_type(headers) -> str:
     raw = headers.get("Content-Type", "")
     if not isinstance(raw, str):
         raise ValueError("stream response has no valid Content-Type")
-    media_type = raw.split(";", 1)[0].strip().lower()
+    if raw != raw.strip() or raw != raw.lower() or ";" in raw:
+        raise ValueError("stream response Content-Type must be a normalized media type without parameters")
+    media_type = raw
     valid_audio = (
         media_type.startswith("audio/")
         and re.fullmatch(
