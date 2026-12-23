@@ -173,6 +173,17 @@ class ListenerLoadTests(unittest.TestCase):
                 self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600)
             self.assertEqual(list(target.parent.glob("*.tmp")), [])
 
+    def test_private_report_support_check_survives_wrapped_os_open(self):
+        # Instrumentation may wrap os.open after module import. The platform
+        # capability snapshot must not be invalidated by that wrapper.
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "private" / "listener-report.json"
+            with patch("listener_load_test.os.open", wraps=os.open):
+                write_private_report(target, {"ok": True, "instrumented": True})
+            self.assertEqual(
+                json_load(target), {"ok": True, "instrumented": True}
+            )
+
     def test_report_rejects_relative_path(self):
         with self.assertRaisesRegex(ValueError, "absolute"):
             write_private_report("relative/report.json", {"ok": True})
