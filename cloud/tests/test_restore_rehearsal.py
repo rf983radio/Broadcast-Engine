@@ -237,6 +237,34 @@ class RestoreRehearsalTests(unittest.TestCase):
             with self.assertRaisesRegex(BackupError, "setuid"):
                 inspect_archive(archive)
 
+    def test_rejects_unmanifested_backup_files(self):
+        for extra_name in ("unexpected.txt", "control-api-audit.jsonl"):
+            with self.subTest(extra_name=extra_name), tempfile.TemporaryDirectory() as folder:
+                backup = make_backup(Path(folder) / "backup")
+                extra = backup / extra_name
+                extra.write_text("unmanifested", encoding="utf-8")
+                if os.name != "nt":
+                    extra.chmod(0o600)
+                with self.assertRaisesRegex(BackupError, "unmanifested"):
+                    verify_backup(backup)
+
+    def test_empty_optional_audit_file_is_valid(self):
+        with tempfile.TemporaryDirectory() as folder:
+            backup = make_backup(Path(folder) / "backup")
+            audit = backup / "control-api-audit.jsonl"
+            audit.write_bytes(b"")
+            if os.name != "nt":
+                audit.chmod(0o600)
+            manifest = backup / "SHA256SUMS"
+            manifest.write_text("\\n".join(
+                f"{hashlib.sha256((backup / name).read_bytes()).hexdigest()}  {name}"
+                for name in ("database.sql", "nextcloud-files.tar.gz", "control-api-audit.jsonl")
+            ) + "\\n", encoding="ascii")
+            if os.name != "nt":
+                manifest.chmod(0o600)
+            verified = verify_backup(backup)
+            self.assertEqual(verified["audit"], audit)
+
 
 if __name__ == "__main__":
     unittest.main()
