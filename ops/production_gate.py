@@ -125,7 +125,7 @@ def _write_private_report(path: str | Path, content: str) -> None:
             temporary_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | nofollow_flag,
             0o600, dir_fd=parent_fd,
         )
-        view = memoryview((content + "\\n").encode("utf-8"))
+        view = memoryview((content + "\n").encode("utf-8"))
         while view:
             written = os.write(descriptor, view)
             if written <= 0:
