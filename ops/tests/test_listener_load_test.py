@@ -16,7 +16,7 @@ from listener_load_test import (
 class FakeResponse:
     status = 200
 
-    def __init__(self, content_type="audio/mpeg; charset=binary", payload=b"stream-bytes"):
+    def __init__(self, content_type="audio/mpeg", payload=b"stream-bytes"):
         self.headers = {"Content-Type": content_type}
         self.payload = payload
 
@@ -76,7 +76,7 @@ class ListenerLoadTests(unittest.TestCase):
         self.assertEqual(report["successful_listeners"], 0)
 
     def test_malformed_audio_content_types_are_not_accepted(self):
-        for media_type in ("audio/", "audio /mpeg", "audio/mpeg junk", "/mpeg", "audio\\n/mpeg"):
+        for media_type in ("audio/", "audio /mpeg", "audio/mpeg junk", "/mpeg", "audio\\n/mpeg", "audio/mpeg; charset=utf-8", " Audio/mpeg", "Audio/MPEG", "application/ogg; charset=utf-8"):
             with self.subTest(media_type=media_type):
                 report = run_load_test(
                     "https://stream.example/live", listeners=1,
