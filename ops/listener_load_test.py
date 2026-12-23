@@ -13,7 +13,7 @@ import json
 import math
 import os
 import stat
-import tempfile
+import secrets
 import sys
 import time
 import urllib.request
@@ -155,45 +155,74 @@ def run_load_test(url: str, listeners: int = 5, timeout: float = 10,
 
 
 def write_private_report(path: str | Path, report: dict) -> None:
-    """Atomically write listener evidence without following symlink paths."""
+    """Atomically write private evidence through a pinned, no-follow directory."""
     target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    absolute_parent = Path(os.path.abspath(target.parent))
-    for component in (absolute_parent, *absolute_parent.parents):
-        try:
-            mode = component.lstat().st_mode
-        except FileNotFoundError:
-            continue
-        if stat.S_ISLNK(mode):
-            raise ValueError("report directory must not contain symbolic links")
-        if not stat.S_ISDIR(mode):
-            raise ValueError("report parent components must be directories")
-    try:
-        target_mode = target.lstat().st_mode
-    except FileNotFoundError:
-        target_mode = None
-    if target_mode is not None:
-        if stat.S_ISLNK(target_mode):
-            raise ValueError("report target must not be a symbolic link")
-        if not stat.S_ISREG(target_mode):
-            raise ValueError("report target must be a regular file")
+    if not target.name or target.name in {".", ".."}:
+        raise ValueError("report path must name a file")
+    parent = Path(os.path.abspath(target.parent))
+    directory_flag = getattr(os, "O_DIRECTORY", 0)
+    nofollow_flag = getattr(os, "O_NOFOLLOW", 0)
+    if (
+        not directory_flag or not nofollow_flag
+        or os.open not in getattr(os, "supports_dir_fd", set())
+        or os.replace not in getattr(os, "supports_dir_fd", set())
+    ):
+        raise OSError("race-resistant private report writing is unavailable")
 
-    fd, temporary = tempfile.mkstemp(prefix=f".{target.name}.", dir=absolute_parent)
+    parent_fd = os.open("/", os.O_RDONLY | directory_flag)
+    temporary = None
+    open_fd = None
     try:
-        os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        for component in parent.parts[1:]:
+            try:
+                next_fd = os.open(
+                    component, os.O_RDONLY | directory_flag | nofollow_flag,
+                    dir_fd=parent_fd,
+                )
+            except FileNotFoundError:
+                os.mkdir(component, mode=0o700, dir_fd=parent_fd)
+                next_fd = os.open(
+                    component, os.O_RDONLY | directory_flag | nofollow_flag,
+                    dir_fd=parent_fd,
+                )
+            os.close(parent_fd)
+            parent_fd = next_fd
+
+        try:
+            target_info = os.stat(target.name, dir_fd=parent_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            target_info = None
+        if target_info is not None:
+            if stat.S_ISLNK(target_info.st_mode):
+                raise ValueError("report target must not be a symbolic link")
+            if not stat.S_ISREG(target_info.st_mode):
+                raise ValueError("report target must be a regular file")
+
+        temporary = f".{target.name}.{secrets.token_hex(12)}.tmp"
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | nofollow_flag
+        open_fd = os.open(temporary, flags, 0o600, dir_fd=parent_fd)
+        os.fchmod(open_fd, 0o600)
+        with os.fdopen(open_fd, "w", encoding="utf-8") as handle:
+            open_fd = None
             json.dump(report, handle, ensure_ascii=False, indent=2)
-            handle.write("\n")
+            handle.write("\\n")
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary, target)
-    except Exception:
-        try:
-            os.unlink(temporary)
-        except OSError:
-            pass
-        raise
-
+        os.replace(
+            temporary, target.name,
+            src_dir_fd=parent_fd, dst_dir_fd=parent_fd,
+        )
+        temporary = None
+        os.fsync(parent_fd)
+    finally:
+        if open_fd is not None:
+            os.close(open_fd)
+        if temporary is not None:
+            try:
+                os.unlink(temporary, dir_fd=parent_fd)
+            except OSError:
+                pass
+        os.close(parent_fd)
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
