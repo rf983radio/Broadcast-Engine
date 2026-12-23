@@ -30,10 +30,10 @@ class ContentEvidencePreflightTests(unittest.TestCase):
         with sqlite3.connect(self.db) as db:
             db.executescript("""
                 CREATE TABLE content_rights(rights_id TEXT,asset_id TEXT,evidence_ref TEXT,evidence_sha256 TEXT,status TEXT);
-                CREATE TABLE news_items(news_id TEXT,evidence_ref TEXT,evidence_sha256 TEXT);
+                CREATE TABLE news_items(news_id TEXT,source_id TEXT,source_url TEXT,evidence_ref TEXT,evidence_sha256 TEXT);
                 CREATE TABLE news_sources(source_id TEXT,publisher TEXT,canonical_domain TEXT,official_url TEXT,reuse_basis TEXT,reviewer TEXT,identity_verified INTEGER,reviewed_at TEXT,review_expires_at TEXT,enabled INTEGER);
                 INSERT INTO content_rights VALUES('r1','a1','rights.pdf','%s','approved');
-                INSERT INTO news_items VALUES('n1','news.html','%s');
+                INSERT INTO news_items VALUES('n1','s1','https://publisher.example/news/1','news.html','%s');
                 INSERT INTO news_sources VALUES('s1','Publisher','publisher.example','https://publisher.example/','written_permission','source-rights-reviewer',1,'2026-12-20T10:00:00+00:00','2027-01-01T00:00:00+00:00',1);
             """ % (hashlib.sha256(self.rights_bytes).hexdigest(), hashlib.sha256(self.news_bytes).hexdigest()))
         self.manifest = {
@@ -106,6 +106,29 @@ class ContentEvidencePreflightTests(unittest.TestCase):
         self.manifest["sources"][0]["reviewed_at"] = "2026-12-21T10:00:00+00:00"
         (self.evidence / "source-permissions.json").write_text(json.dumps(self.manifest), encoding="utf-8")
         self.assertIn("source_permission_review_timestamp_mismatch", [x.get("reason") for x in self.run_check()["failures"]])
+
+    def test_news_source_url_must_match_enabled_reviewed_source_domain(self):
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE news_items SET source_url='https://unrelated.example/story'")
+        report = self.run_check()
+        self.assertIn("news_source_url_outside_reviewed_domain",
+                      [item.get("reason") for item in report["failures"]])
+
+    def test_news_from_unregistered_or_disabled_source_is_rejected(self):
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE news_items SET source_id='unreviewed-source'")
+        report = self.run_check()
+        self.assertIn("news_source_not_enabled_or_permission_reviewed",
+                      [item.get("reason") for item in report["failures"]])
+
+    def test_official_url_must_be_https_and_match_canonical_domain(self):
+        for url in ("http://publisher.example/", "https://other.example/", "https://user@publisher.example/"):
+            with self.subTest(url=url):
+                self.manifest["sources"][0]["official_url"] = url
+                (self.evidence / "source-permissions.json").write_text(json.dumps(self.manifest), encoding="utf-8")
+                report = self.run_check()
+                self.assertEqual(report["error"], "source_permission_official_url_invalid")
+        self.manifest["sources"][0]["official_url"] = "https://publisher.example/"
 
     def test_source_permission_manifest_is_bound_to_registered_source_identity(self):
         cases = (
