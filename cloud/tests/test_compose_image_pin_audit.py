@@ -1,0 +1,64 @@
+import unittest
+from unittest.mock import Mock
+
+from compose_image_pin_audit import audit_compose_images, is_immutable_image_reference
+
+
+class ComposeImagePinAuditTests(unittest.TestCase):
+    def test_accepts_tag_plus_lowercase_sha256_digest(self):
+        self.assertTrue(is_immutable_image_reference("mariadb:11.4@sha256:" + "a" * 64))
+        self.assertTrue(is_immutable_image_reference("registry.example:5000/team/app:v2@sha256:" + "b" * 64))
+
+    def test_rejects_mutable_tags_and_malformed_digests(self):
+        for value in (
+            "mariadb:11.4",
+            "nextcloud:apache",
+            "redis:latest@sha256:" + "a" * 64,
+            "redis:7.4@sha256:" + "A" * 64,
+            "redis:7.4@sha256:" + "a" * 63,
+            "redis@sha256:" + "a" * 64,
+            " redis:7.4@sha256:" + "a" * 64,
+        ):
+            with self.subTest(value=value):
+                self.assertFalse(is_immutable_image_reference(value))
+
+    def test_resolves_every_service_image_using_compose(self):
+        runner = Mock(return_value=Mock(
+            returncode=0,
+            stdout="mariadb:11.4@sha256:" + "a" * 64 + "\n"
+                   "redis:7.4-alpine@sha256:" + "b" * 64 + "\n"
+                   "nextcloud:apache@sha256:" + "c" * 64 + "\n"
+                   "nextcloud:apache@sha256:" + "c" * 64 + "\n",
+            stderr="",
+        ))
+        report = audit_compose_images("cloud/.env", "cloud/compose.yaml", run=runner)
+        self.assertTrue(report["ready"])
+        self.assertEqual(report["image_count"], 4)
+        self.assertEqual(len(report["images"]), 4)
+        command = runner.call_args.args[0]
+        self.assertEqual(command[-2:], ["config", "--images"])
+        self.assertIn("--env-file", command)
+
+    def test_blocks_any_mutable_service_image_without_echoing_stderr(self):
+        runner = Mock(return_value=Mock(
+            returncode=0,
+            stdout="mariadb:11.4@sha256:" + "a" * 64 + "\nnextcloud:apache\n",
+            stderr="MYSQL_PASSWORD=do-not-print-this",
+        ))
+        report = audit_compose_images("cloud/.env", "cloud/compose.yaml", run=runner)
+        self.assertFalse(report["ready"])
+        self.assertEqual(report["invalid_image_count"], 1)
+        self.assertEqual(report["images"], [])
+        self.assertNotIn("do-not-print-this", str(report))
+
+    def test_compose_resolution_failure_is_blocked_without_leaking_stderr(self):
+        runner = Mock(return_value=Mock(
+            returncode=1, stdout="", stderr="SECRET=never-disclose"
+        ))
+        report = audit_compose_images("cloud/.env", "cloud/compose.yaml", run=runner)
+        self.assertFalse(report["ready"])
+        self.assertNotIn("SECRET", str(report))
+
+
+if __name__ == "__main__":
+    unittest.main()
