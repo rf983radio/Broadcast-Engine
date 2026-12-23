@@ -89,3 +89,21 @@ python -m unittest discover -s engine/tests -v
 ```
 
 Tests use synthetic fixtures only and do not require licensed music or real news audio.
+
+## Additional ingest and editorial acceptance controls
+
+Asset metadata is treated as operator-supplied evidence, never inferred. Supplied metadata keys are restricted to the documented catalogue vocabulary; text fields must be non-empty, language tags must use BCP-47-style subtags, numeric duration/codec properties must be positive integers, and explicit/clean-edit flags must be booleans. Unknown fields and malformed values are rejected before the asset is registered. Unknown metadata may remain absent; the system does not invent titles, artists, genres or language values.
+
+News candidate creation now requires an explicit timezone-aware source publication timestamp. Candidate source URLs must use HTTPS and contain neither embedded credentials nor fragments, and their host must match the reviewed source domain. Editorial approval requires two distinct named people: a Malayalam editor and a separate audio reviewer. A single operator cannot satisfy both review roles. The script check remains a Unicode-script check only; it does not prove spoken Malayalam, factual accuracy, pronunciation, legal reuse rights or source authenticity.
+
+### Acceptance tests
+
+- Approved current rights matching both requested territory and use permit eligibility; pending, rejected, expired, revoked, out-of-scope and malformed rights evidence do not.
+- Any media byte change, missing file, empty file, unsafe path or missing registry evidence blocks eligibility.
+- Invalid/unknown metadata fields, malformed language tags, non-positive media properties and incorrectly typed content flags are rejected.
+- News requires Malayalam-script headline and script, an enabled identity-reviewed source, an explicit reuse basis, a source publication timestamp, retained evidence references, current source review and current asset rights.
+- Duplicate source URLs and normalized headlines are rejected for human review; corrections remain linked to the original and invalidate the original bulletin only after the replacement is approved.
+- Editorial and audio review must be performed by distinct named people; pending, withdrawn, corrected, expired or unreviewed news cannot be selected.
+- Every approval, rights status change, correction and withdrawal is retained in the governance audit history.
+- A passing repository test or preflight does not establish the legal validity of source/licence evidence. Human rights, editorial and listening decisions remain required.
+

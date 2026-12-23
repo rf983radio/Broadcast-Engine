@@ -195,6 +195,40 @@ class ContentGovernanceTests(unittest.TestCase):
         self.assertGreaterEqual(len(events), 2)
         self.assertEqual(events[-1]["event_type"], "asset.registered")
 
+    def test_metadata_rejects_unknown_fields_and_malformed_language_tags(self):
+        with self.assertRaisesRegex(GovernanceError, "unsupported metadata fields"):
+            self.store.register_asset("music", "song.mp3", {"language": "en", "licence": "assumed"}, "operator")
+        with self.assertRaisesRegex(GovernanceError, "BCP-47-style"):
+            self.store.register_asset("music", "song.mp3", {"languages": ["English language"]}, "operator")
+
+    def test_metadata_rejects_malformed_duration_and_boolean_fields(self):
+        with self.assertRaisesRegex(GovernanceError, "duration_ms must be a positive integer"):
+            self.store.register_asset("music", "song.mp3", {"duration_ms": True}, "operator")
+        with self.assertRaisesRegex(GovernanceError, "explicit must be boolean"):
+            self.store.register_asset("music", "song.mp3", {"explicit": "no"}, "operator")
+
+    def test_news_approval_requires_independent_audio_reviewer(self):
+        _, news_id, _ = self._news_source_and_candidate()
+        with self.assertRaisesRegex(GovernanceError, "different people"):
+            self.store.approve_news(news_id, "Same Person", "same person", self.start, self.end)
+        self.assertFalse(self.store.news_eligibility(news_id, at=self.now.isoformat()).eligible)
+
+    def test_news_requires_source_publication_timestamp(self):
+        source = self.store.register_news_source("Publisher", "https://news.example.org", "primary",
+            True, "permission reference", "reviewer", (self.now + timedelta(days=2)).isoformat())
+        with self.assertRaisesRegex(GovernanceError, "source_published_at is required"):
+            self.store.create_news_candidate(self.news_asset["asset_id"], "മലയാളം വാർത്ത",
+                "കേരളത്തിൽ പുതിയ അറിയിപ്പ് പ്രസിദ്ധീകരിച്ചു.", source, "https://news.example.org/a",
+                self.now.isoformat(), "evidence/a", self.evidence_hash)
+
+    def test_news_source_url_rejects_credentials_and_fragments(self):
+        source = self.store.register_news_source("Publisher", "https://news.example.org", "primary",
+            True, "permission reference", "reviewer", (self.now + timedelta(days=2)).isoformat())
+        for url in ("https://user:pass@news.example.org/a", "https://news.example.org/a#fragment"):
+            with self.assertRaisesRegex(GovernanceError, "without credentials or fragments"):
+                self.store.create_news_candidate(self.news_asset["asset_id"], "മലയാളം വാർത്ത",
+                    "കേരളത്തിൽ പുതിയ അറിയിപ്പ് പ്രസിദ്ധീകരിച്ചു.", source, url, self.now.isoformat(),
+                    "evidence/a", self.evidence_hash, self.now.isoformat())
 
 if __name__ == "__main__":
     unittest.main()
