@@ -393,6 +393,56 @@ class AutomationTests(unittest.TestCase):
         terminal = self.store.due_items(datetime(2026, 12, 20, 10, 20, tzinfo=timezone.utc))
         self.assertNotIn(news_id, {item.id for item in terminal})
 
+    def test_overdue_news_survives_store_restart_until_completion(self):
+        news_id = self.store.add_news(
+            "Restart bulletin", "news.mp3", "2026-12-20T10:00:00+00:00", 600
+        )
+        before_restart = self.store.due_items(
+            datetime(2026, 12, 20, 10, 45, tzinfo=timezone.utc)
+        )
+        self.assertIn(news_id, {item.id for item in before_restart})
+        restarted = AutomationStore(self.store.database, self.media)
+        after_restart = restarted.due_items(
+            datetime(2026, 12, 20, 10, 46, tzinfo=timezone.utc)
+        )
+        self.assertIn(news_id, {item.id for item in after_restart})
+        restarted.record_news_completion(
+            news_id, datetime(2026, 12, 20, 10, 47, tzinfo=timezone.utc)
+        )
+        after_completion = restarted.due_items(
+            datetime(2026, 12, 20, 10, 48, tzinfo=timezone.utc)
+        )
+        self.assertNotIn(news_id, {item.id for item in after_completion})
+
+    def test_news_retry_deadline_and_attempt_count_survive_store_restart(self):
+        news_id = self.store.add_news(
+            "Retry bulletin", "news.mp3", "2026-12-20T10:00:00+00:00", 600
+        )
+        failed_at = datetime(2026, 12, 20, 10, 15, tzinfo=timezone.utc)
+        first = self.store.record_news_failure(news_id, "decoder_failed", failed_at)
+        self.assertEqual(first["attempts"], 1)
+        restarted = AutomationStore(self.store.database, self.media)
+        before_retry = restarted.due_items(
+            datetime(2026, 12, 20, 10, 15, 59, tzinfo=timezone.utc)
+        )
+        self.assertNotIn(news_id, {item.id for item in before_retry})
+        at_retry = restarted.due_items(
+            datetime(2026, 12, 20, 10, 16, tzinfo=timezone.utc)
+        )
+        self.assertIn(news_id, {item.id for item in at_retry})
+        second = restarted.record_news_failure(
+            news_id, "decoder_failed", datetime(2026, 12, 20, 10, 16, tzinfo=timezone.utc)
+        )
+        self.assertEqual(second["attempts"], 2)
+        restarted_again = AutomationStore(self.store.database, self.media)
+        third = restarted_again.record_news_failure(
+            news_id, "decoder_failed", datetime(2026, 12, 20, 10, 18, tzinfo=timezone.utc)
+        )
+        self.assertEqual(third["status"], "failed")
+        terminal = restarted_again.due_items(
+            datetime(2026, 12, 20, 10, 20, tzinfo=timezone.utc)
+        )
+        self.assertNotIn(news_id, {item.id for item in terminal})
     def test_news_completion_is_idempotent_and_overrides_retry(self):
         news_id = self.store.add_news(
             "Bulletin", "news.mp3", "2026-12-20T10:00:00+00:00", 600
