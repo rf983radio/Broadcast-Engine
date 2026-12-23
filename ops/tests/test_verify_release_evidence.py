@@ -184,6 +184,40 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
             with self.assertRaisesRegex(EvidenceError, "producer exit statuses"):
                 verify_bundle(directory)
 
+    def test_rejects_go_when_part5_required_check_is_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = self._bundle(Path(tmp))
+            decision = json.loads((directory / "decision.json").read_text())
+            decision["checks"] = [
+                check for check in decision["checks"]
+                if check["name"] != "part5_content_evidence_clearance"
+            ]
+            self._rewrite_decision(directory, decision)
+            with self.assertRaisesRegex(EvidenceError, "exactly nine"):
+                verify_bundle(directory)
+
+    def test_rejects_go_when_part5_required_check_failed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = self._bundle(Path(tmp))
+            decision = json.loads((directory / "decision.json").read_text())
+            for check in decision["checks"]:
+                if check["name"] == "part5_content_evidence_clearance":
+                    check["ok"] = False
+            self._rewrite_decision(directory, decision)
+            with self.assertRaisesRegex(EvidenceError, "exactly nine"):
+                verify_bundle(directory)
+
+    def test_rejects_go_when_part5_producer_failed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = self._bundle(Path(tmp))
+            decision = json.loads((directory / "decision.json").read_text())
+            self._rewrite_decision(
+                directory, decision,
+                step_overrides={"part5_content_evidence_clearance": 1},
+            )
+            with self.assertRaisesRegex(EvidenceError, "producer exit statuses"):
+                verify_bundle(directory)
+
     def test_rejects_go_when_any_producer_exit_status_failed(self):
         with tempfile.TemporaryDirectory() as tmp:
             directory = self._bundle(Path(tmp))
