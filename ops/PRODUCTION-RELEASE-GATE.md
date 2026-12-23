@@ -43,6 +43,16 @@ python3 ops/content_governance_preflight.py \
 
 Do not set the production flag to 1 until the catalogue has been populated and each enabled item has been individually reviewed and approved. The example defaults to 0; that is intentionally not a production-ready setting.
 
+## Verify the installed audio toolchain
+
+Before configuring the publisher, run the isolated FFmpeg round-trip check on the target host:
+
+```sh
+python3 ops/audio_toolchain_smoke.py --json
+```
+
+This generates a one-second synthetic tone in a temporary directory, encodes it with the installed `libmp3lame` encoder, and independently probes the resulting MP3 with `ffprobe`. The temporary file is removed automatically. A failure means the host toolchain is not ready; do not treat the presence of an encoder name in FFmpeg's capability list as proof that MP3 output works. This is a local toolchain check only: it does not contact Icecast, verify a public listener, or replace the actual-media decode and public-stream evidence below.
+
 ## Collect evidence on the target host
 
 Run each underlying check against the same deployment and media snapshot. Keep the original reports private because they may contain internal paths or operational details.
@@ -58,7 +68,7 @@ python3 ops/content_governance_preflight.py --database "$RF983_AUTOMATION_DB" --
 python3 ops/audio_stream_probe.py --url "$STREAM_URL" --duration 30 --timeout 50 --report /var/tmp/rf983-audio.json
 ```
 
-The monitor, host acceptance and FFmpeg audio decode reports must be fresh and timezone-aware. The default maximum evidence age is 24 hours. The default continuous stream soak is six minutes and the listener smoke test requires at least two successful concurrent connections. The listener report must also include a non-empty, duplicate-free list of normalized audio media types; HTML, JSON, missing, malformed, or mixed invalid content types fail the final production gate even if all HTTP connections returned success. The stream-soak and concurrent-listener reports share one strict media-type validator: accept a syntactically valid normalized `audio/subtype` token or exactly `application/ogg` or `application/x-ogg`. Generic `application/octet-stream` is rejected because it does not identify audio. Parameters, whitespace, malformed subtype tokens, and other application types are rejected; a successful HTTP response alone is never audio evidence. The media library must contain at least one supported audio file and every audited file must decode successfully. The public listener must also decode at least 90% of a 30-second FFmpeg sample; the gate default requires a requested sample of at least 20 seconds. The probe runs FFmpeg `silencedetect` at -50 dB with a 0.5-second detection window. The default release limit is no more than 3 seconds of continuous silence, including silence that continues to the end of the sample. The probe report must explicitly contain silence metrics; older decode-only reports fail closed.
+The monitor, host acceptance and FFmpeg audio decode reports must be fresh and timezone-aware. The default maximum evidence age is 24 hours. The default continuous stream soak is six minutes and the listener smoke test requires at least two successful concurrent connections. The listener report must also include a non-empty, duplicate-free list of normalized audio media types; HTML, JSON, missing, malformed, or mixed invalid content types fail the final production gate even if all HTTP connections returned success. The stream-soak and concurrent-listener reports share one strict media-type validator: accept a syntactically valid normalized `audio/subtype` token or exactly `application/ogg` or `application/x-ogg`; generic `application/octet-stream` is rejected because it does not identify audio. Parameters, whitespace, malformed subtype tokens, and other application types are rejected; a successful HTTP response alone is never audio evidence. The media library must contain at least one supported audio file and every audited file must decode successfully. The public listener must also decode at least 90% of a 30-second FFmpeg sample; the gate default requires a requested sample of at least 20 seconds. The probe runs FFmpeg `silencedetect` at -50 dB with a 0.5-second detection window. The default release limit is no more than 3 seconds of continuous silence, including silence that continues to the end of the sample. The probe report must explicitly contain silence metrics; older decode-only reports fail closed.
 
 ## Make the release decision
 
@@ -96,6 +106,7 @@ The release gate rejects malformed evidence rather than trying to repair it:
 - Public audio evidence must include a successful decode, an explicit silence-check marker, internally consistent silence totals, and a longest silence no greater than both the probe-reported and release-gate limits.
 - Listener/media counts must be non-negative integers (booleans are not counts); listener successes must equal attempts, and media pass/fail totals must be internally consistent.
 - Source reports are not copied into the decision report. URLs, paths and raw report details stay out of the redacted decision.
+- Duplicate JSON object keys are rejected at every nesting level; contradictory duplicate fields cannot be silently resolved using last-key-wins parsing.
 
 Run the complete regression suite after changing the gate:
 
