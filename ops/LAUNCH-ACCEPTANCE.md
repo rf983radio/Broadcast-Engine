@@ -142,7 +142,11 @@ or public-stream release checks. The required check is named
 normal leap status plus an absolute measured offset no greater than the
 configured threshold (0.5 seconds by default). If neither supported interface
 proves synchronization, or the audit raises an error, acceptance is NO_GO and
-the public-stream release checks are not run. See
+the public-stream release checks are not run. The evidence must identify the
+supported source, contain the exact source-specific check names, and include
+a timezone-aware generation timestamp no more than 30 seconds old (with at
+most five seconds of future clock skew). Missing, naive, stale, future-dated,
+or source/check-mismatched evidence is rejected. See
 [HOST-CLOCK-SYNCHRONIZATION.md](HOST-CLOCK-SYNCHRONIZATION.md) for the read-only
 audit contract and threshold override. This is a point-in-time gate; it does
 not configure NTP or guarantee future synchronization.
