@@ -411,11 +411,22 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                     _watchdog_sleep(delay, watchdog)
                     continue
             watchdog.ping()
+            decision_at = __import__("datetime").datetime.now().astimezone()
             decision = store.next_decision(
-                playlist_id, __import__("datetime").datetime.now().astimezone(),
+                playlist_id, decision_at,
                 fallback_path=fallback_path, cooldown_tracks=cooldown_tracks,
                 failover_playlist_id=failover_playlist_id,
             )
+            # News is absolute priority; intro takes the next slot before music.
+            if decision is None or decision.kind != "news":
+                intro_path = os.environ.get("RF983_INTRO_MEDIA_PATH", "").strip()
+                try:
+                    intro_decision = store.intro_decision(decision_at, intro_path)
+                except Exception as exc:
+                    print(f"RF983 intro unavailable; retaining normal playout: {type(exc).__name__}", file=sys.stderr)
+                    intro_decision = None
+                if intro_decision is not None:
+                    decision = intro_decision
             if decision is None:
                 if status:
                     status.update("idle", restart_count=restart_count)
@@ -599,6 +610,8 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                             _terminate(decoder)
                             break
                 code = decoder.wait()
+                if decision.kind == "intro" and code == 0 and not preempted:
+                    store.record_intro_slot(decision.item_id)
                 if should_record_failed_music_attempt(
                     decision.kind, decoder_output_bytes, preempted
                 ):
