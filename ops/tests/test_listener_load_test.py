@@ -213,8 +213,8 @@ class ListenerLoadTests(unittest.TestCase):
         with patch.dict(os.environ, {"RF983_PUBLIC_STREAM_URL": "https://stream.example/live"}, clear=True), patch(
             "sys.argv", ["listener_load_test", "--report", "/nonexistent-parent/report.json"]
         ), patch("listener_load_test.run_load_test", return_value={"ok": True}), patch(
-            "sys.stderr"
-        ):
+            "listener_load_test.write_private_report", side_effect=OSError("denied")
+        ), patch("sys.stderr"):
             self.assertEqual(main(), 1)
 
 
