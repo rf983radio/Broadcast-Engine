@@ -50,6 +50,7 @@ The console and future MCP tools must use the same RF983 authorization layer. Ne
 Local services stop when Windows/Docker Desktop stops. This is not production hosting.
 
 ## Linux production preparation
+- Install the reviewed boot-time Compose unit from `cloud/systemd/rf983-cloud-compose.service` only after the host and protected `cloud/.env` file are prepared; follow the explicit activation steps in [deployment checklist](DEPLOYMENT.md).
 - Confirm RF983-controlled always-on Linux host, disk/RAM/CPU/network capacity.
 - Put host behind reviewed Nginx HTTPS reverse proxy; keep Nextcloud bound to loopback.
 - Configure trusted domains and proxy/overwrite settings only after actual hostname/TLS exists.
