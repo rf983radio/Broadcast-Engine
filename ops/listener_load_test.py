@@ -185,7 +185,7 @@ def write_private_report(path: str | Path, report: dict) -> None:
         or os.open not in getattr(os, "supports_dir_fd", set())
         or os.mkdir not in getattr(os, "supports_dir_fd", set())
         or os.stat not in getattr(os, "supports_dir_fd", set())
-        or os.replace not in getattr(os, "supports_dir_fd", set())
+        or os.rename not in getattr(os, "supports_dir_fd", set())
     ):
         raise OSError("race-resistant private report writing is unavailable")
 
@@ -233,7 +233,7 @@ def write_private_report(path: str | Path, report: dict) -> None:
             handle.write("\n")
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(
+        os.rename(
             temporary, target.name,
             src_dir_fd=parent_fd, dst_dir_fd=parent_fd,
         )
