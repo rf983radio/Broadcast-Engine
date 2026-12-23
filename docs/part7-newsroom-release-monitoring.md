@@ -50,3 +50,8 @@ This module is a tested pure monitoring component, not a background daemon,
 alert-delivery service, database adapter or authenticated endpoint. It does not
 fetch external news, generate Malayalam scripts, render audio, mutate Part 5
 records, change Part 4 schedules or certify public listener playback.
+
+
+## RF983 launch acceptance constraints
+
+Every bulletin must start on an Asia/Kolkata half-hour boundary (`:00` or `:30`) and have an exact 600-second window. The normal engine CI suite discovers the monitor tests from `engine/tests`; do not keep them as a root-level standalone test file. A future runtime adapter must map the actual Part 5 approval record and a trusted Part 5 playout completion/audit event. Until that adapter exists, this monitor is an offline validation component only.
