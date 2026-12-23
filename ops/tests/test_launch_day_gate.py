@@ -19,6 +19,7 @@ def section(ok=True, name="check"):
         "ok": ok,
         "decision": "GO" if ok else "NO_GO",
         "summary": {"passed": 1 if ok else 0, "failed": 0 if ok else 1, "total": 1},
+        "checked_at": (NOW - timedelta(minutes=5)).isoformat(),
         "checks": [{"name": name, "ok": ok, "detail": "test"}],
     }
 
