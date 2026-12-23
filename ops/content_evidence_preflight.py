@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import json
 import os
@@ -142,7 +143,7 @@ def _safe_file(root: Path, reference: str, limit: int, include_bytes: bool = Fal
             raise ValueError("evidence_changed_during_hash")
         return (digest.hexdigest(), total, bytes(collected)) if collected is not None else (digest.hexdigest(), total)
     except OSError as exc:
-        if exc.errno == 40:
+        if exc.errno == errno.ELOOP:
             raise ValueError("evidence_symlink_forbidden") from exc
         raise ValueError("evidence_file_unreadable") from exc
     finally:
