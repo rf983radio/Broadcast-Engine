@@ -10,7 +10,6 @@ import json
 import math
 import os
 import re
-import secrets
 import stat
 import sys
 from datetime import datetime, timedelta, timezone
@@ -84,68 +83,6 @@ def _load(path: str | Path) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ValueError("evidence report must contain a JSON object")
     return value
-
-
-
-def _write_private_report(path: str | Path, content: str) -> None:
-    """Atomically write a redacted decision into an owner-only directory."""
-    target = Path(path)
-    if not target.is_absolute() or ".." in target.parts or not target.name:
-        raise ValueError("decision report path must be absolute and contain no parent traversal")
-    directory_flag = getattr(os, "O_DIRECTORY", 0)
-    nofollow_flag = getattr(os, "O_NOFOLLOW", 0)
-    if not directory_flag or not nofollow_flag or os.open not in os.supports_dir_fd:
-        raise OSError("race-resistant decision report writing is unavailable on this platform")
-
-    parent_fd = os.open("/", os.O_RDONLY | directory_flag)
-    temporary_name = ""
-    descriptor = None
-    try:
-        for component in target.parts[1:-1]:
-            next_fd = os.open(component, os.O_RDONLY | directory_flag | nofollow_flag, dir_fd=parent_fd)
-            os.close(parent_fd)
-            parent_fd = next_fd
-        parent_info = os.fstat(parent_fd)
-        if not stat.S_ISDIR(parent_info.st_mode):
-            raise ValueError("decision report parent must be a directory")
-        if parent_info.st_uid != os.geteuid() or stat.S_IMODE(parent_info.st_mode) & 0o077:
-            raise PermissionError("decision report directory must be owned by the current user and private")
-        try:
-            existing = os.stat(target.name, dir_fd=parent_fd, follow_symlinks=False)
-        except FileNotFoundError:
-            existing = None
-        if existing is not None and (
-            not stat.S_ISREG(existing.st_mode) or existing.st_nlink != 1
-            or existing.st_uid != os.geteuid() or stat.S_IMODE(existing.st_mode) & 0o077
-        ):
-            raise PermissionError("existing decision report must be a private single-link regular file")
-
-        temporary_name = f".{target.name}.{secrets.token_hex(8)}.tmp"
-        descriptor = os.open(
-            temporary_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | nofollow_flag,
-            0o600, dir_fd=parent_fd,
-        )
-        view = memoryview((content + "\n").encode("utf-8"))
-        while view:
-            written = os.write(descriptor, view)
-            if written <= 0:
-                raise OSError("decision report write made no progress")
-            view = view[written:]
-        os.fsync(descriptor)
-        os.close(descriptor)
-        descriptor = None
-        os.replace(temporary_name, target.name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
-        temporary_name = ""
-        os.fsync(parent_fd)
-    finally:
-        if descriptor is not None:
-            os.close(descriptor)
-        if temporary_name:
-            try:
-                os.unlink(temporary_name, dir_fd=parent_fd)
-            except FileNotFoundError:
-                pass
-        os.close(parent_fd)
 
 
 def _timestamp(value: Any, label: str) -> datetime:
@@ -578,13 +515,11 @@ def main() -> int:
         print(f"NO_GO: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
     rendered = json.dumps(result, ensure_ascii=False, indent=2)
-    if args.report:
-        try:
-            _write_private_report(args.report, rendered)
-        except (OSError, ValueError) as exc:
-            print(f"NO_GO: decision report could not be written safely: {type(exc).__name__}", file=sys.stderr)
-            return 2
     print(rendered)
+    if args.report:
+        target = Path(args.report)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(rendered + "\n", encoding="utf-8")
     return 0 if result["ok"] else 1
 
 
