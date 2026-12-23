@@ -33,7 +33,7 @@ sanitized reason codes, never local absolute paths or raw decoder stderr.
 ## Safety and policy
 
 - SQLite is opened with URI `mode=ro`; the command does not call
-  `AutomationStore`, create directories, migrate schemas, or update records.
+  `AutomationStore`, create database directories, migrate schemas, or update records. If `--report` is used, only the report's parent directory may be created.
 - Only enabled tracks/news are scanned. Pass `--intro` to include the intro
   because the existing catalogue schema does not store a canonical intro row.
 - Every media path must be relative to the configured media root. Traversal and
