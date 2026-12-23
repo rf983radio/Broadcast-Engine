@@ -74,6 +74,20 @@ class RestoreRehearsalTests(unittest.TestCase):
             with self.assertRaisesRegex(BackupError, "checksum"):
                 verify_backup(backup)
 
+
+    def test_rejects_hardlinked_backup_component(self):
+        if not hasattr(os, "link"):
+            self.skipTest("hardlinks unavailable")
+        with tempfile.TemporaryDirectory() as folder:
+            backup = make_backup(Path(folder) / "backup")
+            linked = backup.parent / "linked-database.sql"
+            os.link(backup / "database.sql", linked)
+            try:
+                with self.assertRaisesRegex(BackupError, "single-link"):
+                    verify_backup(backup)
+            finally:
+                linked.unlink(missing_ok=True)
+
     def test_rejects_manifest_missing_expected_component(self):
         with tempfile.TemporaryDirectory() as folder:
             backup = make_backup(Path(folder) / "backup")
