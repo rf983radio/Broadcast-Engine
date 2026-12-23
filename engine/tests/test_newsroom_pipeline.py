@@ -61,6 +61,11 @@ class BulletinPipelineTests(unittest.TestCase):
             "editor": "Malayalam editor",
             "audio_reviewer": "Audio reviewer",
             "freshness_classes": {self.story: "standard"},
+            "entity_check_complete": True,
+            "entity_checks": [{
+                "kind": "place", "value": "കേരളം", "source_story_ids": [self.story],
+                "checked_by": "Fact checker", "checked_at": self.now.isoformat(), "verified": True,
+            }],
             "claim_checks": [{
                 "claim_id": "claim-1",
                 "summary_ml": "ഔദ്യോഗിക അറിയിപ്പ് പ്രസിദ്ധീകരിച്ചു.",
@@ -138,6 +143,16 @@ class BulletinPipelineTests(unittest.TestCase):
         package = self.package()
         package["claim_checks"][0]["source_story_ids"] = ["other"]
         with self.assertRaisesRegex(BulletinError, "map to one or more"):
+            self.validate_with_fake_probe(package, self.now.isoformat())
+
+    def test_entity_review_attestation_is_required(self):
+        package = self.package()
+        package["entity_check_complete"] = False
+        with self.assertRaisesRegex(BulletinError, "all names, places, numbers and dates"):
+            self.validate_with_fake_probe(package, self.now.isoformat())
+        package = self.package()
+        package["entity_checks"][0]["verified"] = False
+        with self.assertRaisesRegex(BulletinError, "not explicitly verified"):
             self.validate_with_fake_probe(package, self.now.isoformat())
 
     def test_bulletin_rejects_duplicate_story_ids(self):
