@@ -224,11 +224,40 @@ class ContentEvidencePreflightTests(unittest.TestCase):
 
         # Replace the directory after the no-follow stat check but before the
         # descriptor-relative O_NOFOLLOW open. The open must fail closed.
-        with patch("content_evidence_preflight.os.open", side_effect=swap_before_open):
-            report = self.run_check()
+        with patch("content_evidence_preflight.os.open", side_effect=swap_before_open) as mocked_open:
+            # The secure-open capability check compares the active os.open
+            # callable against this platform's dir_fd support set.
+            with patch("content_evidence_preflight.os.supports_dir_fd",
+                       os.supports_dir_fd | {mocked_open}):
+                report = self.run_check()
         self.assertTrue(swapped)
         self.assertIn("evidence_symlink_forbidden",
                       [item.get("reason") for item in report["failures"]])
+
+    def test_reopened_evidence_root_permissions_are_revalidated(self):
+        import os
+        from unittest.mock import patch
+
+        unsafe = self.root / "replacement-evidence"
+        unsafe.mkdir(mode=0o755)
+        (unsafe / "source-permissions.json").write_text(
+            json.dumps({"schema_version": 1, "sources": []}), encoding="utf-8")
+        (unsafe / "source-permissions.json").chmod(0o600)
+        original_open_path = __import__("content_evidence_preflight")._open_directory_path
+        calls = 0
+
+        def replace_root_on_reopen(path):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return original_open_path(path)  # _root() validates the original directory
+            return original_open_path(unsafe)    # simulate a replaced path on file access
+
+        with patch("content_evidence_preflight._open_directory_path",
+                   side_effect=replace_root_on_reopen):
+            report = self.run_check()
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["error"], "evidence_root_permissions_unsafe")
 
     def test_nested_evidence_directory_must_be_owner_only(self):
         nested = self.evidence / "nested"
