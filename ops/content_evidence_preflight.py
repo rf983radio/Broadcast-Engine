@@ -39,7 +39,7 @@ def _root(path: str | Path) -> Path:
     return resolved
 
 
-def _safe_file(root: Path, reference: str, limit: int) -> tuple[str, int]:
+def _safe_file(root: Path, reference: str, limit: int, include_bytes: bool = False):
     if not isinstance(reference, str) or not reference.strip() or "\\" in reference:
         raise ValueError("evidence_reference_invalid")
     rel = PurePosixPath(reference)
@@ -68,6 +68,7 @@ def _safe_file(root: Path, reference: str, limit: int) -> tuple[str, int]:
         if before.st_size <= 0 or before.st_size > limit:
             raise ValueError("evidence_size_out_of_bounds")
         digest = hashlib.sha256()
+        collected = bytearray() if include_bytes else None
         total = 0
         while True:
             chunk = os.read(fd, 1024 * 1024)
@@ -77,11 +78,13 @@ def _safe_file(root: Path, reference: str, limit: int) -> tuple[str, int]:
             if total > limit:
                 raise ValueError("evidence_size_out_of_bounds")
             digest.update(chunk)
+            if collected is not None:
+                collected.extend(chunk)
         after = os.fstat(fd)
         if (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns) != (
                 after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns):
             raise ValueError("evidence_changed_during_hash")
-        return digest.hexdigest(), total
+        return (digest.hexdigest(), total, bytes(collected)) if collected is not None else (digest.hexdigest(), total)
     finally:
         os.close(fd)
 
@@ -115,10 +118,9 @@ def run_preflight(database: str | Path, evidence_root: str | Path,
     try:
         checked_at = _timestamp(at, "at") if at else datetime.now(timezone.utc)
         root = _root(evidence_root)
-        manifest_hash, manifest_size = _safe_file(root, source_permissions_manifest, MAX_MANIFEST_BYTES)
-        manifest_path = root.joinpath(*PurePosixPath(source_permissions_manifest).parts)
-        with manifest_path.open("r", encoding="utf-8") as stream:
-            manifest = json.load(stream)
+        manifest_hash, manifest_size, manifest_bytes = _safe_file(
+            root, source_permissions_manifest, MAX_MANIFEST_BYTES, include_bytes=True)
+        manifest = json.loads(manifest_bytes.decode("utf-8"))
         if (not isinstance(manifest, dict) or set(manifest) != {"schema_version", "sources"}
                 or manifest.get("schema_version") != 1 or not isinstance(manifest.get("sources"), list)):
             raise ValueError("source_permissions_manifest_schema_invalid")
@@ -127,7 +129,7 @@ def run_preflight(database: str | Path, evidence_root: str | Path,
             required = {
                 "content_rights": {"rights_id", "asset_id", "evidence_ref", "evidence_sha256", "status"},
                 "news_items": {"news_id", "evidence_ref", "evidence_sha256"},
-                "news_sources": {"source_id", "publisher", "identity_verified", "review_expires_at", "enabled"},
+                "news_sources": {"source_id", "publisher", "identity_verified", "reviewed_at", "review_expires_at", "enabled"},
             }
             for table, columns in required.items():
                 actual = {row[1] for row in db.execute("PRAGMA table_info(" + table + ")")}
@@ -135,7 +137,7 @@ def run_preflight(database: str | Path, evidence_root: str | Path,
                     raise ValueError("governance_schema_unavailable:" + table)
             rights = db.execute("SELECT rights_id,asset_id,evidence_ref,evidence_sha256,status FROM content_rights ORDER BY rights_id").fetchall()
             news = db.execute("SELECT news_id,evidence_ref,evidence_sha256 FROM news_items ORDER BY news_id").fetchall()
-            sources = db.execute("SELECT source_id,publisher,identity_verified,review_expires_at,enabled FROM news_sources WHERE enabled=1 ORDER BY source_id").fetchall()
+            sources = db.execute("SELECT source_id,publisher,identity_verified,reviewed_at,review_expires_at,enabled FROM news_sources WHERE enabled=1 ORDER BY source_id").fetchall()
         finally:
             db.close()
         results = []
@@ -166,6 +168,11 @@ def run_preflight(database: str | Path, evidence_root: str | Path,
             item = manifest_sources[row["source_id"]]
             if row["identity_verified"] != 1:
                 results.append({"entity": "source:" + row["source_id"], "ok": False, "reason": "source_identity_not_verified"})
+                continue
+            db_reviewed = _timestamp(row["reviewed_at"], "source_reviewed_at")
+            manifest_reviewed = _timestamp(item["reviewed_at"], "source_reviewed_at")
+            if db_reviewed != manifest_reviewed:
+                results.append({"entity": "source:" + row["source_id"], "ok": False, "reason": "source_permission_review_timestamp_mismatch"})
                 continue
             db_expiry = _timestamp(row["review_expires_at"], "source_review_expiry")
             manifest_expiry = _timestamp(item["valid_until"], "source_permission_valid_until")
