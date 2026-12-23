@@ -25,6 +25,7 @@ class OperationalAcceptanceEvidenceTests(unittest.TestCase):
             elif name == "public_audio_watchdog":
                 payload = {
                     "available": True, "stale": False, "state": "healthy",
+                    "service": "rf983-stream-watchdog", "probe_ok": True,
                     "age_seconds": 12, "completed_checks": 4,
                     "audio_decoded": True, "silence_checked": True, "decoded_seconds": 8,
                 }
