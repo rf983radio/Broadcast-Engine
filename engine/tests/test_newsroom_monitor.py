@@ -41,7 +41,8 @@ class NewsroomMonitorTests(unittest.TestCase):
 
     def test_broadcast_requires_explicit_confirmation(self):
         result = inspect_releases([self.row(broadcast_state="broadcast")],
-                                  now="2026-12-23T04:00:00Z")
+                                  now="2026-12-23T04:31:00Z")
+        self.assertEqual(result["state"], "clear")
         self.assertEqual(result["summary"]["broadcast_confirmed"], 1)
         self.assertEqual(result["items"][0]["release_state"], "broadcast_confirmed")
 
