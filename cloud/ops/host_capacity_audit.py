@@ -29,6 +29,27 @@ def available_memory_bytes(meminfo_path: Path = MEMINFO) -> int:
     raise ValueError("MemAvailable is missing or malformed in host memory information.")
 
 
+def _open_directory_no_symlinks(path: Path) -> int:
+    """Open every component with O_NOFOLLOW, avoiding symlink traversal races."""
+    if not path.is_absolute() or ".." in path.parts:
+        raise ValueError("path must be absolute and contain no parent traversal")
+    if os.name != "posix" or not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY"):
+        raise ValueError("secure no-follow directory inspection requires POSIX support")
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    descriptor = os.open(path.anchor, flags)
+    try:
+        for component in path.parts[1:]:
+            if component in {"", ".", ".."}:
+                raise ValueError("path contains an unsafe component")
+            next_descriptor = os.open(component, flags, dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = next_descriptor
+        return descriptor
+    except Exception:
+        os.close(descriptor)
+        raise
+
+
 def audit_host_capacity(
     paths: list[str | Path],
     *,
@@ -48,30 +69,31 @@ def audit_host_capacity(
 
     checks: list[dict] = []
     storage: list[dict] = []
-    seen: set[str] = set()
+    seen: set[tuple[int, int]] = set()
     for raw_path in paths:
         path = Path(raw_path)
         label = str(path)
         item = {"path": label, "ok": False}
         try:
-            if not path.is_absolute():
-                raise ValueError("path must be absolute")
-            info = path.lstat()
-            if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
-                raise ValueError("path must be an existing real directory, not a symlink")
-            resolved = path.resolve(strict=True)
-            identity = str(resolved)
-            if identity in seen:
-                raise ValueError("duplicate storage path")
-            seen.add(identity)
-            usage = os.statvfs(resolved)
+            descriptor = _open_directory_no_symlinks(path)
+            try:
+                info = os.fstat(descriptor)
+                if not stat.S_ISDIR(info.st_mode):
+                    raise ValueError("path must be a directory")
+                identity = (info.st_dev, info.st_ino)
+                if identity in seen:
+                    raise ValueError("duplicate storage directory")
+                seen.add(identity)
+                usage = os.fstatvfs(descriptor)
+            finally:
+                os.close(descriptor)
             available = usage.f_bavail * usage.f_frsize
             total = usage.f_blocks * usage.f_frsize
             item.update({
                 "ok": available >= min_free_bytes,
                 "available_bytes": available,
                 "total_bytes": total,
-                "filesystem_device": os.stat(resolved).st_dev,
+                "filesystem_device": info.st_dev,
                 "detail": (
                     "available capacity meets the configured minimum"
                     if available >= min_free_bytes
@@ -100,6 +122,7 @@ def audit_host_capacity(
         "schema_version": 1,
         "ready": failed == 0,
         "failed": failed,
+        "checks": checks,
         "minimum_free_bytes": min_free_bytes,
         "minimum_available_memory_bytes": min_available_memory_bytes,
         "storage": storage,
