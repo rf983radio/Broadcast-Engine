@@ -319,12 +319,13 @@ class AutomationStore:
             return None
         media = self.resolve_media(relative_path)
         local = at.astimezone(ZoneInfo("Asia/Kolkata"))
-        eligible = [minute for minute in (15, 45) if minute <= local.minute]
-        if eligible:
-            slot = local.replace(minute=eligible[-1], second=0, microsecond=0)
+        if local.minute >= 45:
+            slot = local.replace(minute=45, second=0, microsecond=0)
+        elif local.minute >= 15:
+            slot = local.replace(minute=15, second=0, microsecond=0)
         else:
-            previous_day = local - timedelta(days=1)
-            slot = previous_day.replace(minute=45, second=0, microsecond=0)
+            previous_hour = local - timedelta(hours=1)
+            slot = previous_hour.replace(minute=45, second=0, microsecond=0)
         slot_key = slot.isoformat()
         with self._connect() as db:
             row = db.execute(
