@@ -17,9 +17,11 @@ class ComposeBootUnitTests(unittest.TestCase):
     def test_compose_boot_unit_validates_config_before_start(self):
         unit = (CLOUD / "systemd" / "rf983-cloud-compose.service").read_text(encoding="utf-8")
         lines = [line for line in unit.splitlines() if line.startswith("ExecStartPre=")]
-        self.assertEqual(len(lines), 2)
+        self.assertEqual(len(lines), 3)
         self.assertIn("test -r /opt/rf983/Broadcast-Engine/cloud/.env", lines[0])
-        self.assertIn("config --quiet", lines[1])
+        self.assertIn("compose_image_pin_audit.py", lines[1])
+        self.assertIn("--env-file /opt/rf983/Broadcast-Engine/cloud/.env", lines[1])
+        self.assertIn("config --quiet", lines[2])
 
     def test_start_and_stop_use_same_stack_without_destroying_volumes(self):
         unit = (CLOUD / "systemd" / "rf983-cloud-compose.service").read_text(encoding="utf-8")
