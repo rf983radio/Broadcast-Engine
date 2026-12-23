@@ -336,14 +336,14 @@ class LaunchDayGateTests(unittest.TestCase):
     def test_reader_rejects_duplicate_top_level_json_keys(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "launch.json"
-            path.write_text("{\\\"schema_version\\\":2,\\\"schema_version\\\":1}", encoding="utf-8")
+            path.write_text("{\"schema_version\":2,\"schema_version\":1}", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "duplicate JSON object key"):
                 _read_report(path)
 
     def test_reader_rejects_duplicate_nested_json_keys(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "launch.json"
-            path.write_text("{\\\"outer\\\":{\\\"ok\\\":true,\\\"ok\\\":false}}", encoding="utf-8")
+            path.write_text("{\"outer\":{\"ok\":true,\"ok\":false}}", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "duplicate JSON object key"):
                 _read_report(path)
 
