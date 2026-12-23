@@ -54,6 +54,7 @@ class ListenerLoadTests(unittest.TestCase):
             "http://stream.example/live",
             "https://user:secret@stream.example/live",
             "https://stream.example:8443/live",
+            "https://stream.example:0/live",
             "https://stream.example/live?token=secret",
             "https://stream.example/live#fragment",
             "https:///live",
