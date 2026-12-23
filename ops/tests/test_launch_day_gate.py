@@ -86,14 +86,16 @@ class LaunchDayGateTests(unittest.TestCase):
         self.assertEqual(result["decision"], "NO_GO")
 
     def test_skipped_public_api_cannot_pass(self):
-        report = launch_report(api=False)
+        report = launch_report()
         report["public_live_api"]["skipped"] = True
-        self.assertEqual(validate_launch_report(report, now=NOW)["decision"], "NO_GO")
+        with self.assertRaisesRegex(ValueError, "contradict"):
+            validate_launch_report(report, now=NOW)
 
     def test_skipped_public_content_cannot_pass(self):
-        report = launch_report(content=False)
+        report = launch_report()
         report["public_content_feeds"]["skipped"] = True
-        self.assertEqual(validate_launch_report(report, now=NOW)["decision"], "NO_GO")
+        with self.assertRaisesRegex(ValueError, "contradict"):
+            validate_launch_report(report, now=NOW)
 
     def test_public_api_detail_must_match_top_level(self):
         report = launch_report()
@@ -108,16 +110,16 @@ class LaunchDayGateTests(unittest.TestCase):
             validate_launch_report(report, now=NOW)
 
     def test_skipped_static_website_gate_cannot_pass(self):
-        report = launch_report(website=False)
+        report = launch_report()
         report["website_deployment"]["skipped"] = True
-        result = validate_launch_report(report, now=NOW)
-        self.assertEqual(result["decision"], "NO_GO")
+        with self.assertRaisesRegex(ValueError, "contradict"):
+            validate_launch_report(report, now=NOW)
 
     def test_skipped_live_website_gate_cannot_pass(self):
-        report = launch_report(live=False)
+        report = launch_report()
         report["public_website_live"]["skipped"] = True
-        result = validate_launch_report(report, now=NOW)
-        self.assertEqual(result["decision"], "NO_GO")
+        with self.assertRaisesRegex(ValueError, "contradict"):
+            validate_launch_report(report, now=NOW)
 
     def test_legacy_two_check_report_is_rejected(self):
         report = launch_report()
@@ -127,10 +129,10 @@ class LaunchDayGateTests(unittest.TestCase):
             validate_launch_report(report, now=NOW)
 
     def test_skipped_operational_gate_cannot_pass(self):
-        report = launch_report(operational=False)
+        report = launch_report()
         report["operational_acceptance"]["skipped"] = True
-        result = validate_launch_report(report, now=NOW)
-        self.assertEqual(result["decision"], "NO_GO")
+        with self.assertRaisesRegex(ValueError, "contradict"):
+            validate_launch_report(report, now=NOW)
 
     def test_contradictory_top_level_summary_fails(self):
         report = launch_report()
