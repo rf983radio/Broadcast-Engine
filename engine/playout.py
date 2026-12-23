@@ -327,12 +327,18 @@ def validate_content_governance_for_playout(database: str | Path, media_root: st
 
 
 def should_preempt_for_news(current_decision, due_items) -> bool:
-    """Return true when newly due Malayalam news should interrupt current media."""
+    """Only let due Malayalam news interrupt an intro or non-song fallback.
+
+    Music and an already-running bulletin always finish. The main scheduler
+    selects due news at the next item boundary, where news outranks the intro
+    and ordinary rotation. This prevents one-second polling from cutting songs.
+    """
     next_news = next((item for item in due_items if item.kind == "news"), None)
-    return bool(
-        next_news is not None
-        and (current_decision.kind != "news" or current_decision.item_id != next_news.id)
-    )
+    if next_news is None:
+        return False
+    if current_decision.kind in {"music", "news"}:
+        return False
+    return current_decision.kind in {"intro", "fallback", "continuity"}
 
 
 def should_record_failed_music_attempt(kind: str, output_bytes: int,
