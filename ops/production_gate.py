@@ -20,6 +20,16 @@ MAX_REPORT_BYTES = 2 * 1024 * 1024
 _REQUIRED_EVIDENCE = ("host", "monitor", "soak", "listeners", "media", "rights", "audio", "content_governance", "part5")
 
 
+def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Reject duplicate object keys at every JSON nesting level."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON object key: {key}")
+        result[key] = value
+    return result
+
+
 def _load(path: str | Path) -> dict[str, Any]:
     """Read one bounded regular evidence file without following symlinks."""
     source = Path(path)
@@ -67,7 +77,7 @@ def _load(path: str | Path) -> dict[str, Any]:
         raw = b"".join(chunks)
         if len(raw) > MAX_REPORT_BYTES:
             raise ValueError("evidence report exceeds the 2 MiB limit")
-        value = json.loads(raw.decode("utf-8"))
+        value = json.loads(raw.decode("utf-8"), object_pairs_hook=_reject_duplicate_json_keys)
     finally:
         os.close(descriptor)
     if not isinstance(value, dict):
