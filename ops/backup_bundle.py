@@ -83,6 +83,14 @@ def _sync_directory(directory: Path) -> None:
         os.close(descriptor)
 
 
+def _publish_no_replace(temporary: Path, target: Path) -> None:
+    """Atomically publish without ever replacing an existing backup."""
+    # Both paths are in the destination directory, so the hard link is on the
+    # same filesystem. link(2) fails atomically if target already exists.
+    os.link(temporary, target)
+    temporary.unlink()
+
+
 def create_bundle(state_file: Path, database_file: Path, destination: Path, keep: int = 14) -> Path:
     if keep < 1:
         raise ValueError("keep must be at least 1")
@@ -126,8 +134,9 @@ def create_bundle(state_file: Path, database_file: Path, destination: Path, keep
             with temporary.open("rb") as stream:
                 os.fsync(stream.fileno())
             _verify_staged_bundle(temporary, manifest)
-            # Publish only after a complete read-back verification of the archive.
-            os.replace(temporary, target)
+            # Publish only after full read-back verification; never clobber a
+            # prior backup if two creators collide on the same timestamp.
+            _publish_no_replace(temporary, target)
             _sync_directory(destination)
         finally:
             temporary.unlink(missing_ok=True)
