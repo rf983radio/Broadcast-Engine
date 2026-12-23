@@ -103,7 +103,7 @@ def probe_stream(
         "-rw_timeout", str(int(timeout * 1_000_000)),
         # Prevent redirects or malformed playlists from switching FFmpeg to
         # local-file, device, or unrelated network protocols.
-        "-protocol_whitelist", "http,https,tcp,tls,crypto",
+        "-protocol_whitelist", "https,tcp,tls,crypto",
         "-i", url, "-t", str(duration), "-map", "0:a:0", "-vn",
         "-af", "silencedetect=noise=-50dB:d=0.5",
         "-progress", "pipe:1", "-nostats", "-f", "null", "-",
