@@ -86,3 +86,24 @@ A sample unit is included at `ops/rf983-watchdog.service`. Review the
 environment file, user, paths and public URL before enabling it. This service
 runs the watchdog as a separate process; it does not replace the supervised
 playout unit.
+
+
+## Filesystem write integrity
+
+The watchdog writes its JSON status snapshot and append-only transition log through
+directory descriptors on POSIX hosts. Each parent directory is opened with
+no-follow semantics, and any missing directory is created relative to the
+already-open parent. Temporary status files are created exclusively in the
+pinned directory, flushed, and atomically replaced there; the directory itself
+is synced after replacement. Event-log appends use the same pinned directory
+and reject symbolic-link and hard-link targets.
+
+This closes the parent-directory symlink-swap window left by checking a path
+before using ordinary pathname-based writes. The Windows/local-development
+fallback retains conservative path validation but does not provide the same
+POSIX directory-descriptor race guarantees. Production deployment is expected
+to use the supported Linux/systemd host.
+
+These protections do not prove that the stream is live or audible; the watchdog
+must still produce fresh decoded-audio evidence, and launch acceptance must
+independently verify the public listener path.

@@ -11,6 +11,7 @@ import json
 import math
 import os
 import re
+import secrets
 import signal
 import stat
 import subprocess
@@ -189,52 +190,116 @@ class HealthMachine:
                 "reason": self.last_error}
 
 
+def _open_parent_directory(path: Path) -> int:
+    """Open every parent component without following symlinks.
+
+    Missing directories are created relative to the already-open parent. The
+    returned descriptor pins the directory used by subsequent file operations,
+    preventing a path-component swap from redirecting status or incident writes.
+    """
+    if not path.is_absolute() or ".." in path.parts or not path.name:
+        raise ValueError("watchdog output path must be a normalized absolute file path")
+    if (os.name != "posix" or not hasattr(os, "O_NOFOLLOW")
+            or not hasattr(os, "O_DIRECTORY") or os.open not in os.supports_dir_fd):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _validate_private_output(path, "watchdog output")
+        return -1
+
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    directory_fd = os.open(path.anchor, flags)
+    try:
+        for component in path.parts[1:-1]:
+            if component in {"", ".", ".."}:
+                raise ValueError("watchdog output path contains an unsafe component")
+            try:
+                next_fd = os.open(component, flags, dir_fd=directory_fd)
+            except FileNotFoundError:
+                os.mkdir(component, 0o700, dir_fd=directory_fd)
+                next_fd = os.open(component, flags, dir_fd=directory_fd)
+            os.close(directory_fd)
+            directory_fd = next_fd
+        return directory_fd
+    except Exception:
+        os.close(directory_fd)
+        raise
+
+
 def _atomic_json(path: Path, value: dict) -> None:
     _validate_private_output(path, "status")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    directory_fd = _open_parent_directory(path)
+    temporary_name = f".{path.name}.{secrets.token_hex(8)}.tmp"
+    fd = -1
+    temporary = None
     try:
+        if directory_fd < 0:
+            fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+        else:
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+            fd = os.open(temporary_name, flags, 0o600, dir_fd=directory_fd)
         os.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            fd = -1
             json.dump(value, handle, ensure_ascii=False, indent=2)
             handle.write("\n")
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary, path)
+        if directory_fd < 0:
+            os.replace(temporary, path)
+        else:
+            os.replace(temporary_name, path.name, src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
+            os.fsync(directory_fd)
     except Exception:
+        if fd >= 0:
+            os.close(fd)
         try:
-            os.unlink(temporary)
+            if directory_fd < 0:
+                if temporary is not None:
+                    os.unlink(temporary)
+            else:
+                os.unlink(temporary_name, dir_fd=directory_fd)
         except OSError:
             pass
         raise
+    finally:
+        if directory_fd >= 0:
+            os.close(directory_fd)
 
 
 def _append_event(path: Path, event: dict) -> None:
     _validate_private_output(path, "event log")
-    path.parent.mkdir(parents=True, exist_ok=True)
+    directory_fd = _open_parent_directory(path)
     flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND
     if hasattr(os, "O_NOFOLLOW"):
         flags |= os.O_NOFOLLOW
-    fd = os.open(path, flags, 0o600)
     try:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode):
-            raise ValueError("event log target must be a regular file")
-        # Appending through a hard link would also mutate every other pathname
-        # referencing this inode. Event logs must be private, single-link files.
-        if info.st_nlink != 1:
-            raise ValueError("event log target must not have hard links")
-        os.fchmod(fd, 0o600)
-        payload = (json.dumps(event, ensure_ascii=False) + "\n").encode("utf-8")
-        view = memoryview(payload)
-        while view:
-            written = os.write(fd, view)
-            if written <= 0:
-                raise OSError("event log write made no progress")
-            view = view[written:]
-        os.fsync(fd)
+        if directory_fd < 0:
+            fd = os.open(path, flags, 0o600)
+        else:
+            fd = os.open(path.name, flags, 0o600, dir_fd=directory_fd)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode):
+                raise ValueError("event log target must be a regular file")
+            # Appending through a hard link would also mutate every other pathname
+            # referencing this inode. Event logs must be private, single-link files.
+            if info.st_nlink != 1:
+                raise ValueError("event log target must not have hard links")
+            os.fchmod(fd, 0o600)
+            payload = (json.dumps(event, ensure_ascii=False) + "\n").encode("utf-8")
+            view = memoryview(payload)
+            while view:
+                written = os.write(fd, view)
+                if written <= 0:
+                    raise OSError("event log write made no progress")
+                view = view[written:]
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        if directory_fd >= 0:
+            os.fsync(directory_fd)
     finally:
-        os.close(fd)
+        if directory_fd >= 0:
+            os.close(directory_fd)
 
 
 def run_watchdog(url: str, *, interval: float = 30, sample_duration: float = 8,
