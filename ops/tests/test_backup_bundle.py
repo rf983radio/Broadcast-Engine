@@ -52,6 +52,24 @@ class BackupBundleTests(unittest.TestCase):
         self.assertEqual(list(destination.glob("rf983-backup-*.zip")), [])
         self.assertEqual(list(destination.glob(".rf983-bundle-*.tmp")), [])
 
+    def test_publication_refuses_to_overwrite_existing_backup(self):
+        temporary = self.root / "staged.zip"
+        target = self.root / "existing.zip"
+        temporary.write_bytes(b"new verified archive")
+        target.write_bytes(b"previous known-good backup")
+        with self.assertRaises(FileExistsError):
+            backup_bundle._publish_no_replace(temporary, target)
+        self.assertEqual(target.read_bytes(), b"previous known-good backup")
+        self.assertEqual(temporary.read_bytes(), b"new verified archive")
+
+    def test_publication_links_verified_archive_and_removes_staging_name(self):
+        temporary = self.root / "staged.zip"
+        target = self.root / "published.zip"
+        temporary.write_bytes(b"verified archive")
+        backup_bundle._publish_no_replace(temporary, target)
+        self.assertEqual(target.read_bytes(), b"verified archive")
+        self.assertFalse(temporary.exists())
+
     def test_restore_replaces_both_state_stores(self):
         target_state = self.root / "restore" / "state.json"
         target_db = self.root / "restore" / "automation.sqlite3"
