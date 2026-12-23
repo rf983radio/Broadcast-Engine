@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from listener_load_test import run_load_test
+from listener_load_test import run_load_test, _SameOriginHTTPSRedirectHandler
 
 
 class FakeResponse:
@@ -49,6 +49,21 @@ class ListenerLoadTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             run_load_test("https://stream.example/live", listeners=101)
 
+    def test_only_canonical_https_urls_are_accepted(self):
+        invalid_urls = (
+            "http://stream.example/live",
+            "https://user:secret@stream.example/live",
+            "https://stream.example:8443/live",
+            "https://stream.example/live?token=secret",
+            "https://stream.example/live#fragment",
+            "https:///live",
+            "https://stream.example:invalid/live",
+            " https://stream.example/live",
+        )
+        for url in invalid_urls:
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                run_load_test(url)
+
     def test_invalid_url_is_rejected(self):
         with self.assertRaises(ValueError):
             run_load_test("file:///tmp/audio")
@@ -56,6 +71,33 @@ class ListenerLoadTests(unittest.TestCase):
     def test_read_size_is_bounded(self):
         with self.assertRaises(ValueError):
             run_load_test("https://stream.example/live", read_bytes=0)
+
+    def test_timeout_must_be_finite_and_bounded(self):
+        for timeout in (0, -1, float("inf"), float("nan"), 61):
+            with self.subTest(timeout=timeout), self.assertRaises(ValueError):
+                run_load_test("https://stream.example/live", timeout=timeout)
+
+    def test_redirect_handler_rejects_cross_origin_and_downgrade(self):
+        handler = _SameOriginHTTPSRedirectHandler("https://stream.example/live")
+        request = __import__("urllib.request", fromlist=["Request"]).Request(
+            "https://stream.example/live"
+        )
+        self.assertIsNone(handler.redirect_request(
+            request, None, 302, "Found", {}, "https://evil.example/collect"
+        ))
+        self.assertIsNone(handler.redirect_request(
+            request, None, 302, "Found", {}, "http://stream.example/live"
+        ))
+
+    def test_redirect_handler_allows_same_origin_https_path(self):
+        handler = _SameOriginHTTPSRedirectHandler("https://stream.example/live")
+        request = __import__("urllib.request", fromlist=["Request"]).Request(
+            "https://stream.example/live"
+        )
+        redirected = handler.redirect_request(
+            request, None, 302, "Found", {}, "/radio.mp3"
+        )
+        self.assertEqual(redirected.full_url, "https://stream.example/radio.mp3")
 
 
 if __name__ == "__main__":
