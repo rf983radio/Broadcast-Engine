@@ -126,6 +126,15 @@ class AutomationStore:
             CREATE TABLE IF NOT EXISTS intro_slot_history(
               slot_key TEXT PRIMARY KEY, completed_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS news_play_state(
+              news_id TEXT PRIMARY KEY REFERENCES news(id) ON DELETE CASCADE,
+              status TEXT NOT NULL CHECK(status IN ('retry','completed','failed')),
+              attempts INTEGER NOT NULL DEFAULT 0 CHECK(attempts >= 0),
+              next_attempt_at TEXT,
+              completed_at TEXT,
+              last_error TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_news_play_state_status ON news_play_state(status,next_attempt_at);
             CREATE TABLE IF NOT EXISTS operator_audit(
               id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL,
               action TEXT NOT NULL, resource TEXT NOT NULL, resource_id TEXT NOT NULL,
@@ -247,6 +256,18 @@ class AutomationStore:
             _append_audit_event(db, audit_event, item_id)
         return item_id
 
+    @staticmethod
+    def news_slot_key(start: datetime, duration_seconds: int) -> str:
+        """Validate a Part 7 bulletin slot and return its canonical Asia/Kolkata key."""
+        if start.tzinfo is None:
+            raise AutomationError("news start_at must include a timezone offset")
+        if isinstance(duration_seconds, bool) or not isinstance(duration_seconds, int) or duration_seconds != 600:
+            raise AutomationError("RF983 Malayalam bulletins must be exactly 600 seconds")
+        local = start.astimezone(ZoneInfo("Asia/Kolkata"))
+        if local.minute not in (0, 30) or local.second or local.microsecond:
+            raise AutomationError("RF983 news must start at :00 or :30 Asia/Kolkata")
+        return local.replace(second=0, microsecond=0).isoformat()
+
     def add_news(self, title: str, relative_path: str, start_at: str,
                  duration_seconds: int, language: str = NEWS_LANGUAGE,
                  news_id: str | None = None,
@@ -261,10 +282,24 @@ class AutomationStore:
             raise AutomationError("news start_at must be an ISO timestamp") from exc
         if start.tzinfo is None:
             raise AutomationError("news start_at must include a timezone offset")
-        if isinstance(duration_seconds, bool) or not isinstance(duration_seconds, int) or duration_seconds <= 0:
-            raise AutomationError("news duration must be a positive integer")
-        item_id = news_id or str(uuid.uuid4())
+        slot_key = self.news_slot_key(start, duration_seconds)
+        if news_id is not None:
+            if not isinstance(news_id, str) or not news_id.strip() or len(news_id.strip()) > 128:
+                raise AutomationError("news_id must be non-empty text up to 128 characters")
+            item_id = news_id.strip()
+        else:
+            item_id = str(uuid.uuid4())
         with self._connect() as db:
+            for existing in db.execute("SELECT id,start_at,duration_seconds FROM news WHERE enabled=1"):
+                try:
+                    existing_key = self.news_slot_key(
+                        datetime.fromisoformat(existing["start_at"]),
+                        int(existing["duration_seconds"]),
+                    )
+                except (AutomationError, TypeError, ValueError):
+                    continue
+                if existing_key == slot_key:
+                    raise AutomationError("a Malayalam bulletin is already scheduled for this 30-minute slot")
             db.execute("""INSERT INTO news(id,title,media_path,language,start_at,duration_seconds)
                           VALUES(?,?,?,?,?,?)""",
                        (item_id, title, str(media.relative_to(self.media_root)), NEWS_LANGUAGE,
@@ -278,7 +313,12 @@ class AutomationStore:
         now = at.astimezone(timezone.utc)
         with self._connect() as db:
             programmes = db.execute("SELECT * FROM programmes WHERE enabled=1").fetchall()
-            news = db.execute("SELECT * FROM news WHERE enabled=1").fetchall()
+            news = db.execute("""
+                SELECT n.*, s.status AS playback_status, s.next_attempt_at
+                FROM news n
+                LEFT JOIN news_play_state s ON s.news_id=n.id
+                WHERE n.enabled=1
+            """).fetchall()
         result: list[ScheduledItem] = []
         for row in programmes:
             start, end = datetime.fromisoformat(row["start_at"]), datetime.fromisoformat(row["end_at"])
@@ -288,11 +328,23 @@ class AutomationStore:
                     playlist_id=row["playlist_id"]))
         for row in news:
             start = datetime.fromisoformat(row["start_at"])
+            try:
+                self.news_slot_key(start, row["duration_seconds"])
+            except (AutomationError, TypeError, ValueError):
+                # Legacy or manually altered non-compliant bulletins fail closed.
+                continue
             end = start + timedelta(seconds=row["duration_seconds"])
-            if start <= now < end:
-                result.append(ScheduledItem(row["id"], "news", row["title"],
-                    start.isoformat(), end.isoformat(), "timestamp-offset",
-                    media_path=row["media_path"], language=row["language"]))
+            # Once a bulletin becomes due it remains pending after its nominal
+            # ten-minute window. Playback occurs at the next item boundary.
+            # A completed/terminally failed bulletin is never selected again.
+            if row["playback_status"] in {"completed", "failed"} or start > now:
+                continue
+            retry_at = row["next_attempt_at"]
+            if retry_at and datetime.fromisoformat(retry_at).astimezone(timezone.utc) > now:
+                continue
+            result.append(ScheduledItem(row["id"], "news", row["title"],
+                start.isoformat(), end.isoformat(), "timestamp-offset",
+                media_path=row["media_path"], language=row["language"]))
         # Recurring rules are expanded only around the requested instant; the
         # schedule store remains the source of truth for local timezone rules.
         from recurring import RecurringScheduleStore
@@ -365,6 +417,56 @@ class AutomationStore:
             db.execute("INSERT OR IGNORE INTO intro_slot_history(slot_key,completed_at) VALUES(?,?)",
                        (slot.isoformat(), when.astimezone(timezone.utc).isoformat()))
 
+    def record_news_completion(self, news_id: str, completed_at: datetime | None = None) -> None:
+        """Persist successful bulletin completion so polling/restarts cannot replay it."""
+        when = completed_at or datetime.now(timezone.utc)
+        if when.tzinfo is None:
+            raise AutomationError("news completion timestamp must be timezone-aware")
+        with self._connect() as db:
+            db.execute("""
+                INSERT INTO news_play_state
+                    (news_id,status,attempts,next_attempt_at,completed_at,last_error)
+                VALUES(?, 'completed', 0, NULL, ?, NULL)
+                ON CONFLICT(news_id) DO UPDATE SET
+                    status='completed', next_attempt_at=NULL,
+                    completed_at=excluded.completed_at, last_error=NULL
+            """, (news_id, when.astimezone(timezone.utc).isoformat()))
+
+    def record_news_failure(self, news_id: str, reason: str,
+                            failed_at: datetime | None = None,
+                            max_attempts: int = 3) -> dict:
+        """Record a bounded decoder/media failure; retry transient failures, then quarantine."""
+        if not isinstance(reason, str) or not reason.strip():
+            raise AutomationError("news failure reason must be non-empty text")
+        if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or max_attempts < 1:
+            raise AutomationError("max_attempts must be a positive integer")
+        when = failed_at or datetime.now(timezone.utc)
+        if when.tzinfo is None:
+            raise AutomationError("news failure timestamp must be timezone-aware")
+        with self._connect() as db:
+            if db.execute("SELECT 1 FROM news WHERE id=?", (news_id,)).fetchone() is None:
+                raise AutomationError("news item not found")
+            row = db.execute(
+                "SELECT attempts,status FROM news_play_state WHERE news_id=?", (news_id,)
+            ).fetchone()
+            if row is not None and row["status"] == "completed":
+                return {"status": "completed", "attempts": row["attempts"]}
+            attempts = (row["attempts"] if row else 0) + 1
+            terminal = attempts >= max_attempts
+            status = "failed" if terminal else "retry"
+            retry_at = None if terminal else (
+                when.astimezone(timezone.utc) + timedelta(seconds=min(60 * attempts, 300))
+            ).isoformat()
+            db.execute("""
+                INSERT INTO news_play_state
+                    (news_id,status,attempts,next_attempt_at,completed_at,last_error)
+                VALUES(?,?,?,?,NULL,?)
+                ON CONFLICT(news_id) DO UPDATE SET
+                    status=excluded.status, attempts=excluded.attempts,
+                    next_attempt_at=excluded.next_attempt_at, last_error=excluded.last_error
+            """, (news_id, status, attempts, retry_at, reason.strip()[:200]))
+        return {"status": status, "attempts": attempts, "next_attempt_at": retry_at}
+
     def record_play(self, track_id: str, played_at: datetime | None = None) -> None:
         when = (played_at or datetime.now(timezone.utc))
         if when.tzinfo is None:
@@ -419,8 +521,12 @@ class AutomationStore:
 
     def next_decision(self, playlist_id: str, at: datetime,
                       fallback_path: str | None = None, cooldown_tracks: int = 5,
-                      failover_playlist_id: str | None = None) -> PlayDecision | None:
+                      failover_playlist_id: str | None = None,
+                      exclude_news_ids: set[str] | None = None) -> PlayDecision | None:
         due = self.due_items(at)
+        if exclude_news_ids:
+            due = [item for item in due
+                   if not (item.kind == "news" and item.id in exclude_news_ids)]
         if due and due[0].kind == "news":
             item = due[0]
             return PlayDecision(item.id, "news", item.title, item.media_path or "",

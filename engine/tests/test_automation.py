@@ -2,7 +2,7 @@ import random
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -16,7 +16,7 @@ class AutomationTests(unittest.TestCase):
         root = Path(self.tmp.name)
         self.media = root / "media"
         self.media.mkdir()
-        for name in ("a.mp3", "b.mp3", "news.mp3", "fallback.mp3"):
+        for name in ("a.mp3", "b.mp3", "news.mp3", "fallback.mp3", "intro.mp3"):
             (self.media / name).write_bytes(b"fake-audio-fixture")
         self.store = AutomationStore(root / "state.sqlite3", self.media)
         self.a = self.store.add_track("Song A", "Artist A", "en", "pop", "a.mp3", 180)
@@ -104,16 +104,42 @@ class AutomationTests(unittest.TestCase):
 
     def test_news_is_malayalam_only(self):
         with self.assertRaises(AutomationError):
-            self.store.add_news("English news", "news.mp3", "2026-12-20T10:00:00+00:00", 300, "en")
-        news_id = self.store.add_news("വാർത്ത", "news.mp3", "2026-12-20T10:00:00+00:00", 300)
+            self.store.add_news("English news", "news.mp3", "2026-12-20T10:00:00+00:00", 600, "en")
+        news_id = self.store.add_news("വാർത്ത", "news.mp3", "2026-12-20T10:00:00+00:00", 600)
         due = self.store.due_items(datetime(2026, 12, 20, 10, 2, tzinfo=timezone.utc))
         self.assertEqual(due[0].id, news_id)
         self.assertEqual(due[0].language, "ml")
 
+    def test_news_requires_ten_minutes_and_half_hour_ist_slot(self):
+        with self.assertRaisesRegex(AutomationError, "exactly 600 seconds"):
+            self.store.add_news("Too short", "news.mp3", "2026-12-20T10:00:00+00:00", 300)
+        with self.assertRaisesRegex(AutomationError, "at :00 or :30"):
+            self.store.add_news("Off slot", "news.mp3", "2026-12-20T10:15:00+05:30", 600)
+
+    def test_only_one_bulletin_can_occupy_each_half_hour_slot(self):
+        self.store.add_news("First", "news.mp3", "2026-12-20T10:00:00+00:00", 600)
+        with self.assertRaisesRegex(AutomationError, "already scheduled"):
+            self.store.add_news("Duplicate", "news.mp3", "2026-12-20T15:30:00+05:30", 600)
+
+    def test_legacy_non_compliant_news_is_not_selected(self):
+        with self.store._connect() as db:
+            db.execute("INSERT INTO news(id,title,media_path,language,start_at,duration_seconds,enabled) VALUES(?,?,?,?,?,?,1)",
+                       ("legacy", "Legacy", "news.mp3", "ml", "2026-12-20T10:15:00+05:30", 900))
+        due = self.store.due_items(datetime(2026, 12, 20, 10, 20, tzinfo=timezone(timedelta(hours=5, minutes=30))))
+        self.assertNotIn("legacy", {item.id for item in due})
+
+    def test_suppressed_ineligible_news_allows_music_to_continue(self):
+        news_id = self.store.add_news("Pending review", "news.mp3", "2026-12-20T10:00:00+00:00", 600)
+        decision = self.store.next_decision(
+            self.playlist, datetime(2026, 12, 20, 10, 2, tzinfo=timezone.utc),
+            exclude_news_ids={news_id}, cooldown_tracks=0,
+        )
+        self.assertEqual(decision.kind, "music")
+
     def test_news_wins_over_programme(self):
         self.store.add_programme("Morning", "2026-12-20T09:00:00+00:00",
                                  "2026-12-20T11:00:00+00:00", "Asia/Kolkata", self.playlist)
-        self.store.add_news("Bulletin", "news.mp3", "2026-12-20T10:00:00+00:00", 300)
+        self.store.add_news("Bulletin", "news.mp3", "2026-12-20T10:00:00+00:00", 600)
         decision = self.store.next_decision(self.playlist,
                     datetime(2026, 12, 20, 10, 2, tzinfo=timezone.utc))
         self.assertEqual(decision.kind, "news")
@@ -235,7 +261,7 @@ class AutomationTests(unittest.TestCase):
     def test_scheduled_news_keeps_priority_over_failover_playlist(self):
         empty = self.store.create_playlist("Primary empty", [])
         failover = self.store.create_playlist("Continuity rotation", [self.a.id])
-        self.store.add_news("Bulletin", "news.mp3", "2026-12-20T10:00:00+00:00", 300)
+        self.store.add_news("Bulletin", "news.mp3", "2026-12-20T10:00:00+00:00", 600)
         decision = self.store.next_decision(
             empty, datetime(2026, 12, 20, 10, 2, tzinfo=timezone.utc),
             failover_playlist_id=failover, cooldown_tracks=0,
@@ -288,6 +314,86 @@ class AutomationTests(unittest.TestCase):
         at_end = self.store.due_items(datetime(2026, 12, 20, 10, 0, tzinfo=timezone.utc))
         self.assertIn(programme_id, {item.id for item in at_start})
         self.assertNotIn(programme_id, {item.id for item in at_end})
+
+
+    def test_due_news_remains_pending_after_nominal_bulletin_window_until_completed(self):
+        news_id = self.store.add_news(
+            "Bulletin", "news.mp3", "2026-12-20T10:00:00+00:00", 600
+        )
+        late = self.store.due_items(datetime(2026, 12, 20, 10, 15, tzinfo=timezone.utc))
+        self.assertIn(news_id, {item.id for item in late})
+        self.store.record_news_completion(
+            news_id, datetime(2026, 12, 20, 10, 25, tzinfo=timezone.utc)
+        )
+        after = self.store.due_items(datetime(2026, 12, 20, 10, 26, tzinfo=timezone.utc))
+        self.assertNotIn(news_id, {item.id for item in after})
+
+    def test_news_failure_uses_bounded_retry_then_terminal_failure(self):
+        news_id = self.store.add_news(
+            "Bulletin", "news.mp3", "2026-12-20T10:00:00+00:00", 600
+        )
+        failed_at = datetime(2026, 12, 20, 10, 15, tzinfo=timezone.utc)
+        first = self.store.record_news_failure(news_id, "decoder_failed", failed_at)
+        self.assertEqual(first["status"], "retry")
+        before_retry = self.store.due_items(datetime(2026, 12, 20, 10, 15, 30, tzinfo=timezone.utc))
+        self.assertNotIn(news_id, {item.id for item in before_retry})
+        at_retry = self.store.due_items(datetime(2026, 12, 20, 10, 16, tzinfo=timezone.utc))
+        self.assertIn(news_id, {item.id for item in at_retry})
+        second = self.store.record_news_failure(
+            news_id, "decoder_failed", datetime(2026, 12, 20, 10, 16, tzinfo=timezone.utc)
+        )
+        third = self.store.record_news_failure(
+            news_id, "decoder_failed", datetime(2026, 12, 20, 10, 18, tzinfo=timezone.utc)
+        )
+        self.assertEqual(second["status"], "retry")
+        self.assertEqual(third["status"], "failed")
+        terminal = self.store.due_items(datetime(2026, 12, 20, 10, 20, tzinfo=timezone.utc))
+        self.assertNotIn(news_id, {item.id for item in terminal})
+
+    def test_news_completion_is_idempotent_and_overrides_retry(self):
+        news_id = self.store.add_news(
+            "Bulletin", "news.mp3", "2026-12-20T10:00:00+00:00", 600
+        )
+        self.store.record_news_failure(
+            news_id, "temporary", datetime(2026, 12, 20, 10, 10, tzinfo=timezone.utc)
+        )
+        self.store.record_news_completion(
+            news_id, datetime(2026, 12, 20, 10, 12, tzinfo=timezone.utc)
+        )
+        self.store.record_news_completion(
+            news_id, datetime(2026, 12, 20, 10, 13, tzinfo=timezone.utc)
+        )
+        due = self.store.due_items(datetime(2026, 12, 20, 10, 20, tzinfo=timezone.utc))
+        self.assertNotIn(news_id, {item.id for item in due})
+
+
+    def test_intro_due_during_news_plays_immediately_after_bulletin(self):
+        news_id = self.store.add_news(
+            "Bulletin", "news.mp3", "2026-12-20T10:00:00+05:30", 600
+        )
+        during_news = datetime.fromisoformat("2026-12-20T10:05:00+05:30")
+        self.assertIsNone(self.store.intro_decision(during_news, "intro.mp3"))
+        self.store.record_news_completion(
+            news_id, datetime.fromisoformat("2026-12-20T10:09:59+05:30")
+        )
+        after_news = datetime.fromisoformat("2026-12-20T10:10:00+05:30")
+        intro = self.store.intro_decision(after_news, "intro.mp3")
+        self.assertIsNotNone(intro)
+        self.assertEqual(intro.kind, "intro")
+        self.assertEqual(intro.item_id, "2026-12-20T10:00:00+05:30")
+
+    def test_intro_slots_coalesce_to_latest_quarter_hour_after_long_news(self):
+        news_id = self.store.add_news(
+            "Bulletin", "news.mp3", "2026-12-20T10:00:00+05:30", 600
+        )
+        self.store.record_news_completion(
+            news_id, datetime.fromisoformat("2026-12-20T10:19:00+05:30")
+        )
+        intro = self.store.intro_decision(
+            datetime.fromisoformat("2026-12-20T10:20:00+05:30"), "intro.mp3"
+        )
+        self.assertIsNotNone(intro)
+        self.assertEqual(intro.item_id, "2026-12-20T10:15:00+05:30")
 
     def test_parse_time_requires_offset(self):
         with self.assertRaises(AutomationError):

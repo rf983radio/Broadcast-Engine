@@ -46,7 +46,7 @@ class PublicApiTests(unittest.TestCase):
         media.parent.mkdir(parents=True, exist_ok=True)
         media.write_bytes(b"fixture")
         self.store.add_news(
-            "മലയാളം വാർത്ത", "bulletin.mp3", "2026-12-21T03:00:00+00:00", 300
+            "മലയാളം വാർത്ത", "bulletin.mp3", "2026-12-21T03:00:00+00:00", 600
         )
         status, payload = dispatch_public(
             "GET",
@@ -58,7 +58,7 @@ class PublicApiTests(unittest.TestCase):
         self.assertEqual(payload["items"][0]["language"], "ml")
         self.assertEqual(payload["items"][0]["timezone"], "Asia/Kolkata")
         self.assertEqual(payload["items"][0]["start_at"], "2026-12-21T08:30:00+05:30")
-        self.assertEqual(payload["items"][0]["end_at"], "2026-12-21T08:35:00+05:30")
+        self.assertEqual(payload["items"][0]["end_at"], "2026-12-21T08:40:00+05:30")
         self.assertNotIn("media_path", payload["items"][0])
         self.assertNotIn("path", payload["items"][0])
 

@@ -46,6 +46,7 @@ class FixedClockIntroTests(unittest.TestCase):
             "2026-12-23T10:00:00+05:30", 600, news_id="news-1000",
         )
         self.assertIsNone(self.intro("2026-12-23T10:05:00+05:30"))
+        self.store.record_news_completion("news-1000", self.at("2026-12-23T10:10:00+05:30"))
         delayed = self.intro("2026-12-23T10:10:01+05:30")
         self.assertIsNotNone(delayed)
         self.assertEqual(delayed.item_id, "2026-12-23T10:00:00+05:30")
@@ -56,6 +57,7 @@ class FixedClockIntroTests(unittest.TestCase):
             "2026-12-23T10:30:00+05:30", 600, news_id="news-1030",
         )
         self.assertIsNone(self.intro("2026-12-23T10:35:00+05:30"))
+        self.store.record_news_completion("news-1030", self.at("2026-12-23T10:40:00+05:30"))
         delayed = self.intro("2026-12-23T10:40:01+05:30")
         self.assertIsNotNone(delayed)
         self.assertEqual(delayed.item_id, "2026-12-23T10:30:00+05:30")
@@ -64,12 +66,13 @@ class FixedClockIntroTests(unittest.TestCase):
         self.assertIsNotNone(next_intro)
         self.assertEqual(next_intro.item_id, "2026-12-23T10:45:00+05:30")
 
-    def test_missed_slots_coalesce_to_latest_quarter_after_long_news(self):
+    def test_missed_slots_coalesce_after_ten_minute_news(self):
         self.store.add_news(
             "Extended bulletin", "bulletin.mp3",
-            "2026-12-23T11:00:00+05:30", 1200, news_id="news-1100",
+            "2026-12-23T11:00:00+05:30", 600, news_id="news-1100",
         )
         self.assertIsNone(self.intro("2026-12-23T11:07:00+05:30"))
+        self.store.record_news_completion("news-1100", self.at("2026-12-23T11:20:00+05:30"))
         delayed = self.intro("2026-12-23T11:20:01+05:30")
         self.assertIsNotNone(delayed)
         self.assertEqual(delayed.item_id, "2026-12-23T11:15:00+05:30")

@@ -30,12 +30,13 @@ class ScheduleIntelligenceTests(unittest.TestCase):
         self.recurring.create(
             "Weekly Music Hour", 6, "10:00", "11:00", "Asia/Kolkata",
             "2026-12-01", "2027-01-31")
-        self.store.add_news(
-            "Malayalam Bulletin A", "news-a.mp3",
-            "2026-12-27T10:15:00+05:30", 900, "ml")
-        self.store.add_news(
-            "Malayalam Bulletin B", "news-b.mp3",
-            "2026-12-27T10:20:00+05:30", 600, "ml")
+        # Seed legacy invalid records directly so the audit still proves it can
+        # detect historic overlapping rows; normal add_news now rejects them.
+        with self.store._connect() as db:
+            db.execute("INSERT INTO news(id,title,media_path,language,start_at,duration_seconds) VALUES(?,?,?,?,?,?)",
+                       ("legacy-a", "Malayalam Bulletin A", "news-a.mp3", "ml", "2026-12-27T10:15:00+05:30", 900))
+            db.execute("INSERT INTO news(id,title,media_path,language,start_at,duration_seconds) VALUES(?,?,?,?,?,?)",
+                       ("legacy-b", "Malayalam Bulletin B", "news-b.mp3", "ml", "2026-12-27T10:20:00+05:30", 600))
 
     def test_cross_layer_conflicts_and_planned_news_preemptions(self):
         self.seed()
@@ -87,7 +88,7 @@ class ScheduleIntelligenceTests(unittest.TestCase):
             "2026-12-27T11:00:00+05:30", "Asia/Kolkata")
         self.store.add_news(
             "Malayalam News", "news-a.mp3",
-            "2026-12-27T10:00:00+05:30", 300, "ml")
+            "2026-12-27T10:00:00+05:30", 600, "ml")
         report = analyze_schedule(
             self.store, self.recurring,
             "2026-12-27T00:00:00+05:30", "2026-12-28T00:00:00+05:30")

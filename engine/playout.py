@@ -378,6 +378,7 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
     encoder = None
     restart_count = 0
     current = {}
+    suppressed_news_ids: set[str] = set()
     restart_policy = RestartPolicy(initial_seconds=retry_seconds, maximum_seconds=60.0)
     watchdog = SystemdWatchdog(interval=10.0)
     if status:
@@ -415,10 +416,14 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                     continue
             watchdog.ping()
             decision_at = __import__("datetime").datetime.now().astimezone()
+            due_for_decision = store.due_items(decision_at)
+            active_news_ids = {item.id for item in due_for_decision if item.kind == "news"}
+            suppressed_news_ids.intersection_update(active_news_ids)
             decision = store.next_decision(
                 playlist_id, decision_at,
                 fallback_path=fallback_path, cooldown_tracks=cooldown_tracks,
                 failover_playlist_id=failover_playlist_id,
+                exclude_news_ids=suppressed_news_ids,
             )
             # News is absolute priority; intro takes the next slot before music.
             if decision is None or decision.kind != "news":
@@ -452,7 +457,11 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                     print("Playout blocked by media-rights policy; no media will be broadcast until the registry passes.", file=sys.stderr)
                     _watchdog_sleep(max(retry_seconds, 5.0), watchdog)
                     continue
-            require_content_governance = os.environ.get("RF983_REQUIRE_CONTENT_GOVERNANCE", "").strip().lower() in {"1", "true", "yes", "on"}
+            require_content_governance = (
+                decision.kind == "news"
+                or os.environ.get("RF983_REQUIRE_CONTENT_GOVERNANCE", "").strip().lower()
+                in {"1", "true", "yes", "on"}
+            )
             if require_content_governance:
                 content_check = validate_content_governance_for_playout(
                     store.database,
@@ -461,6 +470,18 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                     os.environ.get("RF983_MEDIA_RIGHTS_TERRITORY", "IN").strip().upper(),
                 )
                 if not content_check["ok"]:
+                    if decision.kind == "news":
+                        # Suppress this ineligible bulletin for the remainder of its due window,
+                        # then resume the normal music path.
+                        suppressed_news_ids.add(decision.item_id)
+                        if status:
+                            status.update("idle", item_id=decision.item_id,
+                                          title=decision.title, kind=decision.kind,
+                                          error=content_check["reason"],
+                                          content_policy_reasons=content_check["reason_codes"],
+                                          restart_count=restart_count)
+                        print("Skipping ineligible Malayalam bulletin; continuing normal music rotation.", file=sys.stderr)
+                        continue
                     if status:
                         status.update("recovering", item_id=decision.item_id,
                                       title=decision.title, kind=decision.kind,
@@ -480,6 +501,8 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                                   restart_count=restart_count)
                 print(f"Skipping unavailable media item {decision.item_id}: {type(exc).__name__}", file=sys.stderr)
                 record_failed_music_attempt(store, decision.kind, decision.item_id)
+                if decision.kind == "news":
+                    store.record_news_failure(decision.item_id, f"media_{type(exc).__name__}")
                 watchdog.ping()
                 time.sleep(0.2)
                 continue
@@ -495,6 +518,8 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                                   restart_count=restart_count)
                 print(f"Skipping media item {decision.item_id}: integrity check {reason}", file=sys.stderr)
                 record_failed_music_attempt(store, decision.kind, decision.item_id)
+                if decision.kind == "news":
+                    store.record_news_failure(decision.item_id, f"media_probe_{reason}")
                 watchdog.ping()
                 time.sleep(0.2)
                 continue
@@ -505,7 +530,6 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
             preempted = False
             decoder_stalled = False
             decoder_pcm_invalid = False
-            last_schedule_check = time.monotonic()
             artist = ""
             language = "ml" if decision.kind == "news" else None
             if decision.kind == "music":
@@ -596,23 +620,24 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                     if not started_recorded and decision.kind == "music":
                         store.record_play(decision.item_id)
                         started_recorded = True
-                    # Check the schedule once per second while decoding. A news
-                    # bulletin may preempt music without reconnecting the encoder.
-                    now_monotonic = time.monotonic()
-                    if now_monotonic - last_schedule_check >= 1.0:
-                        last_schedule_check = now_monotonic
-                        due_now = store.due_items(
-                            __import__("datetime").datetime.now().astimezone()
-                        )
-                        if should_preempt_for_news(decision, due_now):
-                            preempted = True
-                            print(
-                                f"Preempting {decision.kind} for scheduled Malayalam news",
-                                file=sys.stderr,
-                            )
-                            _terminate(decoder)
-                            break
+                    # Scheduling changes are applied only after this media item
+                    # reaches EOF; no news event may truncate an active song.
                 code = decoder.wait()
+                news_decode_failed = (
+                    decision.kind == "news"
+                    and (code != 0 or decoder_stalled or decoder_pcm_invalid
+                         or decoder_output_bytes <= 0 or preempted)
+                )
+                if decision.kind == "news":
+                    if news_decode_failed:
+                        reason = ("operator_skipped" if preempted else
+                                  "media_pcm_frame_alignment_failed" if decoder_pcm_invalid else
+                                  "media_decoder_stalled" if decoder_stalled else
+                                  "media_decode_failed" if code != 0 else
+                                  "media_no_audio_output")
+                        store.record_news_failure(decision.item_id, reason)
+                    else:
+                        store.record_news_completion(decision.item_id)
                 if decision.kind == "intro" and code == 0 and not preempted:
                     store.record_intro_slot(decision.item_id)
                 if should_record_failed_music_attempt(

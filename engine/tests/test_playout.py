@@ -392,6 +392,15 @@ class PlayoutCommandTests(unittest.TestCase):
         self.assertFalse(should_preempt_for_news(current, due))
 
 
+    def test_new_bulletin_waits_for_current_bulletin_boundary(self):
+        from types import SimpleNamespace
+        from playout import should_preempt_for_news
+
+        current = SimpleNamespace(kind="news", item_id="bulletin-1")
+        due = [SimpleNamespace(kind="news", id="bulletin-2")]
+        self.assertFalse(should_preempt_for_news(current, due))
+
+
 class PlayoutRightsPolicyTests(unittest.TestCase):
     def test_rights_gate_fails_when_registry_is_not_configured(self):
         result = validate_media_rights_for_playout("/tmp/automation.sqlite3", "")
