@@ -59,6 +59,12 @@ MYSQL_ROOT_PASSWORD=unique-root-secret
         self.assertIn("maintenance:mode --off", script)
         self.assertIn("SHA256SUMS", script)
         self.assertIn("umask 077", script)
+        self.assertIn("flock -n 9", script)
+        self.assertIn(".partial.", script)
+        self.assertIn("mv --", script)
+        self.assertIn("realpath -e", script)
+        verifier = (CLOUD / "ops" / "verify-backup.sh").read_text(encoding="utf-8")
+        self.assertIn("restore_rehearsal.py", verifier)
 
     def test_compose_includes_private_background_cron_service(self):
         compose = (CLOUD / "compose.yaml").read_text(encoding="utf-8")
