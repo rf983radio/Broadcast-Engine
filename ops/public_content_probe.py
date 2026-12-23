@@ -18,6 +18,20 @@ from urllib.request import HTTPSHandler, HTTPRedirectHandler, Request, build_ope
 from typing import Callable
 
 _MAX_BODY = 256 * 1024
+
+
+class _DuplicateJSONKeyError(ValueError):
+    """Raised when a public API document repeats an object key."""
+
+
+def _reject_duplicate_json_keys(pairs):
+    """Reject ambiguous fields in every JSON object, including nested feed items."""
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise _DuplicateJSONKeyError("public content JSON contains a duplicate object key")
+        result[key] = value
+    return result
 _NEWS_TIMEZONE = ZoneInfo("Asia/Kolkata")
 _NEWS_INTERVAL = timedelta(minutes=30)
 _NEWS_DURATION_SECONDS = 600
@@ -223,7 +237,13 @@ def probe_public_content(
                     add(prefix + "_response_size", False, "public content response exceeded the 256 KiB safety limit")
                     continue
                 try:
-                    payload = json.loads(body.decode("utf-8"))
+                    payload = json.loads(
+                        body.decode("utf-8"),
+                        object_pairs_hook=_reject_duplicate_json_keys,
+                    )
+                except _DuplicateJSONKeyError:
+                    add(prefix + "_json", False, "public content endpoint returned ambiguous duplicate JSON fields")
+                    continue
                 except (UnicodeDecodeError, json.JSONDecodeError):
                     add(prefix + "_json", False, "public content endpoint did not return valid UTF-8 JSON")
                     continue
