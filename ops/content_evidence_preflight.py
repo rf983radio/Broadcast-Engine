@@ -97,6 +97,8 @@ def _safe_file(root: Path, reference: str, limit: int, include_bytes: bool = Fal
             except OSError as exc:
                 # O_NOFOLLOW|O_DIRECTORY can report ENOTDIR rather than ELOOP
                 # when an attacker swaps a checked directory for a symlink.
+                # Never retry this open without O_NOFOLLOW or fall back to a
+                # path-based open: the descriptor-relative parent is the trust boundary.
                 # Re-inspect without following it so the race is classified
                 # consistently while still failing closed if it disappeared.
                 try:
