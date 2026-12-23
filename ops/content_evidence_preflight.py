@@ -30,6 +30,16 @@ def _timestamp(value: str, field: str) -> datetime:
     return parsed.astimezone(timezone.utc)
 
 
+
+def _record_identifier(value: object, field: str) -> str:
+    """Require stable, bounded text identifiers before building evidence labels."""
+    if (not isinstance(value, str) or not value or value != value.strip()
+            or len(value) > 128
+            or any(ord(char) < 32 or ord(char) == 127 for char in value)):
+        raise ValueError(field + "_invalid")
+    return value
+
+
 def _open_directory_path(path: Path) -> int:
     """Open every directory component without following symbolic links."""
     if not path.is_absolute():
@@ -222,6 +232,32 @@ def run_preflight(database: str | Path, evidence_root: str | Path,
             sources = db.execute("SELECT source_id,publisher,canonical_domain,official_url,reuse_basis,reviewer,identity_verified,reviewed_at,review_expires_at,enabled FROM news_sources WHERE enabled=1 ORDER BY source_id").fetchall()
         finally:
             db.close()
+
+        # Validate database record identities before using them in labels, sets,
+        # or source lookups. Malformed SQLite values must yield a controlled NO_GO.
+        rights_ids = set()
+        for row in rights:
+            rights_id = _record_identifier(row["rights_id"], "rights_record_id")
+            _record_identifier(row["asset_id"], "rights_asset_id")
+            if rights_id in rights_ids:
+                raise ValueError("rights_record_id_duplicate")
+            rights_ids.add(rights_id)
+
+        news_ids = set()
+        for row in news:
+            news_id = _record_identifier(row["news_id"], "news_record_id")
+            _record_identifier(row["source_id"], "news_source_reference_id")
+            if news_id in news_ids:
+                raise ValueError("news_record_id_duplicate")
+            news_ids.add(news_id)
+
+        enabled_ids = set()
+        for row in sources:
+            source_id = _record_identifier(row["source_id"], "news_source_id")
+            if source_id in enabled_ids:
+                raise ValueError("news_source_id_duplicate")
+            enabled_ids.add(source_id)
+
         results = []
         for row in rights:
             results.append(_verify_reference(root, row["evidence_ref"], row["evidence_sha256"], "rights:" + row["rights_id"]))
@@ -231,8 +267,8 @@ def run_preflight(database: str | Path, evidence_root: str | Path,
         for item in manifest["sources"]:
             if not isinstance(item, dict) or set(item) != {"source_id", "publisher", "canonical_domain", "official_url", "reuse_basis", "evidence_ref", "evidence_sha256", "reviewer", "reviewed_at", "valid_until"}:
                 raise ValueError("source_permission_entry_schema_invalid")
-            source_id = item["source_id"]
-            if not isinstance(source_id, str) or not source_id.strip() or source_id in manifest_sources:
+            source_id = _record_identifier(item["source_id"], "source_permission_source_id")
+            if source_id in manifest_sources:
                 raise ValueError("source_permission_source_id_invalid_or_duplicate")
             for field in ("publisher", "canonical_domain", "official_url", "reuse_basis", "reviewer"):
                 if not isinstance(item[field], str) or not item[field].strip():
