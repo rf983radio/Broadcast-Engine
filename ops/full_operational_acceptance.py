@@ -10,6 +10,7 @@ import argparse
 import hashlib
 import http.client
 import json
+import math
 import os
 import re
 import stat
@@ -181,7 +182,17 @@ def run_operational_acceptance(
 
     try:
         clock_report = clock_sync_fn()
-        if not isinstance(clock_report, dict) or not isinstance(clock_report.get("ok"), bool):
+        clock_checks = clock_report.get("checks") if isinstance(clock_report, dict) else None
+        if (
+            not isinstance(clock_report, dict)
+            or clock_report.get("schema_version") != 1
+            or not isinstance(clock_report.get("ok"), bool)
+            or not isinstance(clock_checks, list)
+            or not clock_checks
+            or any(not isinstance(item, dict) or not isinstance(item.get("ok"), bool)
+                   for item in clock_checks)
+            or clock_report["ok"] is not all(item["ok"] for item in clock_checks)
+        ):
             raise ValueError("clock synchronization audit returned an invalid report")
     except Exception as exc:
         clock_report = {
@@ -191,10 +202,18 @@ def run_operational_acceptance(
         }
     _write_json(run_dir / "host-clock-sync.json", clock_report)
     artifacts["host_clock_sync"] = run_dir / "host-clock-sync.json"
+    clock_ok = (
+        clock_report.get("schema_version") == 1
+        and clock_report.get("ok") is True
+        and isinstance(clock_report.get("checks"), list)
+        and bool(clock_report["checks"])
+        and all(isinstance(item, dict) and item.get("ok") is True
+                for item in clock_report["checks"])
+    )
     checks.append(_check(
-        "host_clock_synchronization", clock_report.get("ok") is True,
-        "host clock synchronization passed" if clock_report.get("ok") is True
-        else "host clock synchronization is unavailable or outside policy",
+        "host_clock_synchronization", clock_ok,
+        "host clock synchronization passed" if clock_ok
+        else "host clock synchronization evidence is missing, invalid or outside policy",
     ))
 
     try:
@@ -331,20 +350,26 @@ def run_operational_acceptance(
             and watchdog.get("service") == "rf983-stream-watchdog"
             and type(watchdog.get("checks")) is int
             and watchdog.get("checks") >= 1
+            and type(watchdog.get("age_seconds")) in (int, float)
+            and math.isfinite(watchdog.get("age_seconds"))
+            and watchdog.get("age_seconds") >= 0
             and isinstance(probe, dict)
             and probe.get("ok") is True
             and probe.get("audio_decoded") is True
             and probe.get("silence_checked") is True
             and type(probe.get("decoded_seconds")) in (int, float)
-            and probe.get("decoded_seconds") > 0
+            and math.isfinite(probe.get("decoded_seconds"))
+            and 0 < probe.get("decoded_seconds") <= 120
         )
         safe_watchdog = {
             "available": watchdog.get("available") is True if isinstance(watchdog, dict) else False,
             "state": watchdog.get("state") if isinstance(watchdog, dict) and watchdog.get("state") in {"starting", "healthy", "degraded", "offline", "recovering", "stopped", "unknown"} else "unknown",
             "stale": watchdog.get("stale") is not False if isinstance(watchdog, dict) else True,
-            "age_seconds": watchdog.get("age_seconds") if isinstance(watchdog, dict) and type(watchdog.get("age_seconds")) in (int, float) and watchdog.get("age_seconds") >= 0 else None,
+            "age_seconds": watchdog.get("age_seconds") if isinstance(watchdog, dict) and type(watchdog.get("age_seconds")) in (int, float) and math.isfinite(watchdog.get("age_seconds")) and watchdog.get("age_seconds") >= 0 else None,
+            "completed_checks": watchdog.get("checks") if isinstance(watchdog, dict) and type(watchdog.get("checks")) is int and watchdog.get("checks") >= 0 else 0,
             "audio_decoded": probe.get("audio_decoded") is True if isinstance(probe, dict) else False,
             "silence_checked": probe.get("silence_checked") is True if isinstance(probe, dict) else False,
+            "decoded_seconds": probe.get("decoded_seconds") if isinstance(probe, dict) and type(probe.get("decoded_seconds")) in (int, float) and math.isfinite(probe.get("decoded_seconds")) and 0 < probe.get("decoded_seconds") <= 120 else 0,
         }
     except Exception:
         watchdog_ok = False
