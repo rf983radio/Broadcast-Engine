@@ -31,15 +31,17 @@ class ContentEvidencePreflightTests(unittest.TestCase):
             db.executescript("""
                 CREATE TABLE content_rights(rights_id TEXT,asset_id TEXT,evidence_ref TEXT,evidence_sha256 TEXT,status TEXT);
                 CREATE TABLE news_items(news_id TEXT,evidence_ref TEXT,evidence_sha256 TEXT);
-                CREATE TABLE news_sources(source_id TEXT,publisher TEXT,identity_verified INTEGER,reviewed_at TEXT,review_expires_at TEXT,enabled INTEGER);
+                CREATE TABLE news_sources(source_id TEXT,publisher TEXT,canonical_domain TEXT,official_url TEXT,reuse_basis TEXT,reviewer TEXT,identity_verified INTEGER,reviewed_at TEXT,review_expires_at TEXT,enabled INTEGER);
                 INSERT INTO content_rights VALUES('r1','a1','rights.pdf','%s','approved');
                 INSERT INTO news_items VALUES('n1','news.html','%s');
-                INSERT INTO news_sources VALUES('s1','Publisher',1,'2026-12-20T10:00:00+00:00','2027-01-01T00:00:00+00:00',1);
+                INSERT INTO news_sources VALUES('s1','Publisher','publisher.example','https://publisher.example/','written_permission','source-rights-reviewer',1,'2026-12-20T10:00:00+00:00','2027-01-01T00:00:00+00:00',1);
             """ % (hashlib.sha256(self.rights_bytes).hexdigest(), hashlib.sha256(self.news_bytes).hexdigest()))
         self.manifest = {
-            "schema_version": 1,
+            "schema_version": 2,
             "sources": [{
-                "source_id": "s1", "evidence_ref": "source-permission.pdf",
+                "source_id": "s1", "publisher": "Publisher",
+                "canonical_domain": "publisher.example", "official_url": "https://publisher.example/",
+                "reuse_basis": "written_permission", "evidence_ref": "source-permission.pdf",
                 "evidence_sha256": hashlib.sha256(self.source_bytes).hexdigest(),
                 "reviewer": "source-rights-reviewer",
                 "reviewed_at": "2026-12-20T10:00:00+00:00",
@@ -104,6 +106,43 @@ class ContentEvidencePreflightTests(unittest.TestCase):
         self.manifest["sources"][0]["reviewed_at"] = "2026-12-21T10:00:00+00:00"
         (self.evidence / "source-permissions.json").write_text(json.dumps(self.manifest), encoding="utf-8")
         self.assertIn("source_permission_review_timestamp_mismatch", [x.get("reason") for x in self.run_check()["failures"]])
+
+    def test_source_permission_manifest_is_bound_to_registered_source_identity(self):
+        cases = (
+            ("publisher", "Different Publisher"),
+            ("canonical_domain", "other.example"),
+            ("official_url", "https://other.example/"),
+            ("reuse_basis", "public_domain"),
+            ("reviewer", "different-reviewer"),
+        )
+        expected = {
+            "publisher": "Publisher",
+            "canonical_domain": "publisher.example",
+            "official_url": "https://publisher.example/",
+            "reuse_basis": "written_permission",
+            "reviewer": "source-rights-reviewer",
+        }
+        for field, value in cases:
+            with self.subTest(field=field):
+                self.manifest["sources"][0][field] = value
+                (self.evidence / "source-permissions.json").write_text(json.dumps(self.manifest), encoding="utf-8")
+                report = self.run_check()
+                self.assertIn("source_permission_identity_mismatch",
+                              [item.get("reason") for item in report["failures"]])
+                self.manifest["sources"][0][field] = expected[field]
+
+    def test_legacy_source_permission_manifest_schema_fails_closed(self):
+        self.manifest["schema_version"] = 1
+        (self.evidence / "source-permissions.json").write_text(json.dumps(self.manifest), encoding="utf-8")
+        report = self.run_check()
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["error"], "source_permissions_manifest_schema_invalid")
+
+    def test_source_permission_domain_must_be_normalized(self):
+        self.manifest["sources"][0]["canonical_domain"] = "Publisher.Example"
+        (self.evidence / "source-permissions.json").write_text(json.dumps(self.manifest), encoding="utf-8")
+        report = self.run_check()
+        self.assertEqual(report["error"], "source_permission_canonical_domain_not_normalized")
 
     def test_source_permission_digest_mismatch_blocks(self):
         self.manifest["sources"][0]["evidence_sha256"] = "0" * 64
