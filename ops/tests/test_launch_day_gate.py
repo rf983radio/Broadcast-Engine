@@ -23,21 +23,26 @@ def section(ok=True, name="check"):
     }
 
 
-def launch_report(generated=None, website=True, live=True, operational=True):
-    passed = int(website) + int(live) + int(operational)
+def launch_report(generated=None, website=True, live=True, operational=True,
+                  api=True, content=True):
+    passed = sum((website, live, api, content, operational))
     return {
         "schema_version": 2,
         "generated_at": (generated or NOW - timedelta(minutes=5)).isoformat(),
-        "decision": "GO" if passed == 3 else "NO_GO",
-        "ok": passed == 3,
-        "summary": {"passed": passed, "failed": 3 - passed, "total": 3},
+        "decision": "GO" if passed == 5 else "NO_GO",
+        "ok": passed == 5,
+        "summary": {"passed": passed, "failed": 5 - passed, "total": 5},
         "checks": [
             {"name": "deployed_website", "ok": website, "detail": "website"},
             {"name": "public_website_live_reachability", "ok": live, "detail": "live website"},
+            {"name": "public_live_api_contract", "ok": api, "detail": "public API"},
+            {"name": "public_schedule_and_malayalam_news", "ok": content, "detail": "public content"},
             {"name": "full_operational_acceptance", "ok": operational, "detail": "operations"},
         ],
         "website_deployment": section(website, "website_resource_integrity"),
         "public_website_live": section(live, "public_website_document"),
+        "public_live_api": section(api, "public_api_contract"),
+        "public_content_feeds": section(content, "public_content_contract"),
         "operational_acceptance": section(operational, "public_stream_release_gate"),
     }
 
@@ -71,6 +76,36 @@ class LaunchDayGateTests(unittest.TestCase):
     def test_operational_no_go_remains_no_go(self):
         result = validate_launch_report(launch_report(operational=False), now=NOW)
         self.assertEqual(result["decision"], "NO_GO")
+
+    def test_public_api_no_go_remains_no_go(self):
+        result = validate_launch_report(launch_report(api=False), now=NOW)
+        self.assertEqual(result["decision"], "NO_GO")
+
+    def test_public_content_no_go_remains_no_go(self):
+        result = validate_launch_report(launch_report(content=False), now=NOW)
+        self.assertEqual(result["decision"], "NO_GO")
+
+    def test_skipped_public_api_cannot_pass(self):
+        report = launch_report(api=False)
+        report["public_live_api"]["skipped"] = True
+        self.assertEqual(validate_launch_report(report, now=NOW)["decision"], "NO_GO")
+
+    def test_skipped_public_content_cannot_pass(self):
+        report = launch_report(content=False)
+        report["public_content_feeds"]["skipped"] = True
+        self.assertEqual(validate_launch_report(report, now=NOW)["decision"], "NO_GO")
+
+    def test_public_api_detail_must_match_top_level(self):
+        report = launch_report()
+        report["public_live_api"] = section(False, "public_api_contract")
+        with self.assertRaisesRegex(ValueError, "contradict"):
+            validate_launch_report(report, now=NOW)
+
+    def test_public_content_detail_must_match_top_level(self):
+        report = launch_report()
+        report["public_content_feeds"] = section(False, "public_content_contract")
+        with self.assertRaisesRegex(ValueError, "contradict"):
+            validate_launch_report(report, now=NOW)
 
     def test_skipped_live_website_gate_cannot_pass(self):
         report = launch_report(live=False)
