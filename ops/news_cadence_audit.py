@@ -67,6 +67,7 @@ def audit_news_cadence(
     by_slot: dict[datetime, list[dict]] = {slot: [] for slot in slots}
     findings: list[dict] = []
     zone_start, zone_end = start.astimezone(timezone.utc), end.astimezone(timezone.utc)
+    seen_news_ids: set[str] = set()
 
     if not isinstance(news_items, list):
         raise ValueError("news_items_must_be_a_list")
@@ -75,7 +76,18 @@ def audit_news_cadence(
         if not isinstance(item, dict):
             findings.append({"code": "news_record_malformed"})
             continue
-        if item.get("enabled") not in (True, 1):
+        enabled = item.get("enabled")
+        if isinstance(enabled, bool):
+            if not enabled:
+                continue
+        elif type(enabled) is int and enabled in (0, 1):
+            if enabled == 0:
+                continue
+        else:
+            findings.append({
+                "code": "news_enabled_flag_invalid",
+                "news_id": str(item.get("id", "unknown"))[:128],
+            })
             continue
         try:
             item_start = _aware(item.get("start_at"), "news_start_at")
@@ -94,7 +106,15 @@ def audit_news_cadence(
         if not (zone_start <= instant < zone_end):
             continue
         local_start = instant.astimezone(zone)
-        news_id = str(item.get("id", "unknown"))[:128]
+        raw_news_id = item.get("id")
+        news_id = str(raw_news_id).strip() if raw_news_id is not None and not isinstance(raw_news_id, bool) else ""
+        if not news_id or len(news_id) > 128:
+            findings.append({"code": "news_id_invalid"})
+            continue
+        if news_id in seen_news_ids:
+            findings.append({"code": "duplicate_news_id", "news_id": news_id})
+            continue
+        seen_news_ids.add(news_id)
         if item.get("language") != "ml":
             findings.append({"code": "non_malayalam_news", "news_id": news_id})
             continue
@@ -151,30 +171,55 @@ def audit_news_cadence(
     }
 
 
-def run_audit(database: str | Path, start_at: str, end_at: str,
-              station_timezone: str = STATION_TIMEZONE) -> dict:
-    """Read enabled news rows using SQLite read-only mode; never initialise schema."""
-    path = Path(database).expanduser().absolute()
+def _database_fingerprint(path: Path) -> tuple[int, int, int, int, int] | None:
+    """Return stable identity and mutation metadata without following a symlink."""
     try:
         info = path.lstat()
     except OSError:
-        return {"ok": False, "decision": "NO_GO", "error": "automation_database_unavailable"}
+        return None
     if not stat.S_ISREG(info.st_mode):
-        return {"ok": False, "decision": "NO_GO", "error": "automation_database_must_be_regular_file"}
+        return None
+    return (
+        info.st_dev, info.st_ino, info.st_size,
+        info.st_mtime_ns, info.st_ctime_ns,
+    )
+
+
+def run_audit(database: str | Path, start_at: str, end_at: str,
+              station_timezone: str = STATION_TIMEZONE) -> dict:
+    """Read enabled news rows read-only and reject a replaced or changing database."""
+    path = Path(database).expanduser().absolute()
+    before = _database_fingerprint(path)
+    if before is None:
+        return {
+            "ok": False, "decision": "NO_GO",
+            "error": "automation_database_unavailable_or_not_regular",
+        }
 
     uri = "file:" + quote(str(path), safe="/") + "?mode=ro"
+    schema_valid = False
+    rows = []
     try:
         with sqlite3.connect(uri, uri=True, timeout=5) as db:
             db.execute("PRAGMA query_only=ON")
             columns = {row[1] for row in db.execute("PRAGMA table_info(news)")}
             required = {"id", "language", "start_at", "duration_seconds", "enabled"}
-            if not required.issubset(columns):
-                return {"ok": False, "decision": "NO_GO", "error": "news_table_schema_invalid"}
-            rows = db.execute(
-                "SELECT id,language,start_at,duration_seconds,enabled FROM news ORDER BY start_at,id"
-            ).fetchall()
+            schema_valid = required.issubset(columns)
+            if schema_valid:
+                rows = db.execute(
+                    "SELECT id,language,start_at,duration_seconds,enabled FROM news ORDER BY start_at,id"
+                ).fetchall()
     except sqlite3.Error:
         return {"ok": False, "decision": "NO_GO", "error": "automation_database_read_failed"}
+
+    after = _database_fingerprint(path)
+    if after is None or after != before:
+        return {
+            "ok": False, "decision": "NO_GO",
+            "error": "automation_database_changed_during_audit",
+        }
+    if not schema_valid:
+        return {"ok": False, "decision": "NO_GO", "error": "news_table_schema_invalid"}
 
     items = [{"id": row[0], "language": row[1], "start_at": row[2],
               "duration_seconds": row[3], "enabled": row[4]} for row in rows]
