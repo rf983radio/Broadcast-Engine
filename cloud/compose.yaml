@@ -60,7 +60,7 @@ services:
       start_period: 120s
 
   cron:
-    image: nextcloud:apache
+    image: ${NEXTCLOUD_IMAGE:?Set NEXTCLOUD_IMAGE to a tag plus immutable sha256 digest in cloud/.env}
     restart: unless-stopped
     depends_on:
       nextcloud:
