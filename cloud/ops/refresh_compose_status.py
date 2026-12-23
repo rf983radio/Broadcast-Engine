@@ -57,6 +57,8 @@ def write_snapshot(document: dict[str, object], output: Path) -> None:
         raise RuntimeError("Snapshot directory must be a real directory.")
     if parent.st_mode & 0o027:
         raise RuntimeError("Snapshot directory permissions are too broad.")
+    if hasattr(os, "getegid") and parent.st_gid != os.getegid():
+        raise RuntimeError("Snapshot directory group does not match the API reader group.")
     if hasattr(os, "geteuid") and parent.st_uid != os.geteuid():
         raise RuntimeError("Snapshot directory must be owned by the collector account.")
     payload = (json.dumps(document, separators=(",", ":"), sort_keys=True) + "\n").encode("utf-8")
@@ -88,8 +90,13 @@ def main() -> int:
         return 2
     env_file = Path(os.environ.get("RF983_CLOUD_ENV_FILE", str(DEFAULT_ENV)))
     output = Path(os.environ.get("RF983_CLOUD_COMPOSE_STATUS_FILE", str(DEFAULT_OUTPUT)))
-    if not env_file.is_file():
-        print("BLOCKED: protected Compose environment file is unavailable.")
+    try:
+        env_info = env_file.lstat()
+        if (not stat.S_ISREG(env_info.st_mode) or stat.S_ISLNK(env_info.st_mode)
+                or env_info.st_mode & 0o077 or env_info.st_uid != 0):
+            raise OSError("unsafe environment file")
+    except OSError:
+        print("BLOCKED: protected Compose environment file is unavailable or unsafe.")
         return 2
     docker = shutil.which("docker")
     if not docker:
