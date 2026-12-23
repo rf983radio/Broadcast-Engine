@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
-from pathlib import Path, PurePosixPath
-import re
+from pathlib import Path
 import shutil
 import socket
 import ssl
@@ -17,10 +15,12 @@ from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[2]
+import sys
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from cloud.ops.restore_rehearsal import BackupError, inspect_archive, verify_backup
+
 COMPOSE = ROOT / "cloud" / "compose.yaml"
-_SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
-_MAX_MANIFEST_BYTES = 1024 * 1024
-_HASH_CHUNK_BYTES = 1024 * 1024
 
 
 def parse_compose_services(output: str) -> dict[str, dict[str, str]]:
@@ -96,53 +96,19 @@ def check_tls(hostname: str, port: int = 443, timeout: float = 5.0) -> tuple[boo
         return False, "TLS handshake or certificate validation failed."
 
 
-def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(_HASH_CHUNK_BYTES), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def check_backup(path: Path, max_age_hours: float = 26.0) -> tuple[bool, str]:
-    """Verify a fresh checksum manifest without following unsafe paths or loading files into RAM."""
+    """Verify backup checksums and archive safety; this does not certify application restore."""
     try:
-        root = path.resolve(strict=True)
-        if not root.is_dir():
-            return False, "Backup path is not a directory."
-        manifest = root / "SHA256SUMS"
-        if manifest.is_symlink() or not manifest.is_file():
-            return False, "Backup directory or regular SHA256SUMS manifest is missing."
-        if manifest.stat().st_size > _MAX_MANIFEST_BYTES:
-            return False, "Backup checksum manifest exceeds the allowed size."
-        age = (time.time() - manifest.stat().st_mtime) / 3600
-        if age < 0 or age > max_age_hours:
-            return False, f"Latest backup manifest is {age:.1f} hours old."
-        entries = manifest.read_text(encoding="utf-8").splitlines()
-        if not entries:
-            return False, "Backup checksum manifest contains no files."
-        seen: set[str] = set()
-        for line in entries:
-            digest, separator, filename = line.partition("  ")
-            if not separator or not _SHA256_RE.fullmatch(digest) or not filename:
-                return False, "Backup checksum manifest has an invalid entry."
-            relative = PurePosixPath(filename)
-            if relative.is_absolute() or any(part in ("", ".", "..") for part in relative.parts):
-                return False, "Backup checksum manifest contains an unsafe path."
-            if filename in seen:
-                return False, "Backup checksum manifest contains a duplicate path."
-            seen.add(filename)
-            target = root.joinpath(*relative.parts)
-            if target.is_symlink():
-                return False, "A backup entry is a symbolic link and cannot be verified safely."
-            resolved = target.resolve(strict=True)
-            if not resolved.is_relative_to(root) or not resolved.is_file():
-                return False, "A backup entry is missing or resolves outside the backup directory."
-            if _sha256_file(resolved) != digest.lower():
-                return False, "A backup checksum does not match."
-        return True, f"Backup checksum verification passed for {len(entries)} file(s); manifest age {age:.1f} hours."
-    except (OSError, UnicodeError, ValueError, RuntimeError):
-        return False, "Backup manifest or one of its files could not be read or verified."
+        verified = verify_backup(path, max_age_hours=max_age_hours)
+        _, unpacked_bytes, member_count = inspect_archive(verified["archive"])
+        return True, (
+            "Backup checksums and archive safety passed; "
+            f"{member_count} archive entries, {unpacked_bytes} uncompressed bytes, "
+            f"manifest age {verified['manifest_age_hours']:.1f} hours. "
+            "Full isolated application restore is still required."
+        )
+    except (BackupError, OSError, ValueError, RuntimeError):
+        return False, "Backup checksum, freshness, permissions or archive safety verification failed."
 
 
 def main() -> int:
