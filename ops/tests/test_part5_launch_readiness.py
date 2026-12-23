@@ -29,12 +29,16 @@ class Part5LaunchReadinessTests(unittest.TestCase):
             "RF983_MEDIA_RIGHTS_REGISTRY": str(self.rights),
             "RF983_MEDIA_ROOT": str(self.media),
             "RF983_MEDIA_RIGHTS_TERRITORY": "IN",
+            "RF983_NEWS_CADENCE_FROM": "2026-12-26T18:00:00+05:30",
+            "RF983_NEWS_CADENCE_TO": "2026-12-27T00:00:00+05:30",
+            "RF983_NEWS_CADENCE_TIMEZONE": "Asia/Kolkata",
         }
         self.patches = [
             patch.object(readiness, "audit_rights", return_value={"ok": True, "summary": {"enabled_assets": 1, "assets_with_rights_records": 1}, "findings": []}),
             patch.object(readiness, "run_preflight", return_value={"ok": True, "checked": 1, "failures": []}),
             patch.object(readiness, "build_expiry_report", return_value={"ok": True, "counts": {}}),
             patch.object(readiness, "run_evidence_preflight", return_value={"ok": True, "checks": [], "failures": []}),
+            patch.object(readiness, "run_news_cadence_audit", return_value={"ok": True, "decision": "GO", "summary": {"expected_slots": 12, "scheduled_slots": 12}}),
         ]
         for item in self.patches:
             item.start()
@@ -51,6 +55,36 @@ class Part5LaunchReadinessTests(unittest.TestCase):
         self.assertTrue(report["part5_ready"])
         self.assertFalse(report["broadcast_authorized"])
         self.assertEqual(report["decision"], "PART5_CHECKS_PASSED_REQUIRES_WHOLE_PROJECT_APPROVAL")
+
+    def test_malayalam_news_cadence_is_mandatory_for_part5_readiness(self):
+        with patch.object(
+            readiness, "run_news_cadence_audit",
+            return_value={"ok": False, "decision": "NO_GO", "summary": {"missing_slots": 1}},
+        ):
+            report = self.run_report()
+        self.assertFalse(report["part5_ready"])
+        self.assertFalse(report["checks"]["malayalam_news_cadence"]["ok"])
+        self.assertFalse(report["broadcast_authorized"])
+
+    def test_missing_news_cadence_window_blocks_part5_readiness(self):
+        env = dict(self.env)
+        env.pop("RF983_NEWS_CADENCE_FROM")
+        report = self.run_report(env=env)
+        self.assertFalse(report["part5_ready"])
+        self.assertEqual(
+            report["checks"]["malayalam_news_cadence"]["error"],
+            "news_cadence_window_required",
+        )
+
+    def test_news_cadence_audit_receives_exact_launch_window(self):
+        report = self.run_report()
+        self.assertTrue(report["checks"]["malayalam_news_cadence"]["ok"])
+        readiness.run_news_cadence_audit.assert_called_with(
+            self.database.resolve(),
+            "2026-12-26T18:00:00+05:30",
+            "2026-12-27T00:00:00+05:30",
+            "Asia/Kolkata",
+        )
 
     def test_empty_enabled_catalogue_cannot_pass_part5_launch_readiness(self):
         with patch.object(

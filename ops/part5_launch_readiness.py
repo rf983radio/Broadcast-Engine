@@ -20,6 +20,7 @@ from content_governance_expiry_report import build_report as build_expiry_report
 from content_evidence_preflight import run_preflight as run_evidence_preflight
 from content_governance_preflight import run_preflight
 from media_rights import audit_rights
+from news_cadence_audit import run_audit as run_news_cadence_audit
 
 
 def _truthy(value: str | None) -> bool:
@@ -147,6 +148,32 @@ def run_readiness(database: str | Path, media_root: str | Path,
             checks["content_evidence_provenance"] = {
                 "ok": False, "error": "content_evidence_preflight_unavailable",
                 "exception_type": type(exc).__name__
+            }
+
+    cadence_from = env.get("RF983_NEWS_CADENCE_FROM")
+    cadence_to = env.get("RF983_NEWS_CADENCE_TO")
+    cadence_timezone = env.get("RF983_NEWS_CADENCE_TIMEZONE", "Asia/Kolkata")
+    if (
+        not isinstance(cadence_from, str) or not cadence_from.strip()
+        or not isinstance(cadence_to, str) or not cadence_to.strip()
+        or not isinstance(cadence_timezone, str) or not cadence_timezone.strip()
+    ):
+        checks["malayalam_news_cadence"] = {
+            "ok": False,
+            "error": "news_cadence_window_required",
+            "detail": "Set the exact timezone-aware RF983_NEWS_CADENCE_FROM and RF983_NEWS_CADENCE_TO launch window.",
+        }
+    else:
+        try:
+            cadence = run_news_cadence_audit(
+                db_path, cadence_from.strip(), cadence_to.strip(), cadence_timezone.strip()
+            )
+            checks["malayalam_news_cadence"] = cadence
+        except Exception as exc:
+            checks["malayalam_news_cadence"] = {
+                "ok": False,
+                "error": "news_cadence_audit_unavailable",
+                "exception_type": type(exc).__name__,
             }
 
     try:
