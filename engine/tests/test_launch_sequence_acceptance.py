@@ -64,6 +64,7 @@ class LaunchSequenceAcceptanceTests(unittest.TestCase):
         self.assertIsNone(self.store.intro_decision(self.at(18, 5), "intro.mp3"))
 
         after_news = self.at(18, 10, 1)
+        self.store.record_news_completion("news-1800", after_news)
         self.assertEqual(self.choose(after_news).kind, "music")
         intro = self.store.intro_decision(after_news, "intro.mp3")
         self.assertIsNotNone(intro)
@@ -86,6 +87,7 @@ class LaunchSequenceAcceptanceTests(unittest.TestCase):
         self.assertEqual(self.choose(self.at(18, 35)).kind, "news")
         self.assertIsNone(self.store.intro_decision(self.at(18, 35), "intro.mp3"))
         after_news = self.at(18, 40, 1)
+        self.store.record_news_completion("news-1830", after_news)
         intro = self.store.intro_decision(after_news, "intro.mp3")
         self.assertIsNotNone(intro)
         self.assertEqual(intro.item_id, news_start.isoformat())
@@ -100,6 +102,7 @@ class LaunchSequenceAcceptanceTests(unittest.TestCase):
             self.at(18, 0).isoformat(), 1200, news_id="news-extended",
         )
         self.assertIsNone(self.store.intro_decision(self.at(18, 15), "intro.mp3"))
+        self.store.record_news_completion("news-extended", self.at(18, 20))
         delayed = self.store.intro_decision(self.at(18, 20, 1), "intro.mp3")
         self.assertIsNotNone(delayed)
         self.assertEqual(delayed.item_id, self.at(18, 15).isoformat())
@@ -121,6 +124,7 @@ class LaunchSequenceAcceptanceTests(unittest.TestCase):
             )
 
             after_news = news_start + timedelta(minutes=10, seconds=1)
+            self.store.record_news_completion(f"launch-news-{half_hour_index + 1:02d}", after_news)
             self.assertEqual(self.choose(after_news).kind, "music")
             coincident_intro = self.store.intro_decision(after_news, "intro.mp3")
             self.assertIsNotNone(coincident_intro)
