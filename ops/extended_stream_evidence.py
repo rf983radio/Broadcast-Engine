@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Validate long-soak, concurrent-listener and decoded-audio evidence."""
 from __future__ import annotations
-import argparse, json, sys
+import argparse, json, math, sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -68,10 +68,12 @@ def validate_extended_evidence(soak, listeners, audio, *, now=None,
     audio_at = _fresh(audio, "checked_at", "audio decode", current, max_age_seconds)
 
     duration = soak.get("duration_seconds")
+    soak_connections = soak.get("connections")
     soak_ok = (soak.get("ok") is True
         and isinstance(duration, (int, float)) and not isinstance(duration, bool)
-        and duration >= minimum_duration_seconds
-        and soak.get("connections") == 1 and soak.get("audio_decoded") is False)
+        and math.isfinite(duration) and duration >= minimum_duration_seconds
+        and isinstance(soak_connections, int) and not isinstance(soak_connections, bool)
+        and soak_connections == 1 and soak.get("audio_decoded") is False)
 
     attempted, successful, failed = (listeners.get("attempted_listeners"),
         listeners.get("successful_listeners"), listeners.get("failed_listeners"))
@@ -79,6 +81,8 @@ def validate_extended_evidence(soak, listeners, audio, *, now=None,
         and all(isinstance(v, int) and not isinstance(v, bool)
                 for v in (attempted, successful, failed))
         and attempted >= minimum_listeners and successful == attempted and failed == 0
+        and isinstance(listeners.get("connections_opened"), int)
+        and not isinstance(listeners.get("connections_opened"), bool)
         and listeners.get("connections_opened") == attempted
         and listeners.get("audio_decoded") is False
         and listeners.get("capacity_certified") is False)
@@ -89,11 +93,15 @@ def validate_extended_evidence(soak, listeners, audio, *, now=None,
         and audio.get("silence_checked") is True
         and isinstance(decoded, (int, float)) and not isinstance(decoded, bool)
         and isinstance(requested, (int, float)) and not isinstance(requested, bool)
+        and math.isfinite(requested) and math.isfinite(decoded)
         and requested >= minimum_duration_seconds
         and decoded >= minimum_duration_seconds * 0.90
         and decoded >= requested * 0.90
         and isinstance(silence, (int, float)) and not isinstance(silence, bool)
-        and silence <= maximum_silence_seconds and audio.get("connections") == 1)
+        and math.isfinite(silence) and silence <= maximum_silence_seconds
+        and isinstance(audio.get("connections"), int)
+        and not isinstance(audio.get("connections"), bool)
+        and audio.get("connections") == 1)
 
     checks = [
         {"name": "continuous_stream_soak", "ok": soak_ok,
