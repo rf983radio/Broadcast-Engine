@@ -165,6 +165,24 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
         check = next(x for x in result["checks"] if x["name"] == "playout_unit_preserves_rights_environment")
         self.assertFalse(check["ok"])
 
+    def test_unset_environment_cannot_disable_content_or_media_gates(self):
+        for variable in ("RF983_REQUIRE_CONTENT_GOVERNANCE", "RF983_REQUIRE_MEDIA_PROBE"):
+            with self.subTest(variable=variable):
+                self.unit_file.write_text(
+                    "[Service]\nUser=rf983\nGroup=rf983\n"
+                    f"EnvironmentFile={self.env_file}\n"
+                    "/usr/bin/python3 /opt/rf983/Broadcast-Engine/engine/playout.py\n"
+                    f"UnsetEnvironment={variable}=1\n",
+                    encoding="utf-8",
+                )
+                result = self.audit()
+                self.assertFalse(result["ok"])
+                check = next(
+                    x for x in result["checks"]
+                    if x["name"] == "playout_unit_preserves_rights_environment"
+                )
+                self.assertFalse(check["ok"])
+
     def test_missing_catalogue_rights_blocks_acceptance(self):
         self.registry.write_text(json.dumps({"schema_version": 1, "assets": []}), encoding="utf-8")
         result = self.audit()
