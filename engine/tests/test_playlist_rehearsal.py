@@ -1,7 +1,10 @@
 import sqlite3
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from playlist_rehearsal import (
     RehearsalError, RehearsalTrack, load_playlist_read_only, simulate_rotation,
