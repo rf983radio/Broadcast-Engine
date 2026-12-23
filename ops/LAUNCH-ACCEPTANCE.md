@@ -18,7 +18,7 @@ runner and endpoint audit share `RF983_PUBLIC_STREAM_URL`; if the legacy
 
 Set `RF983_EXPECTED_WEBSITE_SOURCE_REVISION` to the full Git commit SHA of
 the approved `rf983radio/RF983-Radio` release that was used to create the
-deployed website's `website-release-manifest.json`. The launch runner compares
+deployed website's `rf983-release-manifest.json`. The launch runner compares
 that expected revision with the source revision inside the verified deployed
 manifest. A missing, malformed or different revision is NO_GO before public
 website, API, content or operational probes can proceed. Do not use the
