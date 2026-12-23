@@ -84,6 +84,111 @@ class MusicLibraryMetadataTests(unittest.TestCase):
                               {item["code"] for item in validate_track_metadata(
                                   self.track(duration_seconds=duration))})
 
+    def test_complete_report_passes_only_when_media_and_rights_pass(self):
+        import tempfile
+        from unittest.mock import patch
+        from music_library_report import build_report
+
+        track = self.track()
+        catalogue = {
+            "ok": True,
+            "files": [{
+                "path": track["path"], "ok": True, "codec": "mp3",
+                "sample_rate": 44100, "channels": 2, "bit_rate": 192000,
+                "sha256": "a" * 64,
+            }],
+            "summary": {"duplicate_groups": 0, "decoded": 1, "decode_failed": 0},
+            "findings": [],
+        }
+        rights = {"ok": True, "summary": {"errors": 0}, "findings": []}
+        with tempfile.TemporaryDirectory() as folder, patch(
+            "music_library_report._read_tracks", return_value=[track]
+        ), patch("music_library_report.audit_catalogue", return_value=catalogue), patch(
+            "music_library_report.audit_rights", return_value=rights
+        ):
+            report = build_report(Path(folder) / "db.sqlite3", Path(folder) / "media",
+                                  Path(folder) / "rights.json")
+        self.assertTrue(report["music_library_ready"])
+        self.assertFalse(report["broadcast_authorized"])
+        self.assertEqual(report["summary"]["by_language"]["ml"], 1)
+        self.assertEqual(report["tracks"][0]["sha256"], "a" * 64)
+
+    def test_unsupported_media_profile_blocks_music_readiness(self):
+        import tempfile
+        from unittest.mock import patch
+        from music_library_report import build_report
+
+        track = self.track()
+        catalogue = {
+            "ok": True,
+            "files": [{
+                "path": track["path"], "ok": True, "codec": "ac3",
+                "sample_rate": 96000, "channels": 6, "bit_rate": 64000,
+            }],
+            "summary": {"duplicate_groups": 0, "decoded": 1, "decode_failed": 0},
+            "findings": [],
+        }
+        rights = {"ok": True, "summary": {"errors": 0}, "findings": []}
+        with tempfile.TemporaryDirectory() as folder, patch(
+            "music_library_report._read_tracks", return_value=[track]
+        ), patch("music_library_report.audit_catalogue", return_value=catalogue), patch(
+            "music_library_report.audit_rights", return_value=rights
+        ):
+            report = build_report(Path(folder) / "db.sqlite3", Path(folder) / "media",
+                                  Path(folder) / "rights.json")
+        self.assertFalse(report["music_library_ready"])
+        codes = {item["code"] for item in report["findings"]}
+        self.assertTrue({"unsupported_codec", "unsupported_sample_rate",
+                         "unsupported_channel_count"} <= codes)
+
+    def test_empty_enabled_music_inventory_is_a_blocker(self):
+        import tempfile
+        from unittest.mock import patch
+        from music_library_report import build_report
+
+        catalogue = {
+            "ok": True, "files": [],
+            "summary": {"duplicate_groups": 0, "decoded": 0, "decode_failed": 0},
+            "findings": [],
+        }
+        rights = {"ok": True, "summary": {"errors": 0}, "findings": []}
+        with tempfile.TemporaryDirectory() as folder, patch(
+            "music_library_report._read_tracks", return_value=[]
+        ), patch("music_library_report.audit_catalogue", return_value=catalogue), patch(
+            "music_library_report.audit_rights", return_value=rights
+        ):
+            report = build_report(Path(folder) / "db.sqlite3", Path(folder) / "media",
+                                  Path(folder) / "rights.json")
+        self.assertFalse(report["music_library_ready"])
+        self.assertIn("empty_music_library", {item["code"] for item in report["findings"]})
+
+    def test_rights_failure_blocks_even_when_media_decode_passes(self):
+        import tempfile
+        from unittest.mock import patch
+        from music_library_report import build_report
+
+        track = self.track()
+        catalogue = {
+            "ok": True,
+            "files": [{
+                "path": track["path"], "ok": True, "codec": "mp3",
+                "sample_rate": 44100, "channels": 2, "bit_rate": 192000,
+            }],
+            "summary": {"duplicate_groups": 0, "decoded": 1, "decode_failed": 0},
+            "findings": [],
+        }
+        rights = {"ok": False, "summary": {"errors": 1},
+                  "findings": [{"severity": "error", "code": "rights_missing"}]}
+        with tempfile.TemporaryDirectory() as folder, patch(
+            "music_library_report._read_tracks", return_value=[track]
+        ), patch("music_library_report.audit_catalogue", return_value=catalogue), patch(
+            "music_library_report.audit_rights", return_value=rights
+        ):
+            report = build_report(Path(folder) / "db.sqlite3", Path(folder) / "media",
+                                  Path(folder) / "rights.json")
+        self.assertFalse(report["music_library_ready"])
+        self.assertIn("rights_missing", {item["code"] for item in report["findings"]})
+
 
 if __name__ == "__main__":
     unittest.main()

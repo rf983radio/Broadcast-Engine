@@ -90,9 +90,15 @@ positive integer `duration_seconds`. Language is exactly one of:
 | `te` | Telugu | Secondary |
 
 Do not infer language from filename, artist, script or sound. Missing metadata
-is a blocking finding, not a value to guess. The language directory must agree
-with the catalogue language. Preserve original file names where practical;
-stable catalogue IDs, not file names, identify tracks.
+is a blocking finding, not a value to guess. The canonical catalogue path is
+relative POSIX syntax in the form
+`music/<language-code>/<category>/<filename>`. The language and category
+directory segments must exactly match the catalogue metadata. Absolute paths,
+backslashes, control characters, empty or dot segments, and parent-directory
+(`..`) traversal are rejected. This prevents station-ID/continuity assets and
+paths outside the intended music tree from being treated as music inventory.
+Preserve original file names where practical; stable catalogue IDs, not file
+names, identify tracks.
 
 ## 4. Technical ingest profile (proposal for Part 2/4/5 sign-off)
 
@@ -148,6 +154,34 @@ Existing tools remain available:
 - `ops/part5_launch_readiness.py`: combined Part 5 launch readiness gate.
 
 No duplicate implementation of these tools is introduced.
+
+### Combined Part 5 + Part 6 content preflight
+
+For one read-only view of the Part 5 governance/news checks and Part 6 music
+inventory checks, run:
+
+```sh
+python3 ops/content_release_preflight.py \
+  --database /var/lib/rf983/automation.sqlite3 \
+  --media-root /var/lib/rf983/media \
+  --rights-registry /etc/rf983/media-rights.json \
+  --evidence-root /etc/rf983/content-evidence \
+  --source-permissions-manifest source-permissions.json \
+  --territory IN
+```
+
+The command runs both component reports against the same resolved database,
+media root and rights registry, even when one fails, so operators can see
+both sets of blockers in one output. Exit code 0 means only that both content
+checks passed at that instant; exit code 1 means at least one content gate
+failed. The report always returns `broadcast_authorized=false`.
+
+This is deliberately **not** a whole-station release gate: it does not verify
+host services, DNS/TLS, public stream delivery, listener devices, load,
+backups, restore, failover or the other project parts. It does not change
+runtime switches or start playback. Use the separate whole-project acceptance
+record and explicit owner GO/NO-GO decision for launch.
+
 
 ## 6. Rights and permission evidence
 
