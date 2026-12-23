@@ -29,66 +29,102 @@ def _timestamp(value: str, field: str) -> datetime:
     return parsed.astimezone(timezone.utc)
 
 
-def _root(path: str | Path) -> Path:
-    raw = Path(path).expanduser()
-    if any(part.is_symlink() for part in (raw, *raw.parents)):
-        raise ValueError("evidence_root_symlink")
+def _open_directory_path(path: Path) -> int:
+    """Open every directory component without following symbolic links."""
+    if not path.is_absolute():
+        raise ValueError("evidence_path_must_be_absolute")
+    if (os.name != "posix" or os.open not in os.supports_dir_fd
+            or not hasattr(os, "O_DIRECTORY") or not hasattr(os, "O_NOFOLLOW")):
+        raise ValueError("evidence_secure_open_unavailable")
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    descriptor = os.open("/", flags)
     try:
-        info = raw.lstat()
-    except OSError as exc:
-        raise ValueError("evidence_root_unavailable") from exc
-    if not stat.S_ISDIR(info.st_mode):
-        raise ValueError("evidence_root_not_directory")
-    if (hasattr(os, "geteuid") and info.st_uid != os.geteuid()) or info.st_mode & 0o077:
-        raise ValueError("evidence_root_permissions_unsafe")
-    return raw.resolve(strict=True)
+        for component in path.parts[1:]:
+            if component in {"", ".", ".."}:
+                raise ValueError("evidence_path_component_unsafe")
+            try:
+                info = os.stat(component, dir_fd=descriptor, follow_symlinks=False)
+                if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+                    raise ValueError("evidence_path_component_unsafe")
+                next_descriptor = os.open(component, flags, dir_fd=descriptor)
+            except OSError as exc:
+                raise ValueError("evidence_path_component_unsafe") from exc
+            os.close(descriptor)
+            descriptor = next_descriptor
+        return descriptor
+    except Exception:
+        os.close(descriptor)
+        raise
+
+
+def _root(path: str | Path) -> Path:
+    raw = Path(os.path.abspath(Path(path).expanduser()))
+    descriptor = _open_directory_path(raw)
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISDIR(info.st_mode):
+            raise ValueError("evidence_root_not_directory")
+        if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o077:
+            raise ValueError("evidence_root_permissions_unsafe")
+    finally:
+        os.close(descriptor)
+    return raw
 
 
 def _safe_file(root: Path, reference: str, limit: int, include_bytes: bool = False):
     if not isinstance(reference, str) or not reference.strip() or "\\" in reference:
         raise ValueError("evidence_reference_invalid")
     rel = PurePosixPath(reference)
-    if rel.is_absolute() or any(part in {"", ".", ".."} for part in rel.parts):
+    if rel.is_absolute() or any(part in {"", ".", ".."} for part in rel.parts) or not rel.parts:
         raise ValueError("evidence_reference_unsafe_path")
-    candidate = root
-    for index, part in enumerate(rel.parts):
-        candidate = candidate / part
-        try:
-            info = candidate.lstat()
-        except OSError as exc:
-            raise ValueError("evidence_file_missing") from exc
-        if stat.S_ISLNK(info.st_mode):
-            raise ValueError("evidence_symlink_forbidden")
-        if index < len(rel.parts) - 1:
+
+    directory_fd = _open_directory_path(root)
+    descriptor = None
+    try:
+        directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        for part in rel.parts[:-1]:
+            try:
+                info = os.stat(part, dir_fd=directory_fd, follow_symlinks=False)
+            except OSError as exc:
+                raise ValueError("evidence_file_missing") from exc
+            if stat.S_ISLNK(info.st_mode):
+                raise ValueError("evidence_symlink_forbidden")
             if not stat.S_ISDIR(info.st_mode):
                 raise ValueError("evidence_path_component_not_directory")
-            if (hasattr(os, "geteuid") and info.st_uid != os.geteuid()) or info.st_mode & 0o077:
+            next_fd = os.open(part, directory_flags, dir_fd=directory_fd)
+            os.close(directory_fd)
+            directory_fd = next_fd
+            parent_info = os.fstat(directory_fd)
+            if (parent_info.st_uid != os.geteuid()
+                    or stat.S_IMODE(parent_info.st_mode) & 0o077):
                 raise ValueError("evidence_directory_permissions_unsafe")
-        elif not stat.S_ISREG(info.st_mode):
-            raise ValueError("evidence_not_regular_file")
-        elif (hasattr(os, "geteuid") and info.st_uid != os.geteuid()) or info.st_mode & 0o077 or info.st_nlink != 1:
-            raise ValueError("evidence_file_permissions_unsafe")
-    flags = os.O_RDONLY
-    if hasattr(os, "O_NOFOLLOW"):
-        flags |= os.O_NOFOLLOW
-    try:
-        fd = os.open(candidate, flags)
-    except OSError as exc:
-        raise ValueError("evidence_file_unreadable") from exc
-    try:
-        before = os.fstat(fd)
+
+        leaf = rel.parts[-1]
+        try:
+            leaf_info = os.stat(leaf, dir_fd=directory_fd, follow_symlinks=False)
+        except OSError as exc:
+            raise ValueError("evidence_file_missing") from exc
+        if stat.S_ISLNK(leaf_info.st_mode):
+            raise ValueError("evidence_symlink_forbidden")
+        descriptor = os.open(
+            leaf, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0),
+            dir_fd=directory_fd,
+        )
+        before = os.fstat(descriptor)
         if not stat.S_ISREG(before.st_mode):
             raise ValueError("evidence_not_regular_file")
-        if ((hasattr(os, "geteuid") and before.st_uid != os.geteuid())
-                or before.st_mode & 0o077 or before.st_nlink != 1):
+        if before.st_nlink != 1:
+            raise ValueError("evidence_hardlink_forbidden")
+        if before.st_uid != os.geteuid() or stat.S_IMODE(before.st_mode) & 0o077:
             raise ValueError("evidence_file_permissions_unsafe")
         if before.st_size <= 0 or before.st_size > limit:
             raise ValueError("evidence_size_out_of_bounds")
+
         digest = hashlib.sha256()
         collected = bytearray() if include_bytes else None
         total = 0
         while True:
-            chunk = os.read(fd, 1024 * 1024)
+            chunk = os.read(descriptor, min(1024 * 1024, limit + 1 - total))
             if not chunk:
                 break
             total += len(chunk)
@@ -97,13 +133,22 @@ def _safe_file(root: Path, reference: str, limit: int, include_bytes: bool = Fal
             digest.update(chunk)
             if collected is not None:
                 collected.extend(chunk)
-        after = os.fstat(fd)
-        if (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns) != (
-                after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns):
+        after = os.fstat(descriptor)
+        before_state = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns,
+                        before.st_ctime_ns, before.st_nlink, before.st_uid, before.st_mode)
+        after_state = (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns,
+                       after.st_ctime_ns, after.st_nlink, after.st_uid, after.st_mode)
+        if before_state != after_state or total != before.st_size:
             raise ValueError("evidence_changed_during_hash")
         return (digest.hexdigest(), total, bytes(collected)) if collected is not None else (digest.hexdigest(), total)
+    except OSError as exc:
+        if exc.errno == 40:
+            raise ValueError("evidence_symlink_forbidden") from exc
+        raise ValueError("evidence_file_unreadable") from exc
     finally:
-        os.close(fd)
+        if descriptor is not None:
+            os.close(descriptor)
+        os.close(directory_fd)
 
 
 def _db_connect(database: Path):
