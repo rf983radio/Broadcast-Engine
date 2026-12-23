@@ -19,6 +19,9 @@ class Part5LaunchReadinessTests(unittest.TestCase):
         self.media.mkdir()
         self.rights = root / "rights.json"
         self.rights.write_text('{"schema_version":1,"assets":[]}', encoding="utf-8")
+        self.evidence = root / "content-evidence"
+        self.evidence.mkdir()
+        (self.evidence / "source-permissions.json").write_text('{"schema_version":1,"sources":[]}', encoding="utf-8")
         self.env = {
             "RF983_REQUIRE_MEDIA_RIGHTS": "1",
             "RF983_REQUIRE_CONTENT_GOVERNANCE": "1",
@@ -31,6 +34,7 @@ class Part5LaunchReadinessTests(unittest.TestCase):
             patch.object(readiness, "audit_rights", return_value={"ok": True, "summary": {"enabled_assets": 0}, "findings": []}),
             patch.object(readiness, "run_preflight", return_value={"ok": True, "checked": 1, "failures": []}),
             patch.object(readiness, "build_expiry_report", return_value={"ok": True, "counts": {}}),
+            patch.object(readiness, "run_evidence_preflight", return_value={"ok": True, "checks": [], "failures": []}),
         ]
         for item in self.patches:
             item.start()
@@ -39,7 +43,7 @@ class Part5LaunchReadinessTests(unittest.TestCase):
     def run_report(self, env=None, **kwargs):
         return readiness.run_readiness(
             self.database, self.media, self.rights, environ=self.env if env is None else env,
-            at="2026-12-22T12:00:00+00:00", **kwargs
+            at="2026-12-22T12:00:00+00:00", evidence_root=self.evidence, **kwargs
         )
 
     def test_all_part5_checks_pass_but_never_authorises_broadcast(self):
@@ -75,6 +79,17 @@ class Part5LaunchReadinessTests(unittest.TestCase):
         with patch.object(readiness, "run_preflight", return_value={"ok": False, "failures": ["blocked"]}):
             self.assertFalse(self.run_report()["part5_ready"])
         with patch.object(readiness, "build_expiry_report", return_value={"ok": False, "error": "expired"}):
+            self.assertFalse(self.run_report()["part5_ready"])
+
+    def test_missing_evidence_root_blocks_part5_readiness(self):
+        report = readiness.run_readiness(
+            self.database, self.media, self.rights, environ=self.env,
+            at="2026-12-22T12:00:00+00:00")
+        self.assertFalse(report["part5_ready"])
+        self.assertFalse(report["checks"]["content_evidence_provenance"]["ok"])
+
+    def test_evidence_provenance_failure_blocks_part5_readiness(self):
+        with patch.object(readiness, "run_evidence_preflight", return_value={"ok": False, "failures": [{"reason": "tampered"}]}):
             self.assertFalse(self.run_report()["part5_ready"])
 
     def test_invalid_naive_timestamp_fails_closed(self):
