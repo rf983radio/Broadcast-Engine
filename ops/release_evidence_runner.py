@@ -9,7 +9,7 @@ ROOT=Path(__file__).resolve().parents[1]
 OPS=ROOT/"ops"
 _REQUIRED_GO_CHECKS={"host_acceptance","independent_monitor","continuous_stream_soak",
     "concurrent_listener_smoke","media_decode_audit","broadcast_rights_clearance","public_audio_decode",
-    "content_governance_clearance"}
+    "content_governance_clearance","part5_content_evidence_clearance"}
 
 def _reject_symlink_components(path:Path,label:str)->None:
     """Require an absolute path and reject symlinks in every existing component."""
@@ -84,7 +84,7 @@ def _valid_go_report(report:dict)->bool:
 
 def _artifact_manifest(files:dict,*,gate_code:int,decision:dict,steps:list)->dict:
     artifacts=[]
-    for name in ("host","monitor","soak","listeners","media","rights","audio","content_governance","decision"):
+    for name in ("host","monitor","soak","listeners","media","rights","audio","content_governance","part5","decision"):
         path=files[name]
         _reject_symlink_components(path,"release evidence artifact")
         if not path.is_file():
@@ -177,12 +177,24 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
     if not 20<=audio_seconds<=86365: raise ValueError("audio_seconds must be between 20 and 86365 so the timeout can include shutdown margin")
     if not max(60,soak_seconds+30,audio_seconds+35)<=command_timeout<=86400:
         raise ValueError("command_timeout must cover selected checks and be <= 86400")
+    evidence_root_value=child_env.get("RF983_CONTENT_EVIDENCE_ROOT","").strip()
+    if not evidence_root_value:
+        raise ValueError("RF983_CONTENT_EVIDENCE_ROOT must identify the protected Part 5 evidence directory")
+    evidence_root=Path(evidence_root_value)
+    if not evidence_root.is_absolute():
+        raise ValueError("RF983_CONTENT_EVIDENCE_ROOT must be an absolute path")
+    _reject_symlink_components(evidence_root,"Part 5 content evidence root")
+    if not evidence_root.is_dir():
+        raise ValueError("RF983_CONTENT_EVIDENCE_ROOT must be an existing directory")
+    source_manifest=child_env.get("RF983_SOURCE_PERMISSIONS_MANIFEST","source-permissions.json").strip()
+    if not source_manifest:
+        raise ValueError("RF983_SOURCE_PERMISSIONS_MANIFEST must not be empty")
     _private_directory(output_dir)
     run_dir=output_dir/("run-"+datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ"))
     _private_directory(run_dir)
     child_env["STREAM_URL"]=stream_url; child_env["RF983_PUBLIC_STREAM_URL"]=stream_url
     py=sys.executable
-    files={k:run_dir/(k+".json") for k in ("host","monitor","soak","listeners","media","rights","audio","content_governance","decision")}
+    files={k:run_dir/(k+".json") for k in ("host","monitor","soak","listeners","media","rights","audio","content_governance","part5","decision")}
     steps=[]
     host_tmp=run_dir/"host.stdout.tmp"
     with host_tmp.open("x",encoding="utf-8") as handle:
@@ -228,6 +240,28 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
     finally:
         governance_tmp.unlink(missing_ok=True)
     steps.append({"name":"content_governance_clearance","exit_code":governance_code})
+    part5_tmp=run_dir/"part5-readiness.stdout.tmp"
+    with part5_tmp.open("x",encoding="utf-8") as handle:
+        try:
+            part5_code=_run([py,str(OPS/"part5_launch_readiness.py"),
+                "--database",rights_database,"--media-root",str(media_root),
+                "--rights-registry",rights_registry,"--territory",rights_territory,
+                "--evidence-root",str(evidence_root),
+                "--source-permissions-manifest",source_manifest],
+                child_env,90,stdout=handle)
+        except subprocess.TimeoutExpired:
+            part5_code=124
+    try:
+        part5_report=_load_json(part5_tmp)
+        if part5_code!=0:
+            part5_report["ok"]=False
+            part5_report["part5_ready"]=False
+        _write_json(files["part5"],part5_report)
+    except (OSError,ValueError,json.JSONDecodeError):
+        _write_json(files["part5"],_failed_report("part5_content_evidence_clearance",part5_code))
+    finally:
+        part5_tmp.unlink(missing_ok=True)
+    steps.append({"name":"part5_content_evidence_clearance","exit_code":part5_code})
     commands=[
       ("monitor",[py,str(OPS/"continuous_monitor.py"),"--once","--report",str(files["monitor"])],120),
       ("soak",[py,str(OPS/"stream_soak_test.py"),"--duration",str(soak_seconds),"--report",str(files["soak"])],min(command_timeout,soak_seconds+45)),
@@ -258,6 +292,7 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
         min(command_timeout, 120),                 # host acceptance
         60,                                        # broadcast rights
         60,                                        # content governance
+        90,                                        # complete Part 5 rights/catalogue/source evidence
         120,                                       # independent monitor
         min(command_timeout, soak_seconds + 45),  # stream soak
         min(command_timeout, 120),                 # listener smoke
@@ -272,6 +307,7 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
       "--media-report",str(files["media"]),"--rights-report",str(files["rights"]),
       "--rights-territory",rights_territory,"--audio-report",str(files["audio"]),
       "--content-governance-report",str(files["content_governance"]),
+      "--part5-report",str(files["part5"]),
       "--min-soak-seconds",str(soak_seconds),"--min-listeners",str(listeners),
       "--min-audio-seconds",str(audio_seconds),"--max-age-hours",str(max_age_hours),"--max-silence-seconds",child_env.get("RF983_WATCHDOG_MAX_SILENCE_SECONDS","3"),"--report",str(files["decision"])]
     try: gate_code=_run(gate,child_env,120)
