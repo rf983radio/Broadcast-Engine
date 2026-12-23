@@ -181,6 +181,12 @@ class ContentGovernanceStore:
               event_id TEXT PRIMARY KEY, event_type TEXT NOT NULL, entity_id TEXT NOT NULL,
               actor TEXT NOT NULL, occurred_at TEXT NOT NULL, details_json TEXT NOT NULL
             );
+            CREATE TRIGGER IF NOT EXISTS governance_audit_no_update
+            BEFORE UPDATE ON governance_audit
+            BEGIN SELECT RAISE(ABORT, 'governance audit is append-only'); END;
+            CREATE TRIGGER IF NOT EXISTS governance_audit_no_delete
+            BEFORE DELETE ON governance_audit
+            BEGIN SELECT RAISE(ABORT, 'governance audit is append-only'); END;
             """)
 
     def _media(self, relative_path: str) -> tuple[Path, str]:
