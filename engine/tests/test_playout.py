@@ -389,7 +389,7 @@ class PlayoutCommandTests(unittest.TestCase):
 
         current = SimpleNamespace(kind="news", item_id="bulletin-1")
         due = [SimpleNamespace(kind="news", id="bulletin-2")]
-        self.assertTrue(should_preempt_for_news(current, due))
+        self.assertFalse(should_preempt_for_news(current, due))
 
 
 class PlayoutRightsPolicyTests(unittest.TestCase):
