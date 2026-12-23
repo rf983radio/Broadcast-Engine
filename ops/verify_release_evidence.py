@@ -227,7 +227,7 @@ def verify_bundle(directory: Path) -> dict:
         if set(step_names) != EXPECTED_STEPS or len(step_names) != len(set(step_names)):
             raise EvidenceError("manifest producer statuses are incomplete or duplicated")
 
-        if decision_name not in {"GO", "NO_GO"}:
+        if not isinstance(decision_name, str) or decision_name not in {"GO", "NO_GO"}:
             raise EvidenceError("decision report must use the GO or NO_GO decision")
         checks = decision.get("checks")
         if (
