@@ -33,6 +33,7 @@ python3 ops/release_evidence_runner.py \
 - Production requires `RF983_REQUIRE_MEDIA_RIGHTS=1` and `RF983_REQUIRE_CONTENT_GOVERNANCE=1`.
 - The rights audit reads `RF983_AUTOMATION_DB` (default `/var/lib/rf983/automation.sqlite3`), `RF983_MEDIA_RIGHTS_REGISTRY` (default `/etc/rf983/media-rights.json`) and `RF983_MEDIA_RIGHTS_TERRITORY` (default `IN`). Every enabled music track and news bulletin must have current broadcast permission for that territory.
 - The content-governance preflight independently checks the content-governance registry and the configured media root. A Malayalam `ml` label is not a substitute for human editorial and audio review.
+- The Part 5 source-permissions manifest uses schema version 2 and binds each permission-evidence digest to the exact registered publisher, canonical domain, official URL, reuse basis and named reviewer. See `ops/PART5-SOURCE-PERMISSION-MANIFEST.md`; changing a source identity requires a fresh human review and matching manifest update.
 - Defaults are a five-minute byte-delivery soak, five concurrent listeners and a 30-second FFmpeg decode. Set `--audio-seconds` as high as `86365` for a near-24-hour decoded-audio continuity run; set `--command-timeout` high enough to cover the sequential run (maximum `86400`).
 - The soak duration is also the minimum duration required by the release gate.
 - Evidence output is stored locally in a new run directory. The output root must be owner-only on POSIX systems; JSON files are written with mode `0600`.
