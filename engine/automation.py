@@ -310,7 +310,7 @@ class AutomationStore:
         return sorted(result, key=lambda item: ({"news": 0, "programme": 1}.get(item.kind, 2), item.start_at))
 
     def intro_decision(self, at: datetime, relative_path: str | None) -> PlayDecision | None:
-        """Return the latest due 15-minute IST intro slot after any active news."""
+        """Return the latest due :15/:45 IST intro slot after any active news."""
         if at.tzinfo is None:
             raise AutomationError("intro scheduler time must be timezone-aware")
         if not relative_path:
@@ -319,27 +319,37 @@ class AutomationStore:
             return None
         media = self.resolve_media(relative_path)
         local = at.astimezone(ZoneInfo("Asia/Kolkata"))
-        slot = local.replace(minute=(local.minute // 15) * 15, second=0, microsecond=0)
+        if local.minute >= 45:
+            slot = local.replace(minute=45, second=0, microsecond=0)
+        elif local.minute >= 15:
+            slot = local.replace(minute=15, second=0, microsecond=0)
+        else:
+            previous_hour = local - timedelta(hours=1)
+            slot = previous_hour.replace(minute=45, second=0, microsecond=0)
         slot_key = slot.isoformat()
         with self._connect() as db:
-            row = db.execute("SELECT slot_key FROM intro_slot_history ORDER BY slot_key DESC LIMIT 1").fetchone()
+            row = db.execute(
+                "SELECT slot_key FROM intro_slot_history ORDER BY slot_key DESC LIMIT 1"
+            ).fetchone()
         if row is not None and slot <= datetime.fromisoformat(row["slot_key"]):
             return None
         return PlayDecision(
             item_id=slot_key, kind="intro", title="RF983 Station Intro",
             media_path=str(media.relative_to(self.media_root)),
-            reason="fixed 15-minute Asia/Kolkata station identity slot",
+            reason="fixed :15/:45 Asia/Kolkata station identity slot",
             scheduled_item_id=slot_key,
         )
 
     def record_intro_slot(self, slot_key: str, completed_at: datetime | None = None) -> None:
-        """Persist a successfully completed intro slot exactly once."""
+        """Persist a successfully completed :15/:45 intro slot exactly once."""
         try:
             slot = datetime.fromisoformat(slot_key)
         except (TypeError, ValueError) as exc:
             raise AutomationError("intro slot key must be an ISO timestamp") from exc
-        if slot.tzinfo is None or slot.astimezone(ZoneInfo("Asia/Kolkata")).minute % 15:
-            raise AutomationError("intro slot key must be a timezone-aware quarter-hour boundary")
+        local_slot = slot.astimezone(ZoneInfo("Asia/Kolkata")) if slot.tzinfo else None
+        if (local_slot is None or local_slot.minute not in (15, 45)
+                or local_slot.second != 0 or local_slot.microsecond != 0):
+            raise AutomationError("intro slot key must be a timezone-aware :15 or :45 boundary")
         when = completed_at or datetime.now(timezone.utc)
         if when.tzinfo is None:
             raise AutomationError("intro completion timestamp must be timezone-aware")
