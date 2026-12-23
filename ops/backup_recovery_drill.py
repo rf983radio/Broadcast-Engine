@@ -44,7 +44,7 @@ def _write_json_report(report: dict, destination: Path) -> Path:
         os.fchmod(descriptor, 0o600)
         with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
             json.dump(report, stream, ensure_ascii=False, indent=2)
-            stream.write("\\n")
+            stream.write("\n")
             stream.flush()
             os.fsync(stream.fileno())
         # A hard link publishes the complete file and refuses to overwrite evidence.
