@@ -15,7 +15,7 @@ class AuditSnapshotTests(unittest.TestCase):
             root = Path(folder)
             source = root / "events.jsonl"
             destination = root / "snapshot.jsonl"
-            source.write_text('{"event":"one"}\\n', encoding="utf-8")
+            source.write_text('{"event":"one"}\n', encoding="utf-8")
             source.chmod(0o600)
             self.assertEqual(snapshot_audit(source, destination), source.stat().st_size)
             self.assertEqual(destination.read_bytes(), source.read_bytes())
