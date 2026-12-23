@@ -365,6 +365,18 @@ class LaunchAcceptanceTests(unittest.TestCase):
         self.assertTrue(report["ok"])
         self.assertEqual(order, ["content", "operational"])
 
+    def test_launch_command_preflights_all_three_public_urls(self):
+        launch_doc = Path(__file__).resolve().parents[1] / "LAUNCH-ACCEPTANCE.md"
+        content = launch_doc.read_text(encoding="utf-8")
+        for required in (
+            'test -n "${RF983_PUBLIC_STREAM_URL:-}"',
+            'test -n "${RF983_PUBLIC_API_BASE_URL:-}"',
+            'test -n "${RF983_PUBLIC_WEBSITE_URL:-}"',
+            "all three public URLs",
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, content)
+
     def test_summary_omits_private_evidence_directory(self):
         rendered = str(_summary(operational_report(True)))
         self.assertNotIn("evidence_directory", rendered)
