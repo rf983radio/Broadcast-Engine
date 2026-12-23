@@ -460,6 +460,19 @@ class ProductionGateTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "regular file"):
                 _load(Path(root))
 
+    def test_evidence_loader_rejects_duplicate_json_keys_at_all_levels(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "evidence.json"
+            for document in (
+                '{"ok": false, "ok": true}',
+                '{"checks": {"public_stream": false, "public_stream": true}}',
+                '{"reports": [{"generated_at": "old", "generated_at": "new"}]}',
+            ):
+                with self.subTest(document=document):
+                    path.write_text(document, encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "duplicate JSON object key"):
+                        _load(path)
+
     def test_evidence_loader_rejects_non_object_and_malformed_json(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "evidence.json"
