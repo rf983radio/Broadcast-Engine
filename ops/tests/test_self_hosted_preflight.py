@@ -39,11 +39,17 @@ class SelfHostedPreflightTests(unittest.TestCase):
         usage = Mock()
         usage.free = 2 * 1024 ** 3
         usage.f_favail = 20000
-        return run_preflight(self.env, which=self.which, run=self.fake_run,
-                             python_version=(3, 12), is_dir=lambda path: True,
-                             access=lambda path, mode: True,
-                             disk_usage=lambda path: usage,
-                             inode_usage=lambda path: usage, **kwargs)
+        options = {
+            "which": self.which,
+            "run": self.fake_run,
+            "python_version": (3, 12),
+            "is_dir": lambda path: True,
+            "access": lambda path, mode: True,
+            "disk_usage": lambda path: usage,
+            "inode_usage": lambda path: usage,
+        }
+        options.update(kwargs)
+        return run_preflight(self.env, **options)
 
     def test_complete_private_host_passes(self):
         report = self.preflight()
@@ -118,6 +124,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
             python_version=(3, 12), is_dir=lambda path: True,
             access=lambda path, mode: True,
             disk_usage=lambda path: Mock(free=2 * 1024 ** 3),
+            inode_usage=lambda path: Mock(f_favail=20000),
         )
         self.assertTrue(report["ready"])
         self.assertIn(
@@ -141,6 +148,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
             python_version=(3, 12), is_dir=lambda path: True,
             access=lambda path, mode: True,
             disk_usage=lambda path: Mock(free=2 * 1024 ** 3),
+            inode_usage=lambda path: Mock(f_favail=20000),
         )
         active = next(item for item in report["checks"]
                       if item["name"] == "icecast_service")
@@ -188,6 +196,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
             python_version=(3, 12), is_dir=lambda path: True,
             access=lambda path, mode: True,
             disk_usage=lambda path: Mock(free=2 * 1024 ** 3),
+            inode_usage=lambda path: Mock(f_favail=20000),
         )
         self.assertTrue(report["ready"])
         self.assertIn(
