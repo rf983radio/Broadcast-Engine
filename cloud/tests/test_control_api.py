@@ -128,10 +128,46 @@ class ControlAPITests(unittest.TestCase):
             with self.subTest(url=url):
                 self.assertFalse(check_nextcloud_status(url)[0])
 
+    def write_compose_snapshot(self, path, services=None, observed_at=None):
+        services = services or {name: {"state": "running", "health": "healthy"}
+                                for name in ("database", "redis", "nextcloud", "cron")}
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path.write_text(json.dumps({"observed_at": observed_at or __import__("datetime").datetime.now(
+            __import__("datetime").timezone.utc).isoformat(), "services": services}), encoding="utf-8")
+        if os.name != "nt":
+            path.chmod(0o640)
+        return path
+
+    def test_compose_status_snapshot_reports_healthy_services(self):
+        path = self.write_compose_snapshot(Path(self.temp.name) / "run" / "compose.json")
+        diag = Diagnostics(compose_status_path=path, status_owner_uid=os.geteuid(),
+                           data_path=Path(self.temp.name))
+        with __import__("unittest").mock.patch("cloud.control_api.check_nextcloud_status", return_value=(True, "ok")):
+            result = diag.snapshot()
+        self.assertTrue(result["checks"]["compose"]["ok"])
+        self.assertTrue(result["checks"]["nextcloud"]["ok"])
+        self.assertEqual(set(result["services"]), {"database", "redis", "nextcloud", "cron"})
+        self.assertIsNotNone(result["storage"])
+
+    def test_compose_status_stale_or_invalid_fails_closed(self):
+        path = self.write_compose_snapshot(Path(self.temp.name) / "run" / "compose.json",
+            observed_at="2000-01-01T00:00:00+00:00")
+        diag = Diagnostics(compose_status_path=path, status_owner_uid=os.geteuid(),
+                           data_path=Path(self.temp.name))
+        result = diag.snapshot()
+        self.assertFalse(result["checks"]["compose"]["ok"])
+        self.assertEqual(result["services"], {})
+
+    def test_compose_status_rejects_unknown_service(self):
+        path = self.write_compose_snapshot(Path(self.temp.name) / "run" / "compose.json",
+            services={"unexpected": {"state": "running", "health": "healthy"}})
+        diag = Diagnostics(compose_status_path=path, status_owner_uid=os.geteuid())
+        self.assertFalse(diag.snapshot()["checks"]["compose"]["ok"])
+
     def test_dependency_failures_are_isolated_and_sanitised(self):
-        runner = Mock(side_effect=OSError("private-hostname and credentials"))
-        diag = Diagnostics(docker="docker", runner=runner,
-                           data_path=Path(self.temp.name) / "missing")
+        path = Path(self.temp.name) / "missing" / "compose.json"
+        diag = Diagnostics(compose_status_path=path, status_owner_uid=os.geteuid(),
+                           data_path=Path(self.temp.name) / "missing-data")
         diag.status_url = "http://127.0.0.1:1/status.php"
         result = diag.snapshot()
         self.assertFalse(result["healthy"])
