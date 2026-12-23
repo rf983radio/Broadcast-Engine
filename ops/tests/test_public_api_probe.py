@@ -1,5 +1,6 @@
 import io
 import json
+from datetime import datetime, timezone, timedelta
 import sys
 import unittest
 from pathlib import Path
@@ -49,11 +50,11 @@ def good_payload():
         "title": "Test track",
         "kind": "music",
         "item_id": "track-1",
-        "updated_at": "2026-12-22T10:00:00Z",
+        "updated_at": datetime.now(timezone.utc).isoformat(),
         "stale": False,
         "listener_status": "healthy",
         "listener_verified": True,
-        "listener_checked_at": "2026-12-22T10:00:00Z",
+        "listener_checked_at": datetime.now(timezone.utc).isoformat(),
     }
 
 
@@ -72,6 +73,49 @@ class PublicApiProbeTests(unittest.TestCase):
         payload["listener_status"] = "offline"
         payload["listener_verified"] = False
         self.assertTrue(_validate_payload(payload)[0])
+
+    def test_launch_probe_rejects_old_heartbeats_even_when_stale_flag_is_false(self):
+        now = datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc)
+        for field in ("updated_at", "listener_checked_at"):
+            with self.subTest(field=field):
+                payload = good_payload()
+                payload[field] = (now - timedelta(seconds=121)).isoformat()
+                opener = FakeOpener(FakeResponse(payload))
+                report = probe_public_api(
+                    "https://radio.rf983.in",
+                    opener_factory=lambda: opener,
+                    clock=lambda: now,
+                )
+                self.assertFalse(report["ok"])
+                self.assertIn(
+                    "public_api_heartbeat_freshness",
+                    {item["name"] for item in report["checks"]},
+                )
+
+    def test_launch_probe_rejects_heartbeat_far_in_future(self):
+        now = datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc)
+        payload = good_payload()
+        payload["updated_at"] = (now + timedelta(seconds=31)).isoformat()
+        opener = FakeOpener(FakeResponse(payload))
+        report = probe_public_api(
+            "https://radio.rf983.in",
+            opener_factory=lambda: opener,
+            clock=lambda: now,
+        )
+        self.assertFalse(report["ok"])
+
+    def test_launch_probe_accepts_heartbeat_within_clock_skew_window(self):
+        now = datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc)
+        payload = good_payload()
+        payload["updated_at"] = (now + timedelta(seconds=30)).isoformat()
+        payload["listener_checked_at"] = (now - timedelta(seconds=120)).isoformat()
+        opener = FakeOpener(FakeResponse(payload))
+        report = probe_public_api(
+            "https://radio.rf983.in",
+            opener_factory=lambda: opener,
+            clock=lambda: now,
+        )
+        self.assertTrue(report["ok"])
 
     def test_launch_probe_rejects_stale_playout_even_when_listener_reports_healthy(self):
         payload = good_payload()
