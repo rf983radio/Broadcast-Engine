@@ -233,7 +233,7 @@ class WebsiteDeploymentAuditTests(unittest.TestCase):
         index = (self.root / "index.html").read_text(encoding="utf-8")
         index = index.replace(
             "</head>",
-            '<base href="https://cdn.example.net/"><\/head>',
+            '<base href="https://cdn.example.net/"></base></head>',
         )
         (self.root / "index.html").write_text(index, encoding="utf-8")
         report = audit_site(self.root)
@@ -241,6 +241,7 @@ class WebsiteDeploymentAuditTests(unittest.TestCase):
         self.assertFalse(check["ok"])
 
     def test_embedded_and_track_resources_are_included_in_resource_graph(self):
+        original = (self.root / "index.html").read_text(encoding="utf-8")
         for markup in (
             '<embed src="https://cdn.example.net/plugin.bin">',
             '<object data="https://cdn.example.net/object.bin"></object>',
@@ -248,14 +249,13 @@ class WebsiteDeploymentAuditTests(unittest.TestCase):
             '<input type="image" src="https://cdn.example.net/button.png">',
         ):
             with self.subTest(markup=markup):
-                index = (self.root / "index.html").read_text(encoding="utf-8")
-                index = index.replace("</body>", markup + "</body>")
-                (self.root / "index.html").write_text(index, encoding="utf-8")
+                (self.root / "index.html").write_text(
+                    original.replace("</body>", markup + "</body>"),
+                    encoding="utf-8",
+                )
                 report = audit_site(self.root)
                 check = next(x for x in report["checks"] if x["name"] == "website_resource_integrity")
                 self.assertFalse(check["ok"])
-                # Restore the fixture before checking the next resource type.
-                self.setUp()
 
     def test_public_config_rejects_credential_like_key(self):
         self.write_config()
