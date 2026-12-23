@@ -108,7 +108,7 @@ sudo -u rf983 sh -c 'set -a; . /etc/rf983/rf983.env; set +a; python3 ops/self_ho
 python3 ops/self_hosted_preflight.py --json
 ```
 
-The public listener URL is read from `RF983_PUBLIC_STREAM_URL`; the legacy `STREAM_URL` name remains a fallback for older installations. An explicit `--stream-url` argument takes precedence. The check validates Python, FFmpeg, ffprobe, systemd, Icecast installation
+The check validates Python, FFmpeg, ffprobe, systemd, Icecast installation
 and service state, MP3 encoder availability, loopback-only control binding,
 operator-token length, private/local Icecast source configuration, playlist
 configuration and persistent directory access. It never prints credentials.

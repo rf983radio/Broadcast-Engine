@@ -50,7 +50,7 @@ The example Nginx site is ops/nginx-rf983.conf.example. Replace the example host
 
 ## Startup and recovery
 
-The host acceptance command uses `RF983_PUBLIC_STREAM_URL` as its primary listener setting and accepts legacy `STREAM_URL` only as a fallback. An explicit `--stream-url` argument takes precedence. Before enabling the independent monitor and watchdog, replace RF983_PUBLIC_STREAM_URL with the actual public listener URL and verify it from a separate network. The monitor reads this setting directly; the watchdog accepts it as its primary URL and retains STREAM_URL as a backward-compatible fallback. Before ordered launch acceptance, set RF983_PUBLIC_API_BASE_URL and RF983_PUBLIC_WEBSITE_URL to the deployed endpoints; the launch gate checks the API value against config.js and the API origin against RF983_PUBLIC_WEB_ORIGINS.
+Before enabling the independent monitor and watchdog, replace RF983_PUBLIC_STREAM_URL with the actual public listener URL and verify it from a separate network. The monitor reads this setting directly; the watchdog accepts it as its primary URL and retains STREAM_URL as a backward-compatible fallback. Before ordered launch acceptance, set RF983_PUBLIC_API_BASE_URL and RF983_PUBLIC_WEBSITE_URL to the deployed endpoints; the launch gate checks the API value against config.js and the API origin against RF983_PUBLIC_WEB_ORIGINS.
 
 Install and validate the service units from ops/ for the control API, continuous playout, independent monitor, stream watchdog and backup timer. Enable the required services with systemd and verify each after a reboot. Use the existing preflight, media audit, production gate and independent listener decode tools. A running control API is not proof of on-air audio.
 

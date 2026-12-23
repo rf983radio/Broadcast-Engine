@@ -23,6 +23,12 @@ class HostAcceptanceTests(unittest.TestCase):
             "https://explicit.example/stream",
         )
         self.assertEqual(_configured_stream_url({"RF983_PUBLIC_STREAM_URL": "  ", "STREAM_URL": ""}), "")
+        self.assertEqual(
+            _configured_stream_url(
+                {"RF983_PUBLIC_STREAM_URL": "https://configured.example/stream"}, "   "
+            ),
+            "https://configured.example/stream",
+        )
     def test_fresh_playing_and_on_air_pass(self):
         now=datetime.now(timezone.utc)
         for state in ("playing","on_air"):
