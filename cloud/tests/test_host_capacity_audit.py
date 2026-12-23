@@ -10,7 +10,7 @@ from cloud.ops.host_capacity_audit import audit_host_capacity, available_memory_
 
 
 class HostCapacityAuditTests(unittest.TestCase):
-    def _meminfo(self, folder: Path, value: str = "MemAvailable: 2048 kB\\n") -> Path:
+    def _meminfo(self, folder: Path, value: str = "MemAvailable: 2048 kB\n") -> Path:
         path = folder / "meminfo"
         path.write_text(value, encoding="ascii")
         return path
@@ -48,7 +48,7 @@ class HostCapacityAuditTests(unittest.TestCase):
             storage.mkdir()
             report = audit_host_capacity(
                 [storage], min_free_bytes=0, min_available_memory_bytes=0,
-                meminfo_path=self._meminfo(root, "MemFree: 200 kB\\n"),
+                meminfo_path=self._meminfo(root, "MemFree: 200 kB\n"),
             )
         self.assertFalse(report["ready"])
         self.assertIsNone(report["memory"]["available_bytes"])
@@ -98,7 +98,7 @@ class HostCapacityAuditTests(unittest.TestCase):
     def test_memavailable_parser_requires_valid_kilobytes(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            meminfo = self._meminfo(root, "MemAvailable: 12 MB\\n")
+            meminfo = self._meminfo(root, "MemAvailable: 12 MB\n")
             with self.assertRaisesRegex(ValueError, "missing or malformed"):
                 available_memory_bytes(meminfo)
 
