@@ -107,3 +107,21 @@ News candidate creation now requires an explicit timezone-aware source publicati
 - Every approval, rights status change, correction and withdrawal is retained in the governance audit history.
 - A passing repository test or preflight does not establish the legal validity of source/licence evidence. Human rights, editorial and listening decisions remain required.
 
+
+## Launch hardening: duplicate media and audit history
+
+New asset registration serialises its duplicate check and insertion in a SQLite `BEGIN IMMEDIATE` transaction. A SHA-256 digest already registered to another asset is rejected with `duplicate_media_sha256`; operators should attach additional rights grants to the existing asset rather than create another catalogue identity for identical bytes. The release catalogue audit also detects repeated digests already present in legacy databases and blocks affected enabled items.
+
+News-source duplicate detection now compares a canonical HTTPS URL identity: hostname case, the default HTTPS port and trailing path slash do not create a second identity. Non-default ports remain part of the identity; malformed ports are rejected. Query strings remain significant because they can identify distinct source resources.
+
+SQLite triggers reject ordinary UPDATE and DELETE operations against `governance_audit`. This protects against accidental or routine application-level alteration, but it is not cryptographic tamper-proof storage: a database administrator can alter the database file or drop triggers. Protect the database with host filesystem permissions, encrypted/off-host backups under RF983 control, and independent backup verification.
+
+### Additional release acceptance
+
+- Two asset registrations with identical SHA-256 bytes must not create two asset IDs.
+- Legacy duplicate SHA-256 values in the enabled catalogue must make the release audit fail.
+- URL case, default port and trailing slash variants of the same HTTPS news URL must be flagged as duplicates.
+- Invalid URL ports must be rejected; query strings are preserved as identity-bearing URL data.
+- Governance audit UPDATE and DELETE statements must fail through the normal SQLite connection.
+- A privileged database administrator remains outside the protection boundary of SQLite triggers; independent backup and access controls are still required.
+
