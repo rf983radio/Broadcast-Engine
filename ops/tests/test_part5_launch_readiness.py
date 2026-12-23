@@ -76,6 +76,31 @@ class Part5LaunchReadinessTests(unittest.TestCase):
             "news_cadence_window_required",
         )
 
+    def test_non_ist_news_cadence_timezone_blocks_part5_and_skips_audit(self):
+        env = dict(self.env)
+        env["RF983_NEWS_CADENCE_TIMEZONE"] = "UTC"
+        with patch.object(readiness, "run_news_cadence_audit") as audit:
+            report = self.run_report(env=env)
+        self.assertFalse(report["part5_ready"])
+        self.assertFalse(report["checks"]["malayalam_news_cadence"]["ok"])
+        self.assertEqual(
+            report["checks"]["malayalam_news_cadence"]["error"],
+            "news_cadence_timezone_must_be_asia_kolkata",
+        )
+        audit.assert_not_called()
+
+    def test_news_cadence_timezone_defaults_to_ist_when_not_overridden(self):
+        env = dict(self.env)
+        env.pop("RF983_NEWS_CADENCE_TIMEZONE")
+        report = self.run_report(env=env)
+        self.assertTrue(report["checks"]["malayalam_news_cadence"]["ok"])
+        readiness.run_news_cadence_audit.assert_called_with(
+            self.database.resolve(),
+            "2026-12-26T18:00:00+05:30",
+            "2026-12-27T00:00:00+05:30",
+            "Asia/Kolkata",
+        )
+
     def test_news_cadence_audit_receives_exact_launch_window(self):
         report = self.run_report()
         self.assertTrue(report["checks"]["malayalam_news_cadence"]["ok"])

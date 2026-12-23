@@ -22,6 +22,8 @@ from content_governance_preflight import run_preflight
 from media_rights import audit_rights
 from news_cadence_audit import run_audit as run_news_cadence_audit
 
+STATION_TIMEZONE = "Asia/Kolkata"
+
 
 def _truthy(value: str | None) -> bool:
     return (value or "").strip().lower() in {"1", "true", "yes", "on"}
@@ -152,16 +154,24 @@ def run_readiness(database: str | Path, media_root: str | Path,
 
     cadence_from = env.get("RF983_NEWS_CADENCE_FROM")
     cadence_to = env.get("RF983_NEWS_CADENCE_TO")
-    cadence_timezone = env.get("RF983_NEWS_CADENCE_TIMEZONE", "Asia/Kolkata")
+    cadence_timezone = env.get("RF983_NEWS_CADENCE_TIMEZONE", STATION_TIMEZONE)
     if (
         not isinstance(cadence_from, str) or not cadence_from.strip()
         or not isinstance(cadence_to, str) or not cadence_to.strip()
-        or not isinstance(cadence_timezone, str) or not cadence_timezone.strip()
+        or not isinstance(cadence_timezone, str) or cadence_timezone.strip() != STATION_TIMEZONE
     ):
         checks["malayalam_news_cadence"] = {
             "ok": False,
-            "error": "news_cadence_window_required",
-            "detail": "Set the exact timezone-aware RF983_NEWS_CADENCE_FROM and RF983_NEWS_CADENCE_TO launch window.",
+            "error": (
+                "news_cadence_timezone_must_be_asia_kolkata"
+                if isinstance(cadence_timezone, str) and cadence_timezone.strip() != STATION_TIMEZONE
+                else "news_cadence_window_required"
+            ),
+            "detail": (
+                "RF983 Malayalam news cadence must use the approved Asia/Kolkata station timezone."
+                if isinstance(cadence_timezone, str) and cadence_timezone.strip() != STATION_TIMEZONE
+                else "Set the exact timezone-aware RF983_NEWS_CADENCE_FROM and RF983_NEWS_CADENCE_TO launch window."
+            ),
         }
     else:
         try:
