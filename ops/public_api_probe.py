@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 import ssl
 import sys
 from typing import Callable
@@ -17,6 +17,8 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPSHandler, HTTPRedirectHandler, Request, build_opener
 
 _MAX_BODY = 64 * 1024
+_MAX_HEARTBEAT_AGE_SECONDS = 120
+_MAX_FUTURE_CLOCK_SKEW_SECONDS = 30
 _ALLOWED_FIELDS = {
     "status", "title", "kind", "item_id", "updated_at", "stale",
     "listener_status", "listener_verified", "listener_checked_at",
@@ -49,12 +51,27 @@ def _valid_base_url(value: str) -> bool:
         return False
 
 
-def _is_iso8601_timestamp(value: str) -> bool:
+def _parse_iso8601_timestamp(value: str) -> datetime | None:
     try:
         parsed = datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value)
-        return parsed.tzinfo is not None and parsed.utcoffset() is not None
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            return None
+        return parsed.astimezone(timezone.utc)
     except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _is_iso8601_timestamp(value: str) -> bool:
+    return _parse_iso8601_timestamp(value) is not None
+
+
+def _timestamp_is_fresh(value: str, now: datetime) -> bool:
+    """Require a heartbeat within 120 seconds, allowing 30 seconds of clock skew."""
+    parsed = _parse_iso8601_timestamp(value)
+    if parsed is None or now.tzinfo is None or now.utcoffset() is None:
         return False
+    age = (now.astimezone(timezone.utc) - parsed).total_seconds()
+    return -_MAX_FUTURE_CLOCK_SKEW_SECONDS <= age <= _MAX_HEARTBEAT_AGE_SECONDS
 
 
 def _validate_payload(payload: object) -> tuple[bool, str]:
@@ -100,6 +117,7 @@ def probe_public_api(
     *,
     opener_factory: Callable | None = None,
     timeout: float = 10.0,
+    clock: Callable[[], datetime] | None = None,
 ) -> dict:
     """Return a redacted PASS/FAIL report for the public /api/live endpoint."""
     checks: list[dict] = []
@@ -146,20 +164,36 @@ def probe_public_api(
             valid, detail = _validate_payload(payload)
             add("public_api_contract", valid, detail)
             if valid:
+                now = (clock or (lambda: datetime.now(timezone.utc)))()
+                playout_fresh = (
+                    isinstance(payload["updated_at"], str)
+                    and _timestamp_is_fresh(payload["updated_at"], now)
+                )
+                listener_fresh = (
+                    isinstance(payload["listener_checked_at"], str)
+                    and _timestamp_is_fresh(payload["listener_checked_at"], now)
+                )
+                heartbeat_fresh = playout_fresh and listener_fresh
+                add(
+                    "public_api_heartbeat_freshness",
+                    heartbeat_fresh,
+                    "playout and listener heartbeats are both within 120 seconds"
+                    if heartbeat_fresh else
+                    "playout and listener heartbeats must both be no older than 120 seconds and no more than 30 seconds in the future",
+                )
                 on_air = (
                     payload["status"] == "playing"
                     and payload["stale"] is False
-                    and payload["updated_at"] is not None
+                    and heartbeat_fresh
                     and payload["listener_status"] == "healthy"
                     and payload["listener_verified"] is True
-                    and payload["listener_checked_at"] is not None
                 )
                 add(
                     "public_api_on_air_state",
                     on_air,
                     "fresh playout heartbeat and independently decoded public listener are both healthy"
                     if on_air else
-                    "launch requires playing, non-stale playout with timestamps and a verified healthy public listener",
+                    "launch requires playing, non-stale playout with fresh timestamps and a verified healthy public listener",
                 )
     except HTTPError as exc:
         # Do not print exception text: it can contain the full endpoint URL.
