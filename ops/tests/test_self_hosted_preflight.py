@@ -141,6 +141,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
             self.env, which=self.which, run=self.run, python_version=(3, 12),
             is_dir=lambda path: True, access=lambda path, mode: True,
             disk_usage=lambda path: usage,
+            inode_usage=lambda path: type("InodeUsage", (), {"f_favail": 20000})(),
         )
         self.assertTrue(report["ready"])
 
