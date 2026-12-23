@@ -34,8 +34,11 @@ This command reads one existing report. It does not rerun website, host, backup,
 
 The launch runner emits five top-level decisions. The freshness verifier requires
 all five names exactly once and cross-checks each one against its corresponding
-detailed evidence section. The verifier rejects old three-check reports,
-missing/unknown/duplicate names, contradictory summaries, malformed detailed
-reports and any skipped prerequisite. Public API and schedule/news feed
+detailed evidence section. Each top-level check must contain exactly `name`,
+`ok` and a non-empty `detail`; the top-level summary must contain exactly
+`passed`, `failed` and `total`. Unknown, missing or wrongly typed fields are
+rejected rather than silently ignored. The verifier rejects old three-check
+reports, missing/unknown/duplicate names, contradictory summaries, malformed
+detailed reports and any skipped prerequisite. Public API and schedule/news feed
 contracts are first-class launch prerequisites, not implied by the website
 reachability check.
