@@ -209,6 +209,8 @@ def audit_news_schedule_approval_binding(database: str | Path,
                 source_review_expiry = _aware(record["review_expires_at"], "source_review_expiry")
                 if checked_at >= source_review_expiry:
                     reasons.append("news_source_review_expired")
+                elif source_review_expiry < approved_end:
+                    reasons.append("news_source_review_expires_before_or_during_scheduled_slot")
                 if not record["source_published_at"]:
                     reasons.append("news_source_publication_timestamp_missing")
                 else:
