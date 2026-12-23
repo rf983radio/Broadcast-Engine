@@ -1,10 +1,13 @@
+import os
 import sqlite3
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import news_cadence_audit as cadence_module
 from news_cadence_audit import audit_news_cadence, run_audit
 
 
@@ -73,6 +76,42 @@ class NewsCadenceAuditTests(unittest.TestCase):
         report = self.audit(items)
         self.assertEqual(sum(x["code"] == "news_record_invalid" for x in report["findings"]), 2)
 
+    def test_invalid_enabled_flags_fail_closed_instead_of_being_treated_as_disabled(self):
+        for invalid in (2, -1, "false", None, 1.0):
+            with self.subTest(enabled=invalid):
+                items = self.expected()
+                items[0]["enabled"] = invalid
+                report = self.audit(items)
+                self.assertFalse(report["ok"])
+                self.assertTrue(any(
+                    item["code"] == "news_enabled_flag_invalid"
+                    for item in report["findings"]
+                ))
+                self.assertTrue(any(
+                    item["code"] == "missing_bulletin_slots"
+                    for item in report["findings"]
+                ))
+
+    def test_duplicate_news_ids_across_slots_fail_closed(self):
+        items = self.expected()
+        items[1]["id"] = items[0]["id"]
+        report = self.audit(items)
+        self.assertFalse(report["ok"])
+        self.assertTrue(any(
+            item["code"] == "duplicate_news_id"
+            for item in report["findings"]
+        ))
+
+    def test_missing_news_id_fails_closed(self):
+        items = self.expected()
+        items[0]["id"] = None
+        report = self.audit(items)
+        self.assertFalse(report["ok"])
+        self.assertTrue(any(
+            item["code"] == "news_id_invalid"
+            for item in report["findings"]
+        ))
+
     def test_disabled_records_are_ignored(self):
         items = self.expected() + [bulletin("disabled", "2026-12-26T18:15:00+05:30", enabled=False)]
         self.assertTrue(self.audit(items)["ok"])
@@ -116,6 +155,32 @@ class NewsCadenceAuditTests(unittest.TestCase):
             report = run_audit(database, START, END)
             self.assertFalse(report["ok"])
             self.assertFalse(database.exists())
+
+    def test_database_replacement_during_read_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            database = Path(tmp) / "automation.sqlite3"
+            replacement = Path(tmp) / "replacement.sqlite3"
+            for path in (database, replacement):
+                with sqlite3.connect(path) as db:
+                    db.execute("CREATE TABLE news(id TEXT,language TEXT,start_at TEXT,duration_seconds INTEGER,enabled INTEGER)")
+                    db.executemany("INSERT INTO news VALUES(?,?,?,?,?)", [
+                        (x["id"], x["language"], x["start_at"], x["duration_seconds"], int(x["enabled"]))
+                        for x in self.expected()
+                    ])
+            original_connect = sqlite3.connect
+            moved = Path(tmp) / "original.sqlite3"
+
+            def replace_then_connect(*args, **kwargs):
+                database.rename(moved)
+                replacement.rename(database)
+                return original_connect(*args, **kwargs)
+
+            with patch.object(cadence_module.sqlite3, "connect", side_effect=replace_then_connect):
+                report = run_audit(database, START, END)
+            self.assertFalse(report["ok"])
+            self.assertEqual(
+                report["error"], "automation_database_changed_during_audit"
+            )
 
     def test_symlink_database_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
