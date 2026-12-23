@@ -113,6 +113,16 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
         )
         self.assertFalse(readiness_check["ok"])
 
+    def test_relative_backup_path_blocks_public_release(self):
+        self.env["RF983_BACKUP_DIR"] = "relative-backups"
+        result = self.run_gate()
+        self.assertEqual(result["decision"], "NO_GO")
+        self.assertEqual(self.release.call_count, 0)
+        readiness_check = next(
+            item for item in result["checks"] if item["name"] == "host_runtime_readiness"
+        )
+        self.assertFalse(readiness_check["ok"])
+
     def test_same_filesystem_backup_evidence_blocks_public_release(self):
         self.readiness = lambda **kwargs: {
             "ready": False, "passed": 1, "failed": 1,
