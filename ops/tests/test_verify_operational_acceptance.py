@@ -22,15 +22,33 @@ class OperationalAcceptanceEvidenceTests(unittest.TestCase):
                 path.chmod(0o600)
             raw = path.read_bytes()
             manifest.append({"name": name, "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()})
+        clock = self.root / "host-clock-sync.json"
+        clock.write_text(json.dumps({
+            "schema_version": 1, "ok": True,
+            "checks": [{"name": "system_clock_synchronized", "ok": True}],
+        }), encoding="utf-8")
+        watchdog = self.root / "public-audio-watchdog.json"
+        watchdog.write_text(json.dumps({
+            "available": True, "stale": False, "state": "healthy",
+            "age_seconds": 12, "completed_checks": 4,
+            "audio_decoded": True, "silence_checked": True, "decoded_seconds": 8,
+        }), encoding="utf-8")
+        if os.name == "posix":
+            clock.chmod(0o600)
+            watchdog.chmod(0o600)
+        for name, path in (("host_clock_sync", clock), ("public_audio_watchdog", watchdog)):
+            raw = path.read_bytes()
+            manifest.append({"name": name, "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()})
         self.report = {
             "schema_version": 1, "generated_at": "2026-12-21T12:00:00+00:00",
             "decision": "GO", "ok": True,
-            "summary": {"passed": 8, "failed": 0, "total": 8},
+            "summary": {"passed": 10, "failed": 0, "total": 10},
             "checks": [
                 {"name": name, "ok": True} for name in (
                     "host_runtime_readiness", "runtime_broadcast_rights", "backup_freshness",
                     "state_backup_recovery", "media_backup_recovery", "operator_audit_integrity",
-                    "incident_source_availability", "public_stream_release_gate",
+                    "incident_source_availability", "host_clock_synchronization",
+                    "public_audio_watchdog_health", "public_stream_release_gate",
                 )
             ],
             "artifacts": manifest, "evidence_directory": str(self.root),
@@ -47,17 +65,27 @@ class OperationalAcceptanceEvidenceTests(unittest.TestCase):
         result = verify_operational_acceptance(self.root)
         self.assertTrue(result["verified"])
         self.assertEqual(result["decision"], "GO")
-        self.assertEqual(len(result["artifacts"]), 8)
+        self.assertEqual(len(result["artifacts"]), 10)
 
     def test_no_go_bundle_can_be_integrity_verified(self):
         self.report["checks"][2]["ok"] = False
         self.report["decision"] = "NO_GO"
         self.report["ok"] = False
-        self.report["summary"] = {"passed": 7, "failed": 1, "total": 8}
+        self.report["summary"] = {"passed": 9, "failed": 1, "total": 10}
         self.write_report()
         result = verify_operational_acceptance(self.root)
         self.assertTrue(result["verified"])
         self.assertEqual(result["decision"], "NO_GO")
+
+    def test_missing_host_clock_evidence_is_rejected(self):
+        (self.root / "host-clock-sync.json").unlink()
+        with self.assertRaises(OSError):
+            verify_operational_acceptance(self.root)
+
+    def test_missing_watchdog_evidence_is_rejected(self):
+        (self.root / "public-audio-watchdog.json").unlink()
+        with self.assertRaises(OSError):
+            verify_operational_acceptance(self.root)
 
     def test_tampered_artifact_is_rejected(self):
         (self.root / "readiness.json").write_text('{"tampered":true}', encoding="utf-8")
