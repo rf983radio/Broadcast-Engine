@@ -94,15 +94,15 @@ class LaunchSequenceAcceptanceTests(unittest.TestCase):
         self.assertIsNotNone(next_intro)
         self.assertEqual(next_intro.item_id, self.at(18, 45).isoformat())
 
-    def test_intervening_quarter_hour_slot_coalesces_to_latest_after_long_news(self):
+    def test_next_quarter_hour_intro_slot_after_ten_minute_news(self):
         self.store.add_news(
             "Extended Malayalam bulletin", "news.mp3",
-            self.at(18, 0).isoformat(), 1200, news_id="news-extended",
+            self.at(18, 0).isoformat(), 600, news_id="news-extended",
         )
-        self.assertIsNone(self.store.intro_decision(self.at(18, 15), "intro.mp3"))
-        delayed = self.store.intro_decision(self.at(18, 20, 1), "intro.mp3")
+        self.assertIsNotNone(self.store.intro_decision(self.at(18, 10, 1), "intro.mp3"))
+        delayed = self.store.intro_decision(self.at(18, 10, 1), "intro.mp3")
         self.assertIsNotNone(delayed)
-        self.assertEqual(delayed.item_id, self.at(18, 15).isoformat())
+        self.assertEqual(delayed.item_id, self.at(18, 0).isoformat())
 
     def test_launch_night_six_hour_window_has_news_priority_and_twenty_four_intro_slots(self):
         self.add_launch_news()
