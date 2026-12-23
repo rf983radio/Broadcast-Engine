@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Run a bounded concurrent-listener smoke test against one public stream URL.
+"""Run a bounded concurrent-listener smoke test against one public HTTPS stream.
 
-Each worker opens one HTTP listener connection and reads a small byte sample.
-This is a connection/byte-delivery probe, not an audio decoder or capacity
-benchmark. Use conservative listener counts on a real stream.
+Each worker opens one listener connection and reads a small byte sample. This
+is a connection/byte-delivery probe, not an audio decoder or capacity benchmark.
+Use conservative listener counts on a real stream.
 """
 from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
 import json
+import math
 import os
 import sys
 import time
@@ -17,20 +18,77 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Callable
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
 
 MAX_LISTENERS = 100
 DEFAULT_READ_BYTES = 4096
 MAX_READ_BYTES = 1024 * 1024
+MAX_TIMEOUT_SECONDS = 60
+MAX_REDIRECTS = 3
+
+
+def _validate_https_stream_url(url: str) -> tuple[str, str, int]:
+    if not isinstance(url, str) or not url or any(ch.isspace() for ch in url):
+        raise ValueError("stream URL must be a valid canonical HTTPS URL")
+    try:
+        parsed = urlsplit(url)
+        port = parsed.port or 443
+    except ValueError as exc:
+        raise ValueError("stream URL has an invalid authority or port") from exc
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or port != 443
+        or parsed.query
+        or parsed.fragment
+        or not parsed.path.startswith("/")
+    ):
+        raise ValueError(
+            "stream URL must use HTTPS on port 443 without credentials, query or fragment"
+        )
+    return parsed.scheme, parsed.hostname.lower().rstrip("."), port
+
+
+class _SameOriginHTTPSRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Permit only a small number of redirects to the original HTTPS origin."""
+
+    def __init__(self, original_url: str):
+        super().__init__()
+        self.origin = _validate_https_stream_url(original_url)
+        self.max_redirections = MAX_REDIRECTS
+        self.max_repeats = MAX_REDIRECTS
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        try:
+            destination = urlsplit(newurl)
+            destination_url = urllib.parse.urljoin(req.full_url, newurl)
+            origin = _validate_https_stream_url(destination_url)
+        except (TypeError, ValueError):
+            return None
+        if origin != self.origin or destination.query or destination.fragment:
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, destination_url)
 
 
 def probe_listener(url: str, timeout: float, read_bytes: int,
-                   opener: Callable = urllib.request.urlopen,
+                   opener: Callable | None = None,
                    clock: Callable[[], float] = time.monotonic) -> dict:
     started = clock()
     request = urllib.request.Request(
         url, headers={"User-Agent": "RF983-Listener-Probe/1.0", "Icy-MetaData": "0"}
     )
-    with opener(request, timeout=timeout) as response:
+    if opener is None:
+        safe_opener = urllib.request.build_opener(
+            _SameOriginHTTPSRedirectHandler(url)
+        )
+        open_response = safe_opener.open
+    else:
+        # Dependency injection is retained for deterministic, network-free tests.
+        open_response = opener
+    with open_response(request, timeout=timeout) as response:
         status = getattr(response, "status", None)
         if status is None:
             status = response.getcode()
@@ -51,15 +109,14 @@ def probe_listener(url: str, timeout: float, read_bytes: int,
 
 def run_load_test(url: str, listeners: int = 5, timeout: float = 10,
                   read_bytes: int = DEFAULT_READ_BYTES,
-                  opener: Callable = urllib.request.urlopen,
+                  opener: Callable | None = None,
                   clock: Callable[[], float] = time.monotonic) -> dict:
-    if not url.startswith(("http://", "https://")):
-        raise ValueError("stream URL must use HTTP or HTTPS")
-    if not 1 <= listeners <= MAX_LISTENERS:
+    _validate_https_stream_url(url)
+    if isinstance(listeners, bool) or not isinstance(listeners, int) or not 1 <= listeners <= MAX_LISTENERS:
         raise ValueError(f"listeners must be between 1 and {MAX_LISTENERS}")
-    if timeout <= 0:
-        raise ValueError("timeout must be positive")
-    if not 1 <= read_bytes <= MAX_READ_BYTES:
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or not 0 < timeout <= MAX_TIMEOUT_SECONDS:
+        raise ValueError(f"timeout must be greater than 0 and at most {MAX_TIMEOUT_SECONDS} seconds")
+    if isinstance(read_bytes, bool) or not isinstance(read_bytes, int) or not 1 <= read_bytes <= MAX_READ_BYTES:
         raise ValueError(f"read_bytes must be between 1 and {MAX_READ_BYTES}")
 
     successes: list[dict] = []
@@ -77,7 +134,7 @@ def run_load_test(url: str, listeners: int = 5, timeout: float = 10,
                 errors[name] = errors.get(name, 0) + 1
 
     latencies = sorted(item["latency_ms"] for item in successes)
-    p95_index = max(0, int((len(latencies) - 1) * 0.95)) if latencies else 0
+    p95_index = max(0, math.ceil(len(latencies) * 0.95) - 1) if latencies else 0
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "ok": len(successes) == listeners,
