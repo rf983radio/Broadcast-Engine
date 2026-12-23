@@ -82,10 +82,10 @@ python3 ops/production_gate.py \
   --rights-report /var/tmp/rf983-rights.json --rights-territory IN \
   --audio-report /var/tmp/rf983-audio.json \
   --content-governance-report /var/tmp/rf983-content-governance.json \
-  --part5-report /var/tmp/rf983-part5-readiness.json \
+  --part5-report /var/lib/rf983/acceptance/part5-readiness.json \
   --min-audio-seconds 20 \
   --max-silence-seconds 3 \
-  --report /var/tmp/rf983-release-decision.json
+  --report /var/lib/rf983/acceptance/release-decision.json
 ```
 
 Exit codes: `0` = GO, `1` = NO_GO because one or more acceptance checks failed, `2` = invalid/missing evidence or invocation error. The generated decision report is deliberately redacted: it records gate names and outcomes, not raw source reports, stream URLs, credentials or file paths.
@@ -222,7 +222,7 @@ python3 ops/part5_launch_readiness.py \\
   --territory IN \\
   --evidence-root /var/lib/rf983/part5-evidence \\
   --source-permissions-manifest /etc/rf983/source-permissions.json \\
-  > /var/tmp/rf983-part5-readiness.json
+  > /var/lib/rf983/acceptance/part5-readiness.json
 ```
 
 The report must be fresh, target the same territory, pass the complete exact
