@@ -383,7 +383,7 @@ class PlayoutCommandTests(unittest.TestCase):
         ))
         store.record_play.assert_not_called()
 
-    def test_new_bulletin_can_preempt_previous_news(self):
+    def test_new_bulletin_does_not_interrupt_current_bulletin(self):
         from types import SimpleNamespace
         from playout import should_preempt_for_news
 
