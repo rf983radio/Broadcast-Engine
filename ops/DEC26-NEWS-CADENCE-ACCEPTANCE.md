@@ -52,3 +52,8 @@ The public API check validates schedule metadata only. It does not establish
 that the bulletin audio is intelligible Malayalam, editorially approved,
 rights-cleared, or successfully decoded; those independent controls remain
 mandatory.
+
+
+## Public feed JSON integrity
+
+The read-only public schedule/news acceptance probe rejects duplicate JSON object keys at every nesting level. Contradictory top-level, range, or item fields are treated as an invalid feed; the probe does not silently apply a last-key-wins interpretation. The redacted result reports the schema failure without echoing feed contents.
