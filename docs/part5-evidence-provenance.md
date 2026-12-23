@@ -37,6 +37,6 @@ python3 ops/content_evidence_preflight.py \
 
 Exit code 0 means all recorded rights/news evidence references and all enabled-source permission records passed the byte-integrity and completeness checks at that instant. Exit code 1 means NO_GO. The check is read-only and uses SQLite read-only mode. It does not change rights status, editorial approvals, media or source permissions.
 
-SHA-256 proves byte equality with the recorded digest, not authenticity, legal sufficiency, licence scope, source truthfulness or the right to broadcast. A human must verify those matters. Keep the evidence root private, owner-controlled and independently backed up. Never commit licence documents, private correspondence or source agreements to Git.
+SHA-256 proves byte equality with the recorded digest, not authenticity, legal sufficiency, licence scope, source truthfulness or the right to broadcast. A human must verify those matters. Keep the evidence root mode 0700 and its files mode 0600, owner-controlled and independently backed up. Never commit licence documents, private correspondence or source agreements to Git.
 
 This check never starts playout and always reports broadcast_authorized=false. It is an additional Part 5 release gate, not whole-project launch approval.
