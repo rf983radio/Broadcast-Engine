@@ -94,3 +94,18 @@ reviewing paths and group ownership for the actual RF983 host. The timer runs th
 as root because Docker control is effectively host-root authority; the API remains a
 separate unprivileged account with read-only group access to the snapshot. Never grant the
 API process membership in the Docker group.
+
+
+## Optional systemd integration
+
+The example units under `cloud/systemd/` are templates, not enabled services. Review and
+adjust the checkout path, service account/group, protected environment-file permissions and
+data/audit directory ownership on the actual host. Create `rf983-cloud-api` as a dedicated
+unprivileged account/group. Keep the API environment file root-owned and readable by systemd;
+the API process receives only its own API tokens and paths. The Compose collector runs as root
+but does not import database variables into its process environment; it passes the protected
+Compose env-file path to Docker Compose.
+
+Install the service/timer files, then inspect them with `systemd-analyze verify` before
+enabling. Do not enable either unit until the host paths, ownership, group access and reverse
+proxy policy have been reviewed. The API must never be placed in the Docker group.
