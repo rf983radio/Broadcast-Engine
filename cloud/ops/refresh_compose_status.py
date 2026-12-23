@@ -18,8 +18,8 @@ DEFAULT_ENV = Path("/etc/rf983-cloud/cloud.env")
 DEFAULT_OUTPUT = Path("/run/rf983-cloud/compose-status.json")
 
 
-def collect(docker: str, env_file: Path) -> dict[str, object]:
-    result = subprocess.run(
+def collect(docker: str, env_file: Path, runner=subprocess.run) -> dict[str, object]:
+    result = runner(
         [docker, "compose", "--env-file", str(env_file), "-f", str(COMPOSE), "ps", "--format", "json"],
         cwd=ROOT, capture_output=True, text=True, timeout=10, check=False,
     )
