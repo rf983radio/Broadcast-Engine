@@ -120,16 +120,22 @@ def validate_launch_report(
         raise ValueError("top-level launch acceptance checks are invalid")
     observed: dict[str, bool] = {}
     for item in checks:
-        if not isinstance(item, dict) or not isinstance(item.get("name"), str) or not isinstance(item.get("ok"), bool):
+        if not isinstance(item, dict) or set(item) != {"name", "ok", "detail"}:
             raise ValueError("top-level launch acceptance check is malformed")
-        name = item["name"]
+        name, ok, detail = item.get("name"), item.get("ok"), item.get("detail")
+        if (not isinstance(name, str) or not name.strip()
+                or not isinstance(ok, bool)
+                or not isinstance(detail, str) or not detail.strip()):
+            raise ValueError("top-level launch acceptance check is malformed")
         if name in observed or name not in REQUIRED_CHECKS:
             raise ValueError("top-level launch acceptance checks are unexpected or duplicated")
-        observed[name] = item["ok"]
+        observed[name] = ok
     if set(observed) != REQUIRED_CHECKS:
         raise ValueError("top-level launch acceptance checks are incomplete")
     passed = sum(observed.values())
     expected = {"passed": passed, "failed": len(REQUIRED_CHECKS) - passed, "total": len(REQUIRED_CHECKS)}
+    if set(summary) != set(expected):
+        raise ValueError("top-level launch acceptance summary fields are invalid")
     for key, value in expected.items():
         actual = summary.get(key)
         if isinstance(actual, bool) or not isinstance(actual, int) or actual != value:
