@@ -40,7 +40,7 @@ python3 ops/self_hosted_preflight.py --json
 
 Require exit status 0 and every check to pass. The preflight is read-only. It verifies the local software prerequisites, private control bind, secret presence/length without printing it, private Icecast source shape, playlist configuration, persistent directory access, free-byte and free-inode reserves, and that Icecast is both active now and enabled to start at boot, while timedatectl confirms NTP synchronization.
 
-The default reserve is 1 GiB free per persistent destination and 4,096 free inodes per destination. Change thresholds only through reviewed host configuration based on measured media growth and backup requirements; never lower them just to force a pass.
+The default reserve is 1 GiB free per persistent destination and 4,096 free inodes per destination. Change thresholds only through reviewed host configuration based on measured media growth and backup requirements; never lower them just to force a pass. The inode check must use `statvfs.f_favail`, which reports inodes available to an unprivileged service account; if that metric is unavailable, the check fails closed rather than substituting `f_ffree`, which may include reserved inodes.
 
 A successful local preflight is not a public listener test and is not proof of audio output.
 
