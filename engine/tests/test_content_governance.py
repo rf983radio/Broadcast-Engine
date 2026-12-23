@@ -293,5 +293,32 @@ class ContentGovernanceTests(unittest.TestCase):
                 db.execute("DELETE FROM governance_audit WHERE event_id=?", (event_id,))
         self.assertTrue(any(item["actor"] != "rewritten" for item in self.store.audit_events()))
 
+    def test_metadata_rejects_malformed_mood_codec_energy_and_language_combinations(self):
+        invalid = [
+            {"mood": 7},
+            {"codec": []},
+            {"energy": True},
+            {"energy": 101},
+            {"language": "en", "languages": ["ml"]},
+            {"language": 7},
+            {"languages": ["en", "EN"]},
+        ]
+        for metadata in invalid:
+            with self.subTest(metadata=metadata), self.assertRaises(GovernanceError):
+                self.store.register_asset("music", "news.mp3", metadata, "operator")
+
+    def test_rights_reject_malformed_use_territory_and_restrictions(self):
+        invalid = [
+            {"uses": None, "territories": ["IN"], "restrictions": ""},
+            {"uses": [None], "territories": ["IN"], "restrictions": ""},
+            {"uses": ["linear_radio"], "territories": [None], "restrictions": ""},
+            {"uses": ["linear_radio"], "territories": ["IN"], "restrictions": 7},
+        ]
+        for case in invalid:
+            with self.subTest(case=case), self.assertRaises(GovernanceError):
+                self.store.add_rights(self.song["asset_id"], "Holder", "evidence/ref",
+                    self.evidence_hash, case["uses"], case["territories"], self.start,
+                    self.end, "reviewer", restrictions=case["restrictions"])
+
 if __name__ == "__main__":
     unittest.main()
