@@ -443,5 +443,23 @@ class AutomationTests(unittest.TestCase):
             parse_time("2026-12-20T10:00:00")
 
 
+
+    def test_news_retry_deadline_compares_equivalent_timezone_offsets(self):
+        news_id = self.store.add_news(
+            "Bulletin", "news.mp3", "2026-12-20T10:00:00+00:00", 600
+        )
+        self.store.record_news_failure(
+            news_id, "temporary", datetime(2026, 12, 20, 10, 15, tzinfo=timezone.utc)
+        )
+        # 15:45:59 IST is one second before 10:16 UTC; 15:46 IST
+        # is the same instant as the retry deadline.
+        before_retry_ist = datetime.fromisoformat("2026-12-20T15:45:59+05:30")
+        at_retry_ist = datetime.fromisoformat("2026-12-20T15:46:00+05:30")
+        before = self.store.due_items(before_retry_ist)
+        at = self.store.due_items(at_retry_ist)
+        self.assertNotIn(news_id, {item.id for item in before})
+        self.assertIn(news_id, {item.id for item in at})
+
+
 if __name__ == "__main__":
     unittest.main()
