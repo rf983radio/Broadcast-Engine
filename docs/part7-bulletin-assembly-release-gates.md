@@ -101,11 +101,12 @@ audio digest. It does not itself enqueue audio or change the live scheduler.
 The operator must still register the final audio as a Part 5-governed news asset
 and schedule it through the existing Part 4/5 path. Run the local CLI with
 `python ops/validate_newsroom_bulletin.py --database PATH --media-root PATH
---package bulletin.json` after preparing the JSON package and audio file. The live scheduler's
-song-boundary behaviour remains a separate required integration: active songs
-must finish before news starts; approved due news must beat the RF983 intro.
-Do not use this validator result as evidence that the live playout loop has
-implemented those behaviours.
+--package bulletin.json` after preparing the JSON package and audio file. The playout runtime now enforces the song boundary: its one-second schedule
+poll does not interrupt an active music item or an already-running bulletin.
+When that item finishes, the next scheduler decision selects due news ahead of
+the station intro and normal rotation. Due news may interrupt an intro or
+non-song fallback. This behaviour has unit coverage; real-host playout and
+encoder acceptance are still required before production.
 
 ## Testing
 
