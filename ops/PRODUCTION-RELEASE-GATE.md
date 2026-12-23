@@ -82,9 +82,10 @@ python3 ops/production_gate.py \
   --rights-report /var/tmp/rf983-rights.json --rights-territory IN \
   --audio-report /var/tmp/rf983-audio.json \
   --content-governance-report /var/tmp/rf983-content-governance.json \
+  --part5-report /var/lib/rf983/acceptance/part5-readiness.json \
   --min-audio-seconds 20 \
   --max-silence-seconds 3 \
-  --report /var/tmp/rf983-release-decision.json
+  --report /var/lib/rf983/acceptance/release-decision.json
 ```
 
 Exit codes: `0` = GO, `1` = NO_GO because one or more acceptance checks failed, `2` = invalid/missing evidence or invocation error. The generated decision report is deliberately redacted: it records gate names and outcomes, not raw source reports, stream URLs, credentials or file paths.
@@ -99,7 +100,7 @@ Never fabricate reports or reuse old evidence. Run the checks on the actual targ
 
 The release gate rejects malformed evidence rather than trying to repair it:
 
-- All eight evidence documents must be JSON objects and must be present, including the full-catalogue content-governance report. The rights report must be fresh, target the required territory, cover every enabled catalogue asset, and contain zero rights errors.
+- All nine evidence documents must be JSON objects and must be present: host, monitor, stream soak, concurrent listeners, media decode, broadcast rights, public audio decode, full-catalogue content governance, and the separate Part 5 source-permission/evidence-provenance report. The rights report must be fresh, target the required territory, cover every enabled catalogue asset, and contain zero rights errors.
 - Host evidence must contain exactly one `public_stream` check; missing or duplicate checks fail.
 - Every evidence timestamp must include a timezone, must not be more than 60 seconds in the future, and must be within the configured age.
 - Thresholds must be finite and within supported bounds. Evidence age is capped at 30 days, stream soak at seven days, concurrent listener sample size at 100, and continuous silence at 0.5–120 seconds.
@@ -131,7 +132,7 @@ sudo -u rf983 python3 /opt/rf983/Broadcast-Engine/ops/website_deployment_audit.p
 
 A NO_GO blocks launch until the deployed HTML/CSS resource graph and public
 HTTPS endpoint configuration are corrected. This is a separate prerequisite;
-it does not replace the seven fresh live evidence reports required below. See
+it does not replace the nine fresh evidence reports required below. See
 [Public website deployment audit](WEBSITE-DEPLOYMENT-AUDIT.md) for checks and
 limitations.
 
@@ -206,3 +207,44 @@ FFmpeg from switching to local-file, device or unrelated protocol handlers.
 Use a credential-free public HTTPS /stream URL. This is defense in depth; it
 does not replace DNS/TLS validation, redirect destination controls, or network
 egress restrictions on the RF983 host.
+
+## Separate Part 5 source-permission and provenance evidence
+
+The final production decision requires a ninth, independent Part 5 report. Generate
+it from the same database, media root, rights registry, territory and private
+evidence root used by the release runner:
+
+```sh
+python3 ops/part5_launch_readiness.py \\
+  --database "$RF983_AUTOMATION_DB" \\
+  --media-root "$RF983_MEDIA_ROOT" \\
+  --rights-registry /etc/rf983/media-rights.json \\
+  --territory IN \\
+  --evidence-root /var/lib/rf983/part5-evidence \\
+  --source-permissions-manifest /etc/rf983/source-permissions.json \\
+  > /var/lib/rf983/acceptance/part5-readiness.json
+```
+
+The report must be fresh, target the same territory, pass the complete exact
+Part 5 check inventory, and explicitly keep `broadcast_authorized: false`.
+A Part 5 readiness result is not permission to broadcast; whole-project
+approval and all other production gates remain mandatory. Never synthesize or
+copy a prior report to satisfy this input.
+
+## Protect the redacted decision artifact
+
+When `--report` is supplied, `production_gate.py` writes the redacted
+decision through a descriptor-relative, no-follow path walk and an atomic
+same-directory replacement. The destination directory must already exist,
+be owned by the current operator, and have no group/world permissions. An
+existing destination must be a private, single-link regular file. The report
+is created with mode `0600`, flushed and fsynced before publication, and the
+directory is fsynced after replacement. Missing directories, symlinked path
+components, hard-linked destinations and unsafe directory permissions return
+exit code 2 rather than writing an artifact to an ambiguous location.
+
+Use a dedicated private directory, for example `/var/lib/rf983/acceptance`,
+owned by `rf983` with mode `0700`. This protects the decision output only;
+the source evidence reports must still be protected and independently
+generated as described above.
+

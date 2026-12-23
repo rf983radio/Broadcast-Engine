@@ -1,4 +1,6 @@
 import json
+import os
+import stat
 import sys
 import tempfile
 import unittest
@@ -7,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from production_gate import _load, evaluate_evidence
+from production_gate import _load, _write_private_report, evaluate_evidence
 
 
 class ProductionGateTests(unittest.TestCase):
@@ -557,6 +559,71 @@ class ProductionGateTests(unittest.TestCase):
             with patch.object(Path, "is_symlink", return_value=False):
                 with self.assertRaises(OSError):
                     _load(link / "evidence.json")
+
+
+    def test_decision_report_is_atomically_written_private(self):
+        with tempfile.TemporaryDirectory() as root:
+            target = Path(root) / "decision.json"
+            _write_private_report(target, '{"decision": "NO_GO"}')
+            self.assertEqual(json.loads(target.read_text(encoding="utf-8")), {"decision": "NO_GO"})
+            self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600)
+            self.assertEqual(target.stat().st_nlink, 1)
+
+    def test_decision_report_rejects_relative_and_traversal_paths(self):
+        for value in ("relative/report.json", "/tmp/../tmp/report.json"):
+            with self.subTest(path=value), self.assertRaises(ValueError):
+                _write_private_report(value, "{}")
+
+    def test_decision_report_rejects_symlink_destination_without_following(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            outside = folder / "outside.json"
+            outside.write_text('{"untouched": true}', encoding="utf-8")
+            link = folder / "decision.json"
+            try:
+                link.symlink_to(outside)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks are unavailable")
+            with self.assertRaisesRegex(PermissionError, "private single-link"):
+                _write_private_report(link, '{"decision": "GO"}')
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(json.loads(outside.read_text(encoding="utf-8")), {"untouched": True})
+
+    def test_decision_report_rejects_symlinked_parent(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            real = folder / "real"
+            real.mkdir(mode=0o700)
+            link = folder / "linked"
+            try:
+                link.symlink_to(real, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("directory symlinks are unavailable")
+            with self.assertRaises(OSError):
+                _write_private_report(link / "decision.json", "{}")
+
+    def test_decision_report_requires_private_owned_parent(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            folder.chmod(0o755)
+            try:
+                with self.assertRaisesRegex(PermissionError, "directory must be owned"):
+                    _write_private_report(folder / "decision.json", "{}")
+            finally:
+                folder.chmod(0o700)
+
+    def test_decision_report_rejects_hardlinked_existing_target(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            target = folder / "decision.json"
+            target.write_text("{}", encoding="utf-8")
+            target.chmod(0o600)
+            alias = folder / "alias.json"
+            os.link(target, alias)
+            with self.assertRaisesRegex(PermissionError, "private single-link"):
+                _write_private_report(target, '{"decision": "GO"}')
+            self.assertEqual(target.read_text(encoding="utf-8"), "{}")
+
 
 if __name__ == "__main__":
     unittest.main()
