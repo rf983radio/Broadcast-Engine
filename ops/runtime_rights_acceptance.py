@@ -258,7 +258,7 @@ def audit_runtime_rights_configuration(
     ))
 
     governance_report = None
-    if paths_configured and database_ok and governance_enabled and unit_ok and env_private and parsed_ok:
+    if paths_configured and database_ok and media_root_ok and governance_enabled and unit_ok and env_private and parsed_ok:
         try:
             if content_governance_audit_fn is None:
                 from content_governance import ContentGovernanceStore
