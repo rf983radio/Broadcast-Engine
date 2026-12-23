@@ -59,16 +59,34 @@ class AutomationTests(unittest.TestCase):
 
     def test_news_is_malayalam_only(self):
         with self.assertRaises(AutomationError):
-            self.store.add_news("English news", "news.mp3", "2026-12-20T10:00:00+00:00", 300, "en")
-        news_id = self.store.add_news("വാർത്ത", "news.mp3", "2026-12-20T10:00:00+00:00", 300)
+            self.store.add_news("English news", "news.mp3", "2026-12-20T10:00:00+00:00", 600, "en")
+        news_id = self.store.add_news("വാർത്ത", "news.mp3", "2026-12-20T10:00:00+00:00", 600)
         due = self.store.due_items(datetime(2026, 12, 20, 10, 2, tzinfo=timezone.utc))
         self.assertEqual(due[0].id, news_id)
         self.assertEqual(due[0].language, "ml")
 
+    def test_news_requires_ten_minutes_and_half_hour_ist_slot(self):
+        with self.assertRaisesRegex(AutomationError, "exactly 600 seconds"):
+            self.store.add_news("Too short", "news.mp3", "2026-12-20T10:00:00+00:00", 300)
+        with self.assertRaisesRegex(AutomationError, "at :00 or :30"):
+            self.store.add_news("Off slot", "news.mp3", "2026-12-20T10:15:00+05:30", 600)
+
+    def test_only_one_bulletin_can_occupy_each_half_hour_slot(self):
+        self.store.add_news("First", "news.mp3", "2026-12-20T10:00:00+00:00", 600)
+        with self.assertRaisesRegex(AutomationError, "already scheduled"):
+            self.store.add_news("Duplicate", "news.mp3", "2026-12-20T15:30:00+05:30", 600)
+
+    def test_legacy_non_compliant_news_is_not_selected(self):
+        with self.store._connect() as db:
+            db.execute("INSERT INTO news(id,title,media_path,language,start_at,duration_seconds,enabled) VALUES(?,?,?,?,?,?,1)",
+                       ("legacy", "Legacy", "news.mp3", "ml", "2026-12-20T10:15:00+05:30", 900))
+        due = self.store.due_items(datetime(2026, 12, 20, 10, 20, tzinfo=timezone(timedelta(hours=5, minutes=30))))
+        self.assertNotIn("legacy", {item.id for item in due})
+
     def test_news_wins_over_programme(self):
         self.store.add_programme("Morning", "2026-12-20T09:00:00+00:00",
                                  "2026-12-20T11:00:00+00:00", "Asia/Kolkata", self.playlist)
-        self.store.add_news("Bulletin", "news.mp3", "2026-12-20T10:00:00+00:00", 300)
+        self.store.add_news("Bulletin", "news.mp3", "2026-12-20T10:00:00+00:00", 600)
         decision = self.store.next_decision(self.playlist,
                     datetime(2026, 12, 20, 10, 2, tzinfo=timezone.utc))
         self.assertEqual(decision.kind, "news")
@@ -136,7 +154,7 @@ class AutomationTests(unittest.TestCase):
     def test_scheduled_news_keeps_priority_over_failover_playlist(self):
         empty = self.store.create_playlist("Primary empty", [])
         failover = self.store.create_playlist("Continuity rotation", [self.a.id])
-        self.store.add_news("Bulletin", "news.mp3", "2026-12-20T10:00:00+00:00", 300)
+        self.store.add_news("Bulletin", "news.mp3", "2026-12-20T10:00:00+00:00", 600)
         decision = self.store.next_decision(
             empty, datetime(2026, 12, 20, 10, 2, tzinfo=timezone.utc),
             failover_playlist_id=failover, cooldown_tracks=0,
