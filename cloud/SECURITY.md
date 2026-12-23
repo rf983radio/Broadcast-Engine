@@ -34,3 +34,19 @@ a bounded local audit log. It deliberately has no write endpoints or shell/Docke
 surface. The API is not yet integrated with Nextcloud identity, browser sessions, MFA, SSO or
 MCP. Tokens are static service credentials; rotate them through the RF983 host's protected
 secret procedure. The local audit file is not tamper-proof against host root.
+
+
+## Backup and recovery isolation
+
+Backup destinations must be owner-only, separate from the source checkout, and inaccessible
+to the public web/API account. The backup helper publishes only complete timestamped backup
+sets using a same-filesystem atomic rename; failed runs remove unpublished partial sets and
+attempt to disable Nextcloud maintenance mode. Operators must treat a failed maintenance
+mode cleanup as an incident.
+
+The restore rehearsal utility validates a strict two-file checksum manifest and rejects
+unsafe tar members (links, special files, traversal, duplicate paths, unapproved roots and
+size-limit violations). Extraction normalizes all staged permissions and never executes SQL,
+starts containers or touches production. The full restore remains a separate manual,
+isolated operator procedure. A checksum or successful staging run is not proof of
+confidentiality, application integrity or recoverability.
