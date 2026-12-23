@@ -124,6 +124,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
             python_version=(3, 12), is_dir=lambda path: True,
             access=lambda path, mode: True,
             disk_usage=lambda path: Mock(free=2 * 1024 ** 3),
+            inode_usage=lambda path: Mock(f_favail=20000),
         )
         self.assertTrue(report["ready"])
         self.assertIn(
