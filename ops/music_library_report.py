@@ -83,6 +83,10 @@ def build_report(database: Path, media_root: Path, rights_registry: Path,
     catalogue = audit_catalogue(database, media_root, timeout=timeout, max_files=max_files)
     rights = audit_rights(database, rights_registry, territory=territory)
     findings = []
+    enabled_tracks = [track for track in tracks if bool(track.get("enabled"))]
+    if not enabled_tracks:
+        findings.append({"severity": "error", "code": "empty_music_library",
+                         "detail": "No enabled music tracks are present in the catalogue."})
     for track in tracks:
         if not bool(track.get("enabled")):
             continue
@@ -140,6 +144,11 @@ def build_report(database: Path, media_root: Path, rights_registry: Path,
                 and (codec not in LOSSY_CODECS or (isinstance(bit_rate, int) and 96000 <= bit_rate <= 320000)),
         })
 
+    for language_code, count in language_counts.items():
+        if count == 0:
+            findings.append({"severity": "warning", "code": "language_inventory_empty",
+                             "language": language_code,
+                             "detail": "No enabled tracks are currently catalogued for this supported language."})
     findings.extend(catalogue.get("findings", []))
     findings.extend(rights.get("findings", []))
     errors = sum(item.get("severity") == "error" for item in findings)
