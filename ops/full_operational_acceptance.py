@@ -368,9 +368,11 @@ def run_operational_acceptance(
         safe_watchdog = {
             "available": watchdog.get("available") is True if isinstance(watchdog, dict) else False,
             "state": watchdog.get("state") if isinstance(watchdog, dict) and watchdog.get("state") in {"starting", "healthy", "degraded", "offline", "recovering", "stopped", "unknown"} else "unknown",
+            "service": "rf983-stream-watchdog" if isinstance(watchdog, dict) and watchdog.get("service") == "rf983-stream-watchdog" else "unknown",
             "stale": watchdog.get("stale") is not False if isinstance(watchdog, dict) else True,
             "age_seconds": watchdog.get("age_seconds") if isinstance(watchdog, dict) and type(watchdog.get("age_seconds")) in (int, float) and math.isfinite(watchdog.get("age_seconds")) and watchdog.get("age_seconds") >= 0 else None,
             "completed_checks": watchdog.get("checks") if isinstance(watchdog, dict) and type(watchdog.get("checks")) is int and watchdog.get("checks") >= 0 else 0,
+            "probe_ok": probe.get("ok") is True if isinstance(probe, dict) else False,
             "audio_decoded": probe.get("audio_decoded") is True if isinstance(probe, dict) else False,
             "silence_checked": probe.get("silence_checked") is True if isinstance(probe, dict) else False,
             "decoded_seconds": probe.get("decoded_seconds") if isinstance(probe, dict) and type(probe.get("decoded_seconds")) in (int, float) and math.isfinite(probe.get("decoded_seconds")) and 0 < probe.get("decoded_seconds") <= 120 else 0,
@@ -378,8 +380,9 @@ def run_operational_acceptance(
     except Exception:
         watchdog_ok = False
         safe_watchdog = {
-            "available": False, "state": "unknown", "stale": True,
-            "age_seconds": None, "audio_decoded": False, "silence_checked": False,
+            "available": False, "state": "unknown", "service": "unknown", "stale": True,
+            "age_seconds": None, "completed_checks": 0, "probe_ok": False,
+            "audio_decoded": False, "silence_checked": False, "decoded_seconds": 0,
         }
     _write_json(run_dir / "public-audio-watchdog.json", safe_watchdog)
     artifacts["public_audio_watchdog"] = run_dir / "public-audio-watchdog.json"
