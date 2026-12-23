@@ -25,7 +25,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
     def which(self, name):
         return f"/usr/bin/{name}"
 
-    def run(self, args, **kwargs):
+    def fake_run(self, args, **kwargs):
         result = Mock()
         result.returncode = 0
         result.stdout = (
@@ -39,7 +39,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
         usage = Mock()
         usage.free = 2 * 1024 ** 3
         usage.f_favail = 20000
-        return run_preflight(self.env, which=self.which, run=self.run,
+        return run_preflight(self.env, which=self.which, run=self.fake_run,
                              python_version=(3, 12), is_dir=lambda path: True,
                              access=lambda path, mode: True,
                              disk_usage=lambda path: usage,
@@ -52,7 +52,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
 
     def test_missing_binary_fails(self):
         report = run_preflight(self.env, which=lambda name: None,
-                               run=self.run, python_version=(3, 12))
+                               run=self.fake_run, python_version=(3, 12))
         self.assertFalse(report["ready"])
         self.assertIn("binary_icecast2", {x["name"] for x in report["checks"]})
 
@@ -207,13 +207,13 @@ class SelfHostedPreflightTests(unittest.TestCase):
         self.assertFalse(next(x for x in report["checks"] if x["name"] == "icecast_service")["ok"])
 
     def test_missing_data_directory_fails(self):
-        report = run_preflight(self.env, which=self.which, run=self.run,
+        report = run_preflight(self.env, which=self.which, run=self.fake_run,
                                python_version=(3, 12), is_dir=lambda path: False,
                                access=lambda path, mode: True)
         self.assertFalse(report["ready"])
 
     def test_media_backup_directory_is_required(self):
-        report = run_preflight(self.env, which=self.which, run=self.run,
+        report = run_preflight(self.env, which=self.which, run=self.fake_run,
                                python_version=(3, 12),
                                is_dir=lambda path: str(path) != "/backup/rf983/media",
                                access=lambda path, mode: True)
@@ -226,7 +226,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
         usage = Mock()
         usage.free = 512 * 1024 ** 2
         report = run_preflight(
-            self.env, which=self.which, run=self.run, python_version=(3, 12),
+            self.env, which=self.which, run=self.fake_run, python_version=(3, 12),
             is_dir=lambda path: True, access=lambda path, mode: True,
             disk_usage=lambda path: usage,
         )
@@ -241,7 +241,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
         usage = Mock()
         usage.free = 512 * 1024 ** 2
         report = run_preflight(
-            self.env, which=self.which, run=self.run, python_version=(3, 12),
+            self.env, which=self.which, run=self.fake_run, python_version=(3, 12),
             is_dir=lambda path: True, access=lambda path, mode: True,
             disk_usage=lambda path: usage,
             inode_usage=lambda path: type("InodeUsage", (), {"f_favail": 20000})(),
@@ -260,7 +260,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
         def unavailable(path):
             raise OSError("unavailable")
         report = run_preflight(
-            self.env, which=self.which, run=self.run, python_version=(3, 12),
+            self.env, which=self.which, run=self.fake_run, python_version=(3, 12),
             is_dir=lambda path: True, access=lambda path, mode: True,
             disk_usage=unavailable,
         )
@@ -283,7 +283,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
         usage = Mock()
         usage.f_favail = 100
         report = run_preflight(
-            self.env, which=self.which, run=self.run, python_version=(3, 12),
+            self.env, which=self.which, run=self.fake_run, python_version=(3, 12),
             is_dir=lambda path: True, access=lambda path, mode: True,
             disk_usage=lambda path: type("Usage", (), {"free": 2 * 1024 ** 3})(),
             inode_usage=lambda path: usage,
@@ -310,7 +310,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
         def unavailable(path):
             raise OSError("unavailable")
         report = run_preflight(
-            self.env, which=self.which, run=self.run, python_version=(3, 12),
+            self.env, which=self.which, run=self.fake_run, python_version=(3, 12),
             is_dir=lambda path: True, access=lambda path, mode: True,
             disk_usage=lambda path: type("Usage", (), {"free": 2 * 1024 ** 3})(),
             inode_usage=unavailable,
