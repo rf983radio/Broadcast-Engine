@@ -29,7 +29,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
         result = Mock()
         result.returncode = 0
         result.stdout = (
-            "yes" if "timedatectl" in args
+            "yes" if Path(args[0]).name == "timedatectl"
             else " A..... libmp3lame MP3 (MPEG audio layer 3)"
         )
         result.stderr = ""
@@ -39,11 +39,17 @@ class SelfHostedPreflightTests(unittest.TestCase):
         usage = Mock()
         usage.free = 2 * 1024 ** 3
         usage.f_favail = 20000
-        return run_preflight(self.env, which=self.which, run=self.fake_run,
-                             python_version=(3, 12), is_dir=lambda path: True,
-                             access=lambda path, mode: True,
-                             disk_usage=lambda path: usage,
-                             inode_usage=lambda path: usage, **kwargs)
+        defaults = {
+            "which": self.which,
+            "run": self.fake_run,
+            "python_version": (3, 12),
+            "is_dir": lambda path: True,
+            "access": lambda path, mode: True,
+            "disk_usage": lambda path: usage,
+            "inode_usage": lambda path: usage,
+        }
+        defaults.update(kwargs)
+        return run_preflight(self.env, **defaults)
 
     def test_complete_private_host_passes(self):
         report = self.preflight()
@@ -107,7 +113,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
             result = Mock()
             result.returncode = 0
             result.stdout = (
-                "yes" if "timedatectl" in args
+                "yes" if Path(args[0]).name == "timedatectl"
                 else " A..... libmp3lame MP3 (MPEG audio layer 3)"
             )
             result.stderr = ""
@@ -118,6 +124,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
             python_version=(3, 12), is_dir=lambda path: True,
             access=lambda path, mode: True,
             disk_usage=lambda path: Mock(free=2 * 1024 ** 3),
+            inode_usage=lambda path: Mock(f_favail=20000),
         )
         self.assertTrue(report["ready"])
         self.assertIn(
@@ -155,7 +162,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
             result = Mock()
             result.returncode = 0
             result.stdout = (
-                "no" if "timedatectl" in args
+                "no" if Path(args[0]).name == "timedatectl"
                 else " A..... libmp3lame MP3 (MPEG audio layer 3)"
             )
             result.stderr = ""
@@ -177,7 +184,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
             calls.append(args)
             result = Mock()
             result.returncode = 0
-            result.stdout = "yes" if "timedatectl" in args else (
+            result.stdout = "yes" if Path(args[0]).name == "timedatectl" else (
                 " A..... libmp3lame MP3 (MPEG audio layer 3)"
             )
             result.stderr = ""
@@ -188,6 +195,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
             python_version=(3, 12), is_dir=lambda path: True,
             access=lambda path, mode: True,
             disk_usage=lambda path: Mock(free=2 * 1024 ** 3),
+            inode_usage=lambda path: Mock(f_favail=20000),
         )
         self.assertTrue(report["ready"])
         self.assertIn(
@@ -317,6 +325,23 @@ class SelfHostedPreflightTests(unittest.TestCase):
         )
         self.assertFalse(report["ready"])
         self.assertIn("data_free_inodes", {item["name"] for item in report["checks"]})
+
+    def test_total_free_inodes_are_not_used_as_service_available_capacity(self):
+        # f_ffree may include filesystem-reserved inodes that the RF983
+        # service account cannot allocate. Missing f_favail must fail closed.
+        stats = type("InodeStats", (), {"f_ffree": 50000})()
+        report = run_preflight(
+            self.env, which=self.which, run=self.fake_run, python_version=(3, 12),
+            is_dir=lambda path: True, access=lambda path, mode: True,
+            disk_usage=lambda path: type("Usage", (), {"free": 2 * 1024 ** 3})(),
+            inode_usage=lambda path: stats,
+        )
+        failed = {item["name"] for item in report["checks"] if not item["ok"]}
+        self.assertTrue({
+            "data_free_inodes", "media_free_inodes",
+            "backup_free_inodes", "media_backup_free_inodes",
+        }.issubset(failed))
+        self.assertFalse(report["ready"])
 
     def test_url_validator_rejects_query_and_fragment(self):
         self.assertFalse(_private_icecast_url("icecast://source:secret@127.0.0.1:8000/live?x=1"))
