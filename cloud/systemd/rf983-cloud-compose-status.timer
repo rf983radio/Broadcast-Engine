@@ -1,0 +1,12 @@
+[Unit]
+Description=Refresh RF983 CLOUD Compose health snapshot periodically
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=30s
+AccuracySec=5s
+Persistent=true
+Unit=rf983-cloud-compose-status.service
+
+[Install]
+WantedBy=timers.target

@@ -71,3 +71,11 @@ See [deployment checklist](DEPLOYMENT.md) and [security model](SECURITY.md).
 ## Release readiness
 
 See [RELEASE-GATE.md](RELEASE-GATE.md) for the 26 December 2026 launch checklist and run `python3 cloud/ops/release_readiness.py --help` for the point-in-time host diagnostics. The checks intentionally fail closed when public HTTPS or backup evidence is missing.
+
+
+## Control API
+
+The opt-in, read-only RF983 Control API now has its own [security and operations guide](CONTROL-API.md).
+It is not enabled by Compose and is not yet connected to the browser console, Nextcloud identity
+or MCP. Keep it loopback-only and review its service account, audit directory and reverse-proxy
+allowlist before any host activation.

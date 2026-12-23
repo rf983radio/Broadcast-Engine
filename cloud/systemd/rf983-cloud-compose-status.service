@@ -1,0 +1,23 @@
+[Unit]
+Description=Refresh sanitized RF983 CLOUD Compose health snapshot
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=root
+Group=rf983-cloud-api
+Environment=RF983_CLOUD_ENV_FILE=/etc/rf983-cloud/cloud.env
+Environment=RF983_CLOUD_COMPOSE_STATUS_FILE=/run/rf983-cloud/compose-status.json
+ExecStartPre=/usr/bin/install -d -o root -g rf983-cloud-api -m 0750 /run/rf983-cloud
+ExecStart=/usr/bin/python3 /opt/rf983/Broadcast-Engine/cloud/ops/refresh_compose_status.py
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ReadWritePaths=/run/rf983-cloud
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
