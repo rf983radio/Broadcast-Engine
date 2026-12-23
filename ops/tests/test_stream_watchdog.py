@@ -233,6 +233,25 @@ class WatchdogTests(unittest.TestCase):
                 _open_parent_directory(alias / "status.json")
             self.assertEqual(list(real.iterdir()), [])
 
+    def test_status_replacement_is_atomic_and_leaves_no_temporary_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            status = Path(tmp) / "status.json"
+            _atomic_json(status, {"state": "degraded"})
+            _atomic_json(status, {"state": "healthy", "checks": 7})
+            self.assertEqual(json.loads(status.read_text(encoding="utf-8")), {
+                "state": "healthy", "checks": 7
+            })
+            self.assertEqual(list(Path(tmp).glob(".status.json.*.tmp")), [])
+
+    def test_failed_status_serialization_preserves_previous_snapshot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            status = Path(tmp) / "status.json"
+            status.write_text('{"state":"healthy"}\\n', encoding="utf-8")
+            with self.assertRaises(TypeError):
+                _atomic_json(status, {"invalid": object()})
+            self.assertEqual(status.read_text(encoding="utf-8"), '{"state":"healthy"}\\n')
+            self.assertEqual(list(Path(tmp).glob(".status.json.*.tmp")), [])
+
     def test_output_writers_do_not_follow_replaced_parent_symlink(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
