@@ -328,6 +328,15 @@ class AutomationTests(unittest.TestCase):
         after = self.store.due_items(datetime(2026, 12, 20, 10, 26, tzinfo=timezone.utc))
         self.assertNotIn(news_id, {item.id for item in after})
 
+    def test_due_news_remains_pending_after_multiple_days_until_completed(self):
+        news_id = self.store.add_news(
+            "Bulletin", "news.mp3", "2026-12-20T10:00:00+00:00", 600
+        )
+        long_overdue = self.store.due_items(
+            datetime(2026, 12, 22, 10, 15, tzinfo=timezone.utc)
+        )
+        self.assertIn(news_id, {item.id for item in long_overdue})
+
     def test_news_failure_uses_bounded_retry_then_terminal_failure(self):
         news_id = self.store.add_news(
             "Bulletin", "news.mp3", "2026-12-20T10:00:00+00:00", 600
