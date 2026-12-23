@@ -98,8 +98,12 @@ conflicts against primary evidence before rebuilding the package.
 
 The validated package reports its exact slot, story IDs, source attribution and
 audio digest. It does not itself enqueue audio or change the live scheduler.
-The operator must still register the final audio as a Part 5-governed news asset
-and schedule it through the existing Part 4/5 path. Run the local CLI with
+The operator must register the final audio as a Part 5-governed news asset and
+approve it with the Part 5 CLI. Use the exact returned Part 5 `news_id` as the
+`news_id` field when creating the Part 4 `/api/v2/news` schedule record; this
+keeps the scheduler decision ID bound to the approved Part 5 record. The API
+accepts the existing internal route and does not create a news-source feed. Run
+the local CLI with
 `python ops/validate_newsroom_bulletin.py --database PATH --media-root PATH
 --package bulletin.json` after preparing the JSON package and audio file. Part 4 scheduling now accepts only 600-second Malayalam bulletins at :00 or
 :30 Asia/Kolkata, and rejects duplicate items in the same half-hour slot.
