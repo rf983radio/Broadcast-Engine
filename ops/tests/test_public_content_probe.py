@@ -1,11 +1,12 @@
 import json
 import sys
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from public_content_probe import probe_public_content, _validate_feed
+from public_content_probe import probe_public_content, _validate_feed, _expected_news_slots
 
 
 class FakeResponse:
@@ -37,7 +38,7 @@ def feed(kind):
     item = {
         "id": "item-1", "kind": kind, "title": "RF983 test item",
         "start_at": "2026-12-23T09:00:00+05:30",
-        "end_at": "2026-12-23T10:00:00+05:30",
+        "end_at": "2026-12-23T09:10:00+05:30" if kind == "news" else "2026-12-23T10:00:00+05:30",
         "timezone": "Asia/Kolkata",
     }
     if kind == "news":
@@ -48,12 +49,30 @@ def feed(kind):
     }}
 
 
+
+def news_feed_for_window(start, end):
+    items = []
+    for index, slot in enumerate(sorted(_expected_news_slots(start, end))):
+        local = datetime.fromisoformat(slot).astimezone(ZoneInfo("Asia/Kolkata"))
+        items.append({
+            "id": "news-" + str(index), "kind": "news",
+            "title": "RF983 Malayalam bulletin",
+            "start_at": local.isoformat(),
+            "end_at": (local + timedelta(seconds=600)).isoformat(),
+            "timezone": "Asia/Kolkata", "language": "ml",
+        })
+    return {"items": items, "range": {"from": start.isoformat(), "to": end.isoformat()}}
+
+
 class PublicContentProbeTests(unittest.TestCase):
     def test_both_public_feeds_pass_and_use_read_only_get(self):
-        opener = FakeOpener([FakeResponse(feed("programme")), FakeResponse(feed("news"))])
+        now = datetime(2026, 12, 22, tzinfo=timezone.utc)
+        opener = FakeOpener([
+            FakeResponse(feed("programme")),
+            FakeResponse(news_feed_for_window(now, now + timedelta(days=7))),
+        ])
         report = probe_public_content(
-            "https://radio.rf983.in", opener_factory=lambda: opener,
-            now=datetime(2026, 12, 22, tzinfo=timezone.utc),
+            "https://radio.rf983.in", opener_factory=lambda: opener, now=now,
         )
         self.assertTrue(report["ok"])
         self.assertEqual(len(opener.requests), 2)
@@ -66,6 +85,31 @@ class PublicContentProbeTests(unittest.TestCase):
         empty = {"items": [], "range": feed("programme")["range"]}
         self.assertTrue(_validate_feed(empty, "programme")[0])
         self.assertTrue(_validate_feed({"items": [], "range": empty["range"]}, "news")[0])
+
+
+    def test_public_news_requires_every_half_hour_slot_in_requested_window(self):
+        start = datetime(2026, 12, 22, tzinfo=timezone.utc)
+        end = start + timedelta(days=7)
+        payload = news_feed_for_window(start, end)
+        self.assertTrue(_validate_feed(payload, "news", start, end)[0])
+        payload["items"].pop(10)
+        valid, detail = _validate_feed(payload, "news", start, end)
+        self.assertFalse(valid)
+        self.assertIn("missing", detail)
+
+    def test_public_news_requires_exact_ten_minute_bulletins(self):
+        payload = feed("news")
+        payload["items"][0]["end_at"] = "2026-12-23T09:11:00+05:30"
+        self.assertFalse(_validate_feed(payload, "news")[0])
+
+    def test_public_news_requires_station_timezone_and_half_hour_start(self):
+        payload = feed("news")
+        payload["items"][0]["timezone"] = "UTC"
+        self.assertFalse(_validate_feed(payload, "news")[0])
+        payload = feed("news")
+        payload["items"][0]["start_at"] = "2026-12-23T09:15:00+05:30"
+        payload["items"][0]["end_at"] = "2026-12-23T09:25:00+05:30"
+        self.assertFalse(_validate_feed(payload, "news")[0])
 
     def test_rejects_private_fields_and_unexpected_feed_keys(self):
         payload = feed("programme")
