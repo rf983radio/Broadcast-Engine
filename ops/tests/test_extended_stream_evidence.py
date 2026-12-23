@@ -83,6 +83,19 @@ class ExtendedStreamEvidenceTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 validate_extended_evidence(value, listeners, audio, now=NOW)
 
+    def test_non_finite_and_boolean_metrics_fail_closed(self):
+        for metric, value in (("duration_seconds", float("inf")),
+                              ("duration_seconds", True)):
+            with self.subTest(metric=metric, value=value):
+                soak, listeners, audio = reports()
+                soak[metric] = value
+                result = validate_extended_evidence(soak, listeners, audio, now=NOW)
+                self.assertFalse(result["checks"][0]["ok"])
+        soak, listeners, audio = reports()
+        audio["max_silence_seconds"] = float("nan")
+        result = validate_extended_evidence(soak, listeners, audio, now=NOW)
+        self.assertFalse(result["checks"][2]["ok"])
+
     def test_thresholds_are_bounded(self):
         for kwargs in ({"minimum_duration_seconds": 0},
                        {"minimum_duration_seconds": 86401},
