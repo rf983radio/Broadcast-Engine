@@ -90,9 +90,15 @@ positive integer `duration_seconds`. Language is exactly one of:
 | `te` | Telugu | Secondary |
 
 Do not infer language from filename, artist, script or sound. Missing metadata
-is a blocking finding, not a value to guess. The language directory must agree
-with the catalogue language. Preserve original file names where practical;
-stable catalogue IDs, not file names, identify tracks.
+is a blocking finding, not a value to guess. The canonical catalogue path is
+relative POSIX syntax in the form
+`music/<language-code>/<category>/<filename>`. The language and category
+directory segments must exactly match the catalogue metadata. Absolute paths,
+backslashes, control characters, empty or dot segments, and parent-directory
+(`..`) traversal are rejected. This prevents station-ID/continuity assets and
+paths outside the intended music tree from being treated as music inventory.
+Preserve original file names where practical; stable catalogue IDs, not file
+names, identify tracks.
 
 ## 4. Technical ingest profile (proposal for Part 2/4/5 sign-off)
 
