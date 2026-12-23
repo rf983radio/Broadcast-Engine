@@ -78,6 +78,13 @@ class LaunchDayGateTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "evidence is stale"):
                     validate_launch_report(report, now=NOW)
 
+    def test_detailed_evidence_cannot_postdate_report_generation(self):
+        report = launch_report()
+        generated = datetime.fromisoformat(report["generated_at"])
+        report["public_live_api"]["checked_at"] = (generated + timedelta(minutes=2)).isoformat()
+        with self.assertRaisesRegex(ValueError, "dated after report generation"):
+            validate_launch_report(report, now=NOW)
+
     def test_each_detailed_gate_rejects_future_or_missing_timestamp(self):
         for value in (None, (NOW + timedelta(minutes=2)).isoformat()):
             with self.subTest(value=value):

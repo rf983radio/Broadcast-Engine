@@ -11,7 +11,7 @@ import json
 import os
 import stat
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 MAX_REPORT_BYTES = 1024 * 1024
@@ -41,12 +41,15 @@ def _gate(
     label: str,
     *,
     now: datetime,
+    report_generated_at: datetime,
     max_age_seconds: int,
     future_skew_seconds: int,
 ) -> bool:
     if not isinstance(report, dict):
         raise ValueError(label + " section must be an object")
     checked_at = _timestamp(report.get("checked_at"))
+    if checked_at > report_generated_at + timedelta(seconds=future_skew_seconds):
+        raise ValueError(label + " evidence is dated after report generation")
     evidence_age = (now - checked_at).total_seconds()
     if evidence_age < -future_skew_seconds:
         raise ValueError(label + " evidence is dated too far in the future")
@@ -134,31 +137,31 @@ def validate_launch_report(
 
     website = report.get("website_deployment")
     website_ok = _gate(
-        website, "website deployment", now=current,
+        website, "website deployment", now=current, report_generated_at=generated,
         max_age_seconds=max_age_seconds, future_skew_seconds=future_skew_seconds,
     )
 
     live_website = report.get("public_website_live")
     live_ok = _gate(
-        live_website, "live public website", now=current,
+        live_website, "live public website", now=current, report_generated_at=generated,
         max_age_seconds=max_age_seconds, future_skew_seconds=future_skew_seconds,
     )
 
     public_api = report.get("public_live_api")
     public_api_ok = _gate(
-        public_api, "public live API", now=current,
+        public_api, "public live API", now=current, report_generated_at=generated,
         max_age_seconds=max_age_seconds, future_skew_seconds=future_skew_seconds,
     )
 
     public_content = report.get("public_content_feeds")
     public_content_ok = _gate(
-        public_content, "public schedule and Malayalam news", now=current,
+        public_content, "public schedule and Malayalam news", now=current, report_generated_at=generated,
         max_age_seconds=max_age_seconds, future_skew_seconds=future_skew_seconds,
     )
 
     operational = report.get("operational_acceptance")
     operational_ok = _gate(
-        operational, "operational acceptance", now=current,
+        operational, "operational acceptance", now=current, report_generated_at=generated,
         max_age_seconds=max_age_seconds, future_skew_seconds=future_skew_seconds,
     )
 
