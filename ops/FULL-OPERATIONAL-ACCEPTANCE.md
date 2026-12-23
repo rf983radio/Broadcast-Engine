@@ -23,9 +23,9 @@ The command combines ten fail-closed local and live gates. The host-clock check 
 7. Authenticated local operator audit-chain verification.
 8. Availability of all three local incident timeline sources: engine health, independent monitor and public-audio watchdog.
 9. Fresh public-audio watchdog evidence: exactly one current `rf983-stream-watchdog` status snapshot must be healthy, have completed checks, and prove the latest sample decoded audio and ran the silence check.
-10. The independent public-stream release gate: host acceptance, monitor, stream soak, concurrent listener smoke test, media audit, broadcast-rights clearance, full-catalogue Part 5 content-governance clearance and FFmpeg decode/silence probe.
+10. The independent public-stream release gate: host acceptance, monitor, stream soak, concurrent listener smoke test, media audit, broadcast-rights clearance, full-catalogue Part 5 content-governance clearance, complete Part 5 readiness (including SHA-256 verification of local rights/news evidence and current source-permission manifest coverage) and FFmpeg decode/silence probe.
 
-The live public-stream checks run only after all nine local prerequisite gates pass. The final report is GO only when every gate passes. Unsynchronized host time, disabled runtime rights enforcement or content governance, missing or unsafe rights inputs, incomplete catalogue rights or Part 5 approvals, missing or stale backups, unavailable incident sources, stale or unhealthy public-audio watchdog evidence, a corrupt archive, failed state or media restore, invalid audit chain or public audio NO-GO always produce NO_GO.
+The live public-stream checks run only after all nine local prerequisite gates pass. The final report is GO only when every gate passes. Unsynchronized host time, disabled runtime rights enforcement, content governance or media probing, missing or unsafe rights inputs, absent/unsafe content-evidence roots, hash mismatches, expired/missing source-permission proof, incomplete catalogue rights or Part 5 approvals, missing or stale backups, unavailable incident sources, stale or unhealthy public-audio watchdog evidence, a corrupt archive, failed state or media restore, invalid audit chain or public audio NO-GO always produce NO_GO.
 
 ## Security and side effects
 
