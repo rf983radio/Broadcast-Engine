@@ -59,6 +59,28 @@ class LaunchDayGateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "stale"):
             validate_launch_report(launch_report(old), now=NOW)
 
+    def test_each_detailed_gate_must_have_fresh_evidence(self):
+        for section_name in (
+            "website_deployment", "public_website_live", "public_live_api",
+            "public_content_feeds", "operational_acceptance",
+        ):
+            with self.subTest(section=section_name):
+                report = launch_report()
+                report[section_name]["checked_at"] = (NOW - timedelta(hours=3)).isoformat()
+                with self.assertRaisesRegex(ValueError, "evidence is stale"):
+                    validate_launch_report(report, now=NOW)
+
+    def test_each_detailed_gate_rejects_future_or_missing_timestamp(self):
+        for value in (None, (NOW + timedelta(minutes=2)).isoformat()):
+            with self.subTest(value=value):
+                report = launch_report()
+                if value is None:
+                    report["public_live_api"].pop("checked_at")
+                else:
+                    report["public_live_api"]["checked_at"] = value
+                with self.assertRaises(ValueError):
+                    validate_launch_report(report, now=NOW)
+
     def test_future_report_beyond_tolerance_fails(self):
         future = NOW + timedelta(minutes=2)
         with self.assertRaisesRegex(ValueError, "future"):
