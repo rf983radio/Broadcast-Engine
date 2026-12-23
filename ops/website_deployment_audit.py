@@ -156,7 +156,7 @@ def _configured_url(config_text: str, key: str) -> tuple[bool, str]:
     return True, "configured HTTPS endpoint has no embedded credentials"
 
 
-def audit_site(site_root: Path, *, expected_stream_url: str | None = None, expected_api_base_url: str | None = None) -> dict:
+def audit_site(site_root: Path, *, expected_stream_url: str | None = None, expected_api_base_url: str | None = None, expected_source_revision: str | None = None) -> dict:
     """Return a redacted, fail-closed static deployment audit."""
     root = _safe_root(site_root)
     checks: list[dict] = []
@@ -188,6 +188,19 @@ def audit_site(site_root: Path, *, expected_stream_url: str | None = None, expec
         "deployed website files match the recorded release snapshot"
         if manifest_ok else "release manifest is missing, malformed, unsafe or does not match deployed files",
     )
+    source_revision = manifest_report.get("source_revision") if manifest_ok else None
+    if expected_source_revision is not None:
+        expected_valid = (
+            isinstance(expected_source_revision, str)
+            and re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", expected_source_revision) is not None
+        )
+        add(
+            "website_source_revision_alignment",
+            expected_valid and source_revision == expected_source_revision,
+            "deployed website source revision matches the approved release commit"
+            if expected_valid and source_revision == expected_source_revision
+            else "deployed website source revision is missing, invalid or differs from the approved release commit",
+        )
 
     index = (root / "index.html").read_text(encoding="utf-8")
     config = (root / "config.js").read_text(encoding="utf-8")
@@ -281,10 +294,10 @@ def audit_site(site_root: Path, *, expected_stream_url: str | None = None, expec
         "no credential-like configuration keys were found"
         if not secret_keys else "public config contains a credential-like key; remove secrets from browser-delivered files",
     )
-    return _report(checks)
+    return _report(checks, source_revision=source_revision)
 
 
-def _report(checks: list[dict]) -> dict:
+def _report(checks: list[dict], *, source_revision: str | None = None) -> dict:
     failed = sum(not item["ok"] for item in checks)
     return {
         "schema_version": 1,
@@ -293,6 +306,7 @@ def _report(checks: list[dict]) -> dict:
         "decision": "GO" if failed == 0 else "NO_GO",
         "summary": {"passed": len(checks) - failed, "failed": failed, "total": len(checks)},
         "checks": checks,
+        "source_revision": source_revision,
         "scope": (
             "read-only static website deployment audit; does not resolve DNS, contact endpoints, "
             "prove domain ownership, test TLS certificates, decode public audio or certify uptime"
