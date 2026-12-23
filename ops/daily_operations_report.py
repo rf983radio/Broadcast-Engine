@@ -237,15 +237,25 @@ def audit_news_schedule_approval_binding(database: str | Path,
                             reasons.append("news_approval_audit_actor_mismatch")
                         if event_time > operational_start:
                             reasons.append("news_approval_audit_after_scheduled_start")
-                        if not isinstance(event_details, dict) or event_details.get("audio_reviewed") is not True:
-                            reasons.append("news_approval_audit_audio_review_missing")
-                        elif event_details.get("audio_reviewer") != record["audio_reviewer"]:
-                            reasons.append("news_approval_audit_audio_reviewer_mismatch")
-                        if isinstance(event_details, dict):
-                            if event_details.get("scheduled_start") and _aware(event_details["scheduled_start"], "audit_scheduled_start") != approved_start:
-                                reasons.append("news_approval_audit_start_mismatch")
-                            if event_details.get("scheduled_end") and _aware(event_details["scheduled_end"], "audit_scheduled_end") != approved_end:
-                                reasons.append("news_approval_audit_end_mismatch")
+                        if event_time < reviewed:
+                            reasons.append("news_approval_audit_precedes_editorial_review")
+                        if not isinstance(event_details, dict):
+                            reasons.append("news_approval_audit_details_malformed")
+                        else:
+                            required_audit_fields = {"audio_reviewed", "audio_reviewer", "scheduled_start", "scheduled_end"}
+                            if set(event_details) != required_audit_fields:
+                                reasons.append("news_approval_audit_details_incomplete")
+                            if event_details.get("audio_reviewed") is not True:
+                                reasons.append("news_approval_audit_audio_review_missing")
+                            if event_details.get("audio_reviewer") != record["audio_reviewer"]:
+                                reasons.append("news_approval_audit_audio_reviewer_mismatch")
+                            try:
+                                if _aware(event_details.get("scheduled_start"), "audit_scheduled_start") != approved_start:
+                                    reasons.append("news_approval_audit_start_mismatch")
+                                if _aware(event_details.get("scheduled_end"), "audit_scheduled_end") != approved_end:
+                                    reasons.append("news_approval_audit_end_mismatch")
+                            except (ValueError, TypeError):
+                                reasons.append("news_approval_audit_schedule_details_invalid")
                     except (ValueError, TypeError, json.JSONDecodeError):
                         reasons.append("news_approval_audit_evidence_malformed")
                 if not record["expires_at"]:
