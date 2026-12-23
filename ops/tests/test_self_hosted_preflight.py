@@ -5,7 +5,13 @@ from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from self_hosted_preflight import _private_icecast_url, run_preflight
+from self_hosted_preflight import _private_icecast_url, run_preflight as _run_preflight
+
+
+def run_preflight(env=None, **kwargs):
+    """Supply isolated filesystem defaults unless a test explicitly overrides them."""
+    kwargs.setdefault("inode_usage", lambda path: Mock(f_favail=20000))
+    return _run_preflight(env, **kwargs)
 
 
 class SelfHostedPreflightTests(unittest.TestCase):
@@ -29,7 +35,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
         result = Mock()
         result.returncode = 0
         result.stdout = (
-            "yes" if "timedatectl" in args
+            "yes" if Path(args[0]).name == "timedatectl"
             else " A..... libmp3lame MP3 (MPEG audio layer 3)"
         )
         result.stderr = ""
@@ -39,11 +45,17 @@ class SelfHostedPreflightTests(unittest.TestCase):
         usage = Mock()
         usage.free = 2 * 1024 ** 3
         usage.f_favail = 20000
-        return run_preflight(self.env, which=self.which, run=self.fake_run,
-                             python_version=(3, 12), is_dir=lambda path: True,
-                             access=lambda path, mode: True,
-                             disk_usage=lambda path: usage,
-                             inode_usage=lambda path: usage, **kwargs)
+        options = {
+            "which": self.which,
+            "run": self.fake_run,
+            "python_version": (3, 12),
+            "is_dir": lambda path: True,
+            "access": lambda path, mode: True,
+            "disk_usage": lambda path: usage,
+            "inode_usage": lambda path: usage,
+        }
+        options.update(kwargs)
+        return run_preflight(self.env, **options)
 
     def test_complete_private_host_passes(self):
         report = self.preflight()
@@ -107,7 +119,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
             result = Mock()
             result.returncode = 0
             result.stdout = (
-                "yes" if "timedatectl" in args
+                "yes" if Path(args[0]).name == "timedatectl"
                 else " A..... libmp3lame MP3 (MPEG audio layer 3)"
             )
             result.stderr = ""
@@ -155,7 +167,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
             result = Mock()
             result.returncode = 0
             result.stdout = (
-                "no" if "timedatectl" in args
+                "no" if Path(args[0]).name == "timedatectl"
                 else " A..... libmp3lame MP3 (MPEG audio layer 3)"
             )
             result.stderr = ""
@@ -177,7 +189,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
             calls.append(args)
             result = Mock()
             result.returncode = 0
-            result.stdout = "yes" if "timedatectl" in args else (
+            result.stdout = "yes" if Path(args[0]).name == "timedatectl" else (
                 " A..... libmp3lame MP3 (MPEG audio layer 3)"
             )
             result.stderr = ""
