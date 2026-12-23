@@ -552,5 +552,14 @@ class AutomationTests(unittest.TestCase):
         self.assertIn(news_id, {item.id for item in at})
 
 
+    def test_due_news_remains_pending_after_multiple_days_until_completed(self):
+        news_id = self.store.add_news(
+            "Bulletin", "news.mp3", "2026-12-20T10:00:00+00:00", 600
+        )
+        long_overdue = self.store.due_items(
+            datetime(2026, 12, 22, 10, 15, tzinfo=timezone.utc)
+        )
+        self.assertIn(news_id, {item.id for item in long_overdue})
+
 if __name__ == "__main__":
     unittest.main()
