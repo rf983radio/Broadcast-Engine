@@ -69,7 +69,13 @@ manager. The program does not print the source URL.
   prevents duplicate local instances sharing the lock path; it is not a
   distributed lock across different hosts.
 - The output is MP3 at 128 kbit/s. Input files are decoded by FFmpeg and
-  resampled to a common PCM format.
+  resampled to 44.1 kHz, stereo, signed 16-bit PCM. Pipe reads are not assumed
+  to preserve write boundaries: the runtime buffers arbitrary partial reads
+  and forwards only complete four-byte stereo sample frames to the persistent
+  encoder. An incomplete trailing frame at decoder EOF is treated as a media
+  decode failure and skipped; it does not corrupt the next track or force an
+  unnecessary publisher restart. Encoder writes independently reject any
+  non-frame-aligned input.
 - Item transitions are sequential PCM handoffs. This milestone does not
   implement crossfades, loudness normalization, live microphone input, or
   operator skip/pause controls. The runtime measures decoded PCM peak level and
@@ -260,3 +266,13 @@ The wait poll interval is one second. This is local pipe backpressure detection:
 it does not prove the remote Icecast mount or listener audio is healthy. Test
 the behavior under real encoder/network backpressure on the RF983 host before
 production rollout.
+
+
+## PCM frame-integrity regression checks
+
+The playout unit suite injects one-byte and irregular pipe reads, verifies that
+the assembled output preserves byte order and contains only complete stereo
+frames, verifies that an incomplete final frame is rejected, and confirms that
+the encoder refuses non-aligned PCM input before touching its pipe. These are
+deterministic software tests; target-host FFmpeg decode, audible track-boundary
+checks and a public Icecast soak are still required for launch acceptance.

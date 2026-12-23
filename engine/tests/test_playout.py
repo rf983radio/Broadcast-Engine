@@ -118,6 +118,38 @@ class PlayoutCommandTests(unittest.TestCase):
         with patch("playout.select.select", return_value=([Decoder.stdout], [], [])):
             self.assertEqual(read_decoder_chunk(Decoder()), b"pcm-data")
 
+    def test_decoder_buffers_arbitrary_pipe_reads_to_complete_stereo_frames(self):
+        class Output:
+            def __init__(self):
+                self.parts = [bytes([1]), bytes([2, 3, 4]), bytes([5, 6]), bytes([7, 8])]
+            def read(self, _size):
+                return self.parts.pop(0) if self.parts else b""
+        class Decoder:
+            stdout = Output()
+            def poll(self): return None
+
+        with patch("playout.select.select", return_value=([Decoder.stdout], [], [])):
+            decoder = Decoder()
+            first = read_decoder_chunk(decoder)
+            second = read_decoder_chunk(decoder)
+        self.assertEqual(first, bytes([1, 2, 3, 4]))
+        self.assertEqual(second, bytes([5, 6, 7, 8]))
+        self.assertEqual(len(first) % 4, 0)
+        self.assertEqual(len(second) % 4, 0)
+
+    def test_decoder_rejects_incomplete_stereo_frame_at_eof(self):
+        from playout import DecoderPCMAlignmentError
+        class Output:
+            def __init__(self): self.parts = [bytes([1, 2]), b""]
+            def read(self, _size): return self.parts.pop(0)
+        class Decoder:
+            stdout = Output()
+            def poll(self): return None
+
+        with patch("playout.select.select", return_value=([Decoder.stdout], [], [])):
+            with self.assertRaises(DecoderPCMAlignmentError):
+                read_decoder_chunk(Decoder())
+
     def test_decoder_stall_raises_after_bounded_wait(self):
         class Decoder:
             stdout = io.BytesIO(b"")
@@ -177,9 +209,9 @@ class PlayoutCommandTests(unittest.TestCase):
         with (patch("playout.os.set_blocking") as nonblocking,
               patch("playout.select.select", return_value=([], [42], [])),
               patch("playout.os.write", side_effect=write)):
-            write_encoder_chunk(Encoder(), b"abcdef")
+            write_encoder_chunk(Encoder(), b"abcdefgh")
         nonblocking.assert_called_once_with(42, False)
-        self.assertEqual(writes, [b"abcdef", b"cdef", b"ef"])
+        self.assertEqual(writes, [b"abcdefgh", b"cdefgh", b"efgh", b"gh"])
 
     def test_encoder_pipe_stall_is_bounded_and_keeps_heartbeat_alive(self):
         from playout import write_encoder_chunk, EncoderStallError
@@ -193,9 +225,21 @@ class PlayoutCommandTests(unittest.TestCase):
               patch("playout.select.select", return_value=([], [], [])),
               patch("playout.time.monotonic", side_effect=[0.0, 0.5, 1.0])):
             with self.assertRaises(EncoderStallError):
-                write_encoder_chunk(Encoder(), b"pcm", stall_timeout=0.75,
+                write_encoder_chunk(Encoder(), b"pcmx", stall_timeout=0.75,
                                     poll_interval=0.5, on_wait=heartbeat)
         self.assertEqual(heartbeat.call_count, 2)
+
+    def test_encoder_rejects_incomplete_stereo_pcm_frames(self):
+        from playout import write_encoder_chunk
+        class Stream:
+            def fileno(self): return 46
+        class Encoder:
+            stdin = Stream()
+            def poll(self): return None
+        with patch("playout.os.set_blocking") as set_blocking:
+            with self.assertRaisesRegex(ValueError, "complete stereo PCM frames"):
+                write_encoder_chunk(Encoder(), bytes([1, 2, 3]))
+        set_blocking.assert_not_called()
 
     def test_encoder_exit_is_reported_without_waiting_for_timeout(self):
         from playout import write_encoder_chunk
@@ -206,7 +250,7 @@ class PlayoutCommandTests(unittest.TestCase):
             def poll(self): return 1
         with patch("playout.os.set_blocking"):
             with self.assertRaises(BrokenPipeError):
-                write_encoder_chunk(Encoder(), b"pcm")
+                write_encoder_chunk(Encoder(), b"pcmx")
 
     def test_encoder_stall_configuration_bounds_are_validated(self):
         from playout import write_encoder_chunk
