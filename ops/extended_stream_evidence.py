@@ -96,7 +96,7 @@ def validate_extended_evidence(soak, listeners, audio, *, now=None,
         and math.isfinite(requested) and math.isfinite(decoded)
         and requested >= minimum_duration_seconds
         and decoded >= minimum_duration_seconds * 0.90
-        and decoded >= requested * 0.90
+        and decoded >= requested
         and isinstance(silence, (int, float)) and not isinstance(silence, bool)
         and math.isfinite(silence) and silence <= maximum_silence_seconds
         and isinstance(audio.get("connections"), int)
