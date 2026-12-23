@@ -31,7 +31,7 @@ class HostCapacityAuditTests(unittest.TestCase):
             storage = root / "storage"
             storage.mkdir()
             report = audit_host_capacity(
-                [storage], min_free_bytes=0, min_available_memory_bytes=3 * 1024,
+                [storage], min_free_bytes=0, min_available_memory_bytes=3 * 1024 * 1024,
                 meminfo_path=self._meminfo(root),
             )
         self.assertFalse(report["ready"])
