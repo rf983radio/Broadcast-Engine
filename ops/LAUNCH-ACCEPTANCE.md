@@ -58,7 +58,10 @@ registry for India (`IN`).
    news language. Empty feeds are allowed; endpoint failures or malformed data
    stop the sequence.
 6. Only after all four public-facing gates pass, run the full operational
-   acceptance. Its first local gate requires a synchronized host clock: systemd
+   acceptance. Its local readiness gate also requires storage headroom and
+   verified state/media recovery archives on filesystem devices separate from
+   their source data; same-device backup layouts are NO_GO for launch. Its first
+   local gate requires a synchronized host clock: systemd
    must report `NTPSynchronized=yes`, or chrony must report a normal leap status
    and an absolute measured offset within 0.5 seconds by default. It then checks
    host/runtime readiness, runtime rights enforcement, fresh state and media

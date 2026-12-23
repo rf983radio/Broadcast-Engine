@@ -15,7 +15,7 @@ sudo -u rf983 sh -c '. /etc/rf983/rf983.env; export STREAM_URL; python3 /opt/rf9
 The command combines ten fail-closed local and live gates. The host-clock check runs first; the public-stream release gate runs last and includes independent evidence checks, including the Part 5 full-catalogue content-governance audit:
 
 1. Host clock synchronization (`host_clock_sync_audit.py`): systemd must report `NTPSynchronized=yes`, or chrony must report a normal leap status and an absolute measured offset within 0.5 seconds by default. Missing, malformed or unsynchronized evidence fails closed. This check is read-only and never configures NTP or changes the clock.
-2. Local deployment and active systemd runtime readiness (`readiness_report.py --require-running`).
+2. Local deployment, active systemd runtime readiness, persistent-storage headroom, and strict state/media backup recovery audit. Launch acceptance explicitly enables the read-only storage and disaster-recovery audits and requires source and backup paths to be on separate filesystem devices. Missing directories, insufficient free space, invalid/stale archives, or an unverified/same-device backup layout fail closed.
 3. Runtime broadcast-rights enforcement: the playout unit must reference the configured private environment file, the gate must be explicitly enabled, and every enabled catalogue asset must have current broadcast permission for the configured territory.
 4. Freshness of exactly one engine-state and one media-library backup class; duplicate, unknown, missing or stale classes fail closed.
 5. Full isolated restore of the newest state/SQLite bundle into disposable temporary storage, followed by JSON structure, SQLite quick-check and owner-only permission verification.

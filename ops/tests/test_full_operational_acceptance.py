@@ -31,7 +31,16 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
             "RF983_MEDIA_BACKUP_DIR": str(self.media_backups),
             "RF983_OPERATOR_TOKEN": "x" * 48,
         }
-        self.readiness = lambda **kwargs: {"ready": True, "passed": 10, "failed": 0, "sections": {}}
+        self.readiness_arguments = {}
+        self.readiness = lambda **kwargs: (
+            self.readiness_arguments.update(kwargs) or {
+                "ready": True, "passed": 10, "failed": 0,
+                "sections": {
+                    "persistent_storage": {"ready": True, "checks": []},
+                    "disaster_recovery": {"ready": True, "checks": []},
+                },
+            }
+        )
         self.backups = lambda **kwargs: {
             "state": "healthy",
             "items": [{"kind": "engine_state", "status": "fresh"},
@@ -86,6 +95,55 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
         self.assertEqual(len(report["artifacts"]), 10)
         self.assertIn("state_recovery_drill", {item["name"] for item in report["artifacts"]})
 
+
+    def test_launch_readiness_requires_storage_and_separate_backup_filesystems(self):
+        result = self.run_gate()
+        self.assertEqual(result["decision"], "GO")
+        self.assertTrue(self.readiness_arguments["audit_storage"])
+        self.assertTrue(self.readiness_arguments["audit_disaster_recovery_enabled"])
+        self.assertTrue(self.readiness_arguments["require_separate_backup_filesystems"])
+        self.assertEqual(self.readiness_arguments["state_backup_directory"], self.state)
+        self.assertEqual(self.readiness_arguments["backup_directory"], self.media_backups)
+        self.assertEqual(self.readiness_arguments["storage_paths"]["media"], self.media)
+        self.assertEqual(self.readiness_arguments["process_env"]["RF983_MEDIA_ROOT"], str(self.media))
+        self.assertEqual(self.readiness_arguments["process_env"]["RF983_BACKUP_DIR"], str(self.state))
+        self.assertEqual(self.readiness_arguments["process_env"]["RF983_MEDIA_BACKUP_DIR"], str(self.media_backups))
+
+    def test_missing_disaster_recovery_evidence_blocks_public_release(self):
+        self.readiness = lambda **kwargs: {
+            "ready": True, "passed": 10, "failed": 0,
+            "sections": {"persistent_storage": {"ready": True, "checks": []}},
+        }
+        result = self.run_gate()
+        self.assertEqual(result["decision"], "NO_GO")
+        self.assertEqual(self.release.call_count, 0)
+        readiness_check = next(
+            item for item in result["checks"] if item["name"] == "host_runtime_readiness"
+        )
+        self.assertFalse(readiness_check["ok"])
+
+    def test_relative_backup_path_blocks_public_release(self):
+        self.env["RF983_BACKUP_DIR"] = "relative-backups"
+        result = self.run_gate()
+        self.assertEqual(result["decision"], "NO_GO")
+        self.assertEqual(self.release.call_count, 0)
+        readiness_check = next(
+            item for item in result["checks"] if item["name"] == "host_runtime_readiness"
+        )
+        self.assertFalse(readiness_check["ok"])
+
+    def test_same_filesystem_backup_evidence_blocks_public_release(self):
+        self.readiness = lambda **kwargs: {
+            "ready": False, "passed": 1, "failed": 1,
+            "sections": {
+                "persistent_storage": {"ready": True, "checks": []},
+                "disaster_recovery": {"ready": False, "decision": "NO_GO",
+                    "checks": [{"name": "state_backup_filesystem_separation", "ok": False}]},
+            },
+        }
+        result = self.run_gate()
+        self.assertEqual(result["decision"], "NO_GO")
+        self.assertEqual(self.release.call_count, 0)
 
     def test_unsynchronized_host_clock_blocks_public_release_checks(self):
         result = self.run_gate(clock_sync_fn=lambda: {
