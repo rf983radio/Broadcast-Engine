@@ -94,6 +94,8 @@ class WatchdogStatusTests(unittest.TestCase):
         self.assertFalse(read_status(traversal, now=self.now, max_age_seconds=120)["available"])
 
     def test_final_component_symlink_swap_is_rejected_at_open(self):
+        if os.name != "posix":
+            self.skipTest("descriptor-relative no-follow open requires POSIX")
         target = self.path.with_name("trusted.json")
         target.write_text(json.dumps(self.payload), encoding="utf-8")
         os.chmod(target, 0o600)
@@ -114,6 +116,8 @@ class WatchdogStatusTests(unittest.TestCase):
         self.assertFalse(result["available"])
 
     def test_insecure_mode_fails_closed(self):
+        if os.name != "posix":
+            self.skipTest("POSIX permission bits are unavailable")
         os.chmod(self.path, 0o644)
         self.assertFalse(read_status(self.path, now=self.now, max_age_seconds=120)["available"])
 
