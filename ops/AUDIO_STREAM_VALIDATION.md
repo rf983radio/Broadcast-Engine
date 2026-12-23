@@ -3,7 +3,7 @@
 ## FFmpeg audio decode probe
 
 `audio_stream_probe.py` makes a short, independent listener connection to the
-public HTTP(S) stream and asks FFmpeg to decode the received audio. This is a
+public HTTPS stream and asks FFmpeg to decode the received audio. This is a
 stronger acceptance check than an HTTP status or byte-count test: it requires
 an audio stream to be present, the decoder to exit successfully, and the
 decoded timeline to reach at least 90% of the requested sample window.
