@@ -113,6 +113,49 @@ class SelfHostedPreflightTests(unittest.TestCase):
             calls,
         )
 
+    def test_icecast_service_must_be_enabled_for_boot(self):
+        def active_but_disabled(args, **kwargs):
+            result = Mock()
+            result.returncode = 1 if args[1] == "is-enabled" else 0
+            result.stdout = result.stderr = ""
+            return result
+
+        report = run_preflight(
+            self.env, which=self.which, run=active_but_disabled,
+            python_version=(3, 12), is_dir=lambda path: True,
+            access=lambda path, mode: True,
+            disk_usage=lambda path: type("Usage", (), {"free": 2 * 1024 ** 3})(),
+        )
+        active = next(item for item in report["checks"]
+                      if item["name"] == "icecast_service")
+        enabled = next(item for item in report["checks"]
+                       if item["name"] == "icecast_service_enabled")
+        self.assertTrue(active["ok"])
+        self.assertFalse(enabled["ok"])
+        self.assertFalse(report["ready"])
+
+    def test_icecast_boot_enablement_uses_resolved_systemctl_binary(self):
+        calls = []
+
+        def custom_which(name):
+            return f"/srv/rf983/bin/{name}"
+
+        def recording_run(args, **kwargs):
+            calls.append(args)
+            return self.run(args, **kwargs)
+
+        report = run_preflight(
+            self.env, which=custom_which, run=recording_run,
+            python_version=(3, 12), is_dir=lambda path: True,
+            access=lambda path, mode: True,
+            disk_usage=lambda path: type("Usage", (), {"free": 2 * 1024 ** 3})(),
+        )
+        self.assertTrue(report["ready"])
+        self.assertIn(
+            ["/srv/rf983/bin/systemctl", "is-enabled", "--quiet", "icecast2"],
+            calls,
+        )
+
     def test_missing_icecast_service_fails(self):
         def stopped(args, **kwargs):
             result = Mock()
