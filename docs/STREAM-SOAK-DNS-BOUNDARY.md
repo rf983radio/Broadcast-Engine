@@ -26,3 +26,13 @@ not interpret this report as a complete SSRF or DNS-rebinding defence.
 
 This remains a transport-delivery check only. It does not decode audio,
 establish rights, verify editorial approval, or prove future uptime.
+
+## Regression command
+
+Run the focused suite with:
+
+```sh
+python -m unittest ops.tests.test_stream_soak_test -v
+```
+
+The repository-wide CI matrix remains the merge prerequisite; a focused run does not replace it.
