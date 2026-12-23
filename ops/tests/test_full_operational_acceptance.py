@@ -4,6 +4,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -65,7 +66,11 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
             api_get_fn=self.api,
             release_fn=self.release,
             runtime_rights_fn=self.runtime_rights,
-            clock_sync_fn=lambda: {"schema_version": 1, "ok": True, "checks": [{"name": "system_clock_synchronized", "ok": True}]},
+            clock_sync_fn=lambda: {
+                "schema_version": 1, "ok": True, "source": "timedatectl",
+                "generated_at": datetime.now(timezone.utc).isoformat(),
+                "checks": [{"name": "system_clock_synchronized", "ok": True}],
+            },
             watchdog_status_fn=self.watchdog_status,
         )
         args.update(overrides)
@@ -84,7 +89,8 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
 
     def test_unsynchronized_host_clock_blocks_public_release_checks(self):
         result = self.run_gate(clock_sync_fn=lambda: {
-            "schema_version": 1, "ok": False,
+            "schema_version": 1, "ok": False, "source": "timedatectl",
+            "generated_at": datetime.now(timezone.utc).isoformat(),
             "checks": [{"name": "system_clock_synchronized", "ok": False,
                         "detail": "system clock is not synchronized"}],
         })
@@ -102,6 +108,52 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
         self.assertEqual(self.release.call_count, 0)
         check = next(x for x in result["checks"] if x["name"] == "host_clock_synchronization")
         self.assertFalse(check["ok"])
+
+    def test_stale_clock_evidence_blocks_public_release_checks(self):
+        report = {
+            "schema_version": 1, "ok": True, "source": "timedatectl",
+            "generated_at": (datetime.now(timezone.utc) - timedelta(minutes=2)).isoformat(),
+            "checks": [{"name": "system_clock_synchronized", "ok": True}],
+        }
+        result = self.run_gate(clock_sync_fn=lambda: report)
+        self.assertEqual(result["decision"], "NO_GO")
+        self.assertEqual(self.release.call_count, 0)
+        self.assertFalse(next(x for x in result["checks"] if x["name"] == "host_clock_synchronization")["ok"])
+
+    def test_future_dated_clock_evidence_blocks_public_release_checks(self):
+        report = {
+            "schema_version": 1, "ok": True, "source": "timedatectl",
+            "generated_at": (datetime.now(timezone.utc) + timedelta(minutes=1)).isoformat(),
+            "checks": [{"name": "system_clock_synchronized", "ok": True}],
+        }
+        result = self.run_gate(clock_sync_fn=lambda: report)
+        self.assertEqual(result["decision"], "NO_GO")
+        self.assertEqual(self.release.call_count, 0)
+
+    def test_naive_or_missing_clock_timestamp_blocks_public_release_checks(self):
+        base = {
+            "schema_version": 1, "ok": True, "source": "timedatectl",
+            "checks": [{"name": "system_clock_synchronized", "ok": True}],
+        }
+        cases = (
+            {**base, "generated_at": datetime.now().replace(tzinfo=None).isoformat()},
+            dict(base),
+        )
+        for report in cases:
+            with self.subTest(report=report):
+                result = self.run_gate(clock_sync_fn=lambda report=report: report)
+                self.assertEqual(result["decision"], "NO_GO")
+                self.assertEqual(self.release.call_count, 0)
+
+    def test_clock_report_source_and_check_contract_must_match(self):
+        report = {
+            "schema_version": 1, "ok": True, "source": "chrony",
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "checks": [{"name": "system_clock_synchronized", "ok": True}],
+        }
+        result = self.run_gate(clock_sync_fn=lambda: report)
+        self.assertEqual(result["decision"], "NO_GO")
+        self.assertEqual(self.release.call_count, 0)
 
     def test_non_finite_watchdog_evidence_fails_closed(self):
         invalid = {
