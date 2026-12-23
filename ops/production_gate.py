@@ -228,7 +228,13 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
                 isinstance(value, str)
                 and value == value.strip().lower()
                 and (
-                    bool(re.fullmatch(r"audio/[a-z0-9!#(value.startswith("audio/") and len(value) > len("audio/"))^_.+-]+", value))
+                    (
+                        value.startswith("audio/")
+                        and re.fullmatch(
+                            r"[a-z0-9][a-z0-9.+_-]*/[a-z0-9][a-z0-9.+_-]*",
+                            value,
+                        ) is not None
+                    )
                     or value in accepted_application_types
                 )
                 for value in content_types
