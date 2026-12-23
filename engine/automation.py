@@ -123,6 +123,9 @@ class AutomationStore:
             CREATE INDEX IF NOT EXISTS idx_programmes_time ON programmes(start_at,end_at);
             CREATE INDEX IF NOT EXISTS idx_news_time ON news(start_at);
             CREATE INDEX IF NOT EXISTS idx_history_track_time ON play_history(track_id,played_at);
+            CREATE TABLE IF NOT EXISTS intro_slot_history(
+              slot_key TEXT PRIMARY KEY, completed_at TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS operator_audit(
               id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL,
               action TEXT NOT NULL, resource TEXT NOT NULL, resource_id TEXT NOT NULL,
@@ -305,6 +308,67 @@ class AutomationStore:
                     playlist_id=item["playlist_id"]))
         # News wins over programme; programme wins over ordinary rotation.
         return sorted(result, key=lambda item: ({"news": 0, "programme": 1}.get(item.kind, 2), item.start_at))
+
+    def intro_decision(self, at: datetime, relative_path: str | None) -> PlayDecision | None:
+        """Return the latest due :15/:45 IST intro slot after any active news."""
+        if at.tzinfo is None:
+            raise AutomationError("intro scheduler time must be timezone-aware")
+        if not relative_path:
+            return None
+        if any(item.kind == "news" for item in self.due_items(at)):
+            return None
+        media = self.resolve_media(relative_path)
+        local = at.astimezone(ZoneInfo("Asia/Kolkata"))
+        if local.minute >= 45:
+            slot = local.replace(minute=45, second=0, microsecond=0)
+        elif local.minute >= 15:
+            slot = local.replace(minute=15, second=0, microsecond=0)
+        else:
+            previous_hour = local - timedelta(hours=1)
+            slot = previous_hour.replace(minute=45, second=0, microsecond=0)
+        slot_key = slot.isoformat()
+        slot_utc = slot.astimezone(timezone.utc)
+        now_utc = at.astimezone(timezone.utc)
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT slot_key FROM intro_slot_history ORDER BY slot_key DESC LIMIT 1"
+            ).fetchone()
+            news_rows = db.execute(
+                "SELECT start_at FROM news WHERE enabled=1"
+            ).fetchall()
+        if row is not None and slot <= datetime.fromisoformat(row["slot_key"]):
+            return None
+        # A later news bulletin supersedes an intro slot that was already
+        # missed. A bulletin that began before the intro slot may delay it;
+        # after that bulletin ends, the pending intro can still play.
+        for news_row in news_rows:
+            news_start = datetime.fromisoformat(news_row["start_at"])
+            news_start_utc = news_start.astimezone(timezone.utc)
+            if slot_utc < news_start_utc <= now_utc:
+                return None
+        return PlayDecision(
+            item_id=slot_key, kind="intro", title="RF983 Station Intro",
+            media_path=str(media.relative_to(self.media_root)),
+            reason="fixed :15/:45 Asia/Kolkata station identity slot",
+            scheduled_item_id=slot_key,
+        )
+
+    def record_intro_slot(self, slot_key: str, completed_at: datetime | None = None) -> None:
+        """Persist a successfully completed :15/:45 intro slot exactly once."""
+        try:
+            slot = datetime.fromisoformat(slot_key)
+        except (TypeError, ValueError) as exc:
+            raise AutomationError("intro slot key must be an ISO timestamp") from exc
+        local_slot = slot.astimezone(ZoneInfo("Asia/Kolkata")) if slot.tzinfo else None
+        if (local_slot is None or local_slot.minute not in (15, 45)
+                or local_slot.second != 0 or local_slot.microsecond != 0):
+            raise AutomationError("intro slot key must be a timezone-aware :15 or :45 boundary")
+        when = completed_at or datetime.now(timezone.utc)
+        if when.tzinfo is None:
+            raise AutomationError("intro completion timestamp must be timezone-aware")
+        with self._connect() as db:
+            db.execute("INSERT OR IGNORE INTO intro_slot_history(slot_key,completed_at) VALUES(?,?)",
+                       (slot.isoformat(), when.astimezone(timezone.utc).isoformat()))
 
     def record_play(self, track_id: str, played_at: datetime | None = None) -> None:
         when = (played_at or datetime.now(timezone.utc))

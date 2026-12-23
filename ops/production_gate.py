@@ -123,7 +123,7 @@ def _count(value: Any, label: str) -> int:
 
 
 def _audio_media_type(value: Any) -> bool:
-    """Accept only normalized audio subtypes or the documented Ogg/octet types."""
+    """Accept only normalized audio subtypes or documented application audio types."""
     if not isinstance(value, str) or value != value.strip().lower():
         return False
     if value in {"application/ogg", "application/x-ogg", "application/octet-stream"}:

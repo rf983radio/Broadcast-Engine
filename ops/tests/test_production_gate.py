@@ -158,7 +158,10 @@ class ProductionGateTests(unittest.TestCase):
         self.assertFalse(self.evaluate()["checks"][2]["ok"])
 
     def test_soak_media_type_must_be_normalized(self):
-        for content_type in ("Audio/MPEG", " audio/mpeg", "audio/mpeg "):
+        for content_type in (
+            "Audio/MPEG", " audio/mpeg", "audio/mpeg ",
+            "audio/", "audio /mpeg", "/mpeg", "audio/mpeg junk",
+        ):
             with self.subTest(content_type=content_type):
                 self.evidence["soak"]["content_type"] = content_type
                 self.assertFalse(self.evaluate()["checks"][2]["ok"])
@@ -166,7 +169,8 @@ class ProductionGateTests(unittest.TestCase):
     def test_soak_rejects_malformed_or_parameterized_audio_media_types(self):
         for content_type in (
             "audio/../mpeg", "audio//mpeg", "audio/mpeg/extra",
-            "audio/mpeg; charset=utf-8", "audio/☃", "application/ogg; charset=utf-8",
+            "audio/mpeg; charset=utf-8", "audio/☃",
+            "application/ogg; charset=utf-8",
         ):
             with self.subTest(content_type=content_type):
                 self.evidence["soak"]["content_type"] = content_type
@@ -366,14 +370,6 @@ class ProductionGateTests(unittest.TestCase):
             [" audio/mpeg"],
             ["audio/mpeg", "audio/mpeg"],
             ["audio/mpeg", None],
-            ["audio/mpeg", {}],
-            ["audio/mpeg", []],
-            ["audio/../mpeg"],
-            ["audio//mpeg"],
-            ["audio/mpeg/extra"],
-            ["audio/mpeg; charset=utf-8"],
-            ["audio/☃"],
-            ["application/ogg; charset=utf-8"],
             ["audio/mpeg", {}],
             ["audio/mpeg", []],
             ["audio//mpeg"],

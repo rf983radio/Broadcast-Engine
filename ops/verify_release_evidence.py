@@ -257,7 +257,8 @@ def verify_bundle(directory: Path) -> dict:
         ):
             raise EvidenceError(
                 "decision report must use schema 3, a consistent decision flag, "
-                "and exactly nine uniquely named boolean release checks"
+                "and exactly nine uniquely named boolean release checks; "
+                "a GO decision requires nine passing release checks"
             )
 
         all_checks_pass = all(check["ok"] is True for check in checks)
