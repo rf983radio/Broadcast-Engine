@@ -178,7 +178,8 @@ def run_launch_acceptance(
     public_stream_url = environment.get("RF983_PUBLIC_STREAM_URL", "")
     public_api_base_url = environment.get("RF983_PUBLIC_API_BASE_URL", "")
     legacy_stream_url = environment.get("STREAM_URL", "")
-    expected_website_revision = environment.get("RF983_EXPECTED_WEBSITE_SOURCE_REVISION", "").strip()
+    expected_website_revision_value = environment.get("RF983_EXPECTED_WEBSITE_SOURCE_REVISION", "")
+    expected_website_revision = expected_website_revision_value.strip() if isinstance(expected_website_revision_value, str) else ""
     stream_config_error = (
         not isinstance(public_stream_url, str) or not public_stream_url.strip()
         or not isinstance(public_api_base_url, str) or not public_api_base_url.strip()
