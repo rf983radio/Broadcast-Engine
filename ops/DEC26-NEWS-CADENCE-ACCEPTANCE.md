@@ -19,6 +19,22 @@ The interval is half-open: the `--from` instant is included and `--to` is exclud
 
 The database is opened in SQLite read-only mode. Its file identity, size and change timestamps are checked before and after the read; if the database is replaced or changes during the audit, the result is NO-GO. A missing, symlinked or non-regular database is rejected. The tool does not initialise tables, write evidence, edit schedules, or touch playout. Its JSON output contains schedule IDs and timing metadata, not media paths.
 
+## Mandatory Part 5 integration
+
+The Part 5 readiness command now runs this read-only cadence audit as a mandatory
+check. Configure the exact launch window in the operator environment before
+running `ops/part5_launch_readiness.py`:
+
+```sh
+export RF983_NEWS_CADENCE_FROM='2026-12-26T18:00:00+05:30'
+export RF983_NEWS_CADENCE_TO='2026-12-27T00:00:00+05:30'
+export RF983_NEWS_CADENCE_TIMEZONE='Asia/Kolkata'
+```
+
+If either boundary or the timezone is missing, the Part 5 report is NO-GO.
+The audit reads the existing automation database in read-only mode. It does not
+create or repair schedule rows. A Part 5 pass still does not authorise broadcast.
+
 ## Example for launch night
 
 For a 6 PM to midnight rehearsal, expected bulletin starts are 18:00, 18:30, 19:00, 19:30, 20:00, 20:30, 21:00, 21:30, 22:00, 22:30, 23:00 and 23:30 IST. Change the window only to the exact operating period being reviewed.
