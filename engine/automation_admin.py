@@ -180,10 +180,22 @@ def update_news(store: AutomationStore, item_id: str, changes: dict[str, Any]) -
         media = store.resolve_media(values.get("path", values["media_path"]))
         start = parse_time(values["start_at"])
         duration = values["duration_seconds"]
-        if isinstance(duration, bool) or not isinstance(duration, int) or duration <= 0:
-            raise AutomationError("duration_seconds must be a positive integer")
+        slot_key = store.news_slot_key(start, duration)
         if not isinstance(values["enabled"], (bool, int)) or values["enabled"] not in (0, 1, False, True):
             raise AutomationError("enabled must be a boolean")
+        if bool(values["enabled"]):
+            for existing in db.execute(
+                "SELECT id,start_at,duration_seconds FROM news WHERE enabled=1 AND id<>?",
+                (item_id,),
+            ):
+                try:
+                    existing_key = store.news_slot_key(
+                        parse_time(existing["start_at"]), existing["duration_seconds"]
+                    )
+                except (AutomationError, TypeError, ValueError):
+                    continue
+                if existing_key == slot_key:
+                    raise AutomationError("a Malayalam bulletin is already scheduled for this 30-minute slot")
         db.execute(
             "UPDATE news SET title=?,media_path=?,language='ml',start_at=?,duration_seconds=?,enabled=? WHERE id=?",
             (values["title"], str(media.relative_to(store.media_root)), start.isoformat(),
