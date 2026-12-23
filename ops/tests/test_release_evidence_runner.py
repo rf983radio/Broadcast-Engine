@@ -248,7 +248,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                     run_release_checks(stream_url="https://radio.rf983.in/stream", media_root=media,
                         output_dir=Path(root) / "out", audio_seconds=86366, env=_release_env(root))
 
-    def test_runs_all_nine_producers_and_verifier_accepts_the_exact_bundle(self):
+    def test_runs_all_ten_artifacts_and_verifier_accepts_the_exact_bundle(self):
         with tempfile.TemporaryDirectory() as root:
             media = Path(root) / "media"; media.mkdir(); output = Path(root) / "evidence"
             def fake(command, env, timeout, stdout=None):
@@ -303,6 +303,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             self.assertTrue(verified["ok"])
             self.assertEqual(len(verified["verified_files"]), 10)
             self.assertIn("content_governance", verified["verified_files"])
+            self.assertIn("part5", verified["verified_files"])
             audio_call = next(call.args[0] for call in call.call_args_list if Path(call.args[0][1]).name == "audio_stream_probe.py")
             gate_call = next(call.args[0] for call in call.call_args_list if Path(call.args[0][1]).name == "production_gate.py")
             self.assertEqual(audio_call[audio_call.index("--max-silence-seconds") + 1], "3")

@@ -4,9 +4,11 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import verify_release_evidence
 from verify_release_evidence import EvidenceError, verify_bundle
 
 
@@ -29,7 +31,9 @@ ARTIFACTS = (
 class VerifyReleaseEvidenceTests(unittest.TestCase):
     def _bundle(self, root: Path) -> Path:
         directory = root / "run"
-        directory.mkdir()
+        directory.mkdir(mode=0o700)
+        if os.name == "posix":
+            directory.chmod(0o700)
         payloads = {
             name: {"ok": True} for name in ARTIFACTS if name != "decision"
         }
@@ -41,6 +45,8 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
         for name, payload in payloads.items():
             raw = (json.dumps(payload, sort_keys=True) + "\n").encode()
             (directory / f"{name}.json").write_bytes(raw)
+            if os.name == "posix":
+                (directory / f"{name}.json").chmod(0o600)
             artifacts.append({
                 "name": name, "bytes": len(raw),
                 "sha256": hashlib.sha256(raw).hexdigest(),
@@ -51,6 +57,8 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
             "artifacts": artifacts,
         }
         (directory / "integrity-manifest.json").write_text(json.dumps(manifest))
+        if os.name == "posix":
+            (directory / "integrity-manifest.json").chmod(0o600)
         return directory
 
     def _rewrite_decision(self, directory: Path, decision: dict, *, gate_code=0,
@@ -72,12 +80,13 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
                 item["sha256"] = hashlib.sha256(raw).hexdigest()
         manifest_path.write_text(json.dumps(manifest))
 
-    def test_verifies_exact_runner_bundle_including_content_governance(self):
+    def test_verifies_exact_runner_bundle_including_part5_content_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:
             result = verify_bundle(self._bundle(Path(tmp)))
             self.assertTrue(result["ok"])
             self.assertEqual(len(result["verified_files"]), 10)
             self.assertIn("content_governance", result["verified_files"])
+            self.assertIn("part5", result["verified_files"])
 
     def test_detects_modified_report(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -91,6 +100,13 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             directory = self._bundle(Path(tmp))
             (directory / "content_governance.json").unlink()
+            with self.assertRaisesRegex(EvidenceError, "cannot safely open"):
+                verify_bundle(directory)
+
+    def test_rejects_missing_part5_evidence_artifact(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = self._bundle(Path(tmp))
+            (directory / "part5.json").unlink()
             with self.assertRaisesRegex(EvidenceError, "cannot safely open"):
                 verify_bundle(directory)
 
@@ -136,7 +152,7 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
             directory = self._bundle(root)
             alias = root / "alias"
             alias.symlink_to(directory, target_is_directory=True)
-            with self.assertRaisesRegex(EvidenceError, "symbolic link"):
+            with self.assertRaisesRegex(EvidenceError, "safely open evidence directory"):
                 verify_bundle(alias)
 
     def test_rejects_oversized_manifest(self):
@@ -184,30 +200,7 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
             with self.assertRaisesRegex(EvidenceError, "producer exit statuses"):
                 verify_bundle(directory)
 
-    def test_rejects_go_when_part5_required_check_is_missing(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            directory = self._bundle(Path(tmp))
-            decision = json.loads((directory / "decision.json").read_text())
-            decision["checks"] = [
-                check for check in decision["checks"]
-                if check["name"] != "part5_content_evidence_clearance"
-            ]
-            self._rewrite_decision(directory, decision)
-            with self.assertRaisesRegex(EvidenceError, "exactly nine"):
-                verify_bundle(directory)
-
-    def test_rejects_go_when_part5_required_check_failed(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            directory = self._bundle(Path(tmp))
-            decision = json.loads((directory / "decision.json").read_text())
-            for check in decision["checks"]:
-                if check["name"] == "part5_content_evidence_clearance":
-                    check["ok"] = False
-            self._rewrite_decision(directory, decision)
-            with self.assertRaisesRegex(EvidenceError, "exactly nine"):
-                verify_bundle(directory)
-
-    def test_rejects_go_when_part5_producer_failed(self):
+    def test_rejects_go_when_part5_evidence_producer_failed(self):
         with tempfile.TemporaryDirectory() as tmp:
             directory = self._bundle(Path(tmp))
             decision = json.loads((directory / "decision.json").read_text())
@@ -233,6 +226,54 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
             self._rewrite_decision(directory, decision, gate_code=0)
             with self.assertRaisesRegex(EvidenceError, "non-GO decision"):
                 verify_bundle(directory)
+
+    def test_rejects_group_or_world_accessible_evidence_directory(self):
+        if os.name != "posix":
+            self.skipTest("POSIX permissions")
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = self._bundle(Path(tmp))
+            directory.chmod(0o755)
+            with self.assertRaisesRegex(EvidenceError, "owner-only"):
+                verify_bundle(directory)
+
+    def test_rejects_group_or_world_accessible_evidence_file(self):
+        if os.name != "posix":
+            self.skipTest("POSIX permissions")
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = self._bundle(Path(tmp))
+            (directory / "part5.json").chmod(0o644)
+            with self.assertRaisesRegex(EvidenceError, "owner-only"):
+                verify_bundle(directory)
+
+    def test_rejects_hard_linked_evidence_artifact(self):
+        if os.name != "posix":
+            self.skipTest("POSIX hard-link semantics")
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = self._bundle(Path(tmp))
+            os.link(directory / "part5.json", directory / "part5-copy.json")
+            with self.assertRaisesRegex(EvidenceError, "hard-linked"):
+                verify_bundle(directory)
+
+    def test_detects_evidence_directory_replacement_after_open(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            directory = self._bundle(root)
+            replacement = root / "replacement"
+            replacement.mkdir(mode=0o700)
+            original_open = verify_release_evidence._open_evidence_directory
+
+            def open_then_swap(path):
+                descriptor = original_open(path)
+                moved = root / "original"
+                path.rename(moved)
+                path.symlink_to(replacement, target_is_directory=True)
+                return descriptor
+
+            with patch.object(
+                verify_release_evidence, "_open_evidence_directory", side_effect=open_then_swap
+            ):
+                with self.assertRaisesRegex(EvidenceError, "changed during verification"):
+                    verify_bundle(directory)
 
 
 if __name__ == "__main__":
