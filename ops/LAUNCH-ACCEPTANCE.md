@@ -58,10 +58,7 @@ registry for India (`IN`).
    news language. Empty feeds are allowed; endpoint failures or malformed data
    stop the sequence.
 6. Only after all four public-facing gates pass, run the full operational
-   acceptance. Its local readiness gate also requires storage headroom and
-   verified state/media recovery archives on filesystem devices separate from
-   their source data; same-device backup layouts are NO_GO for launch. Its first
-   local gate requires a synchronized host clock: systemd
+   acceptance. Its first local gate requires a synchronized host clock: systemd
    must report `NTPSynchronized=yes`, or chrony must report a normal leap status
    and an absolute measured offset within 0.5 seconds by default. It then checks
    host/runtime readiness, runtime rights enforcement, fresh state and media
@@ -145,11 +142,20 @@ or public-stream release checks. The required check is named
 normal leap status plus an absolute measured offset no greater than the
 configured threshold (0.5 seconds by default). If neither supported interface
 proves synchronization, or the audit raises an error, acceptance is NO_GO and
-the public-stream release checks are not run. The evidence must identify the
-supported source, contain the exact source-specific check names, and include
-a timezone-aware generation timestamp no more than 30 seconds old (with at
-most five seconds of future clock skew). Missing, naive, stale, future-dated,
-or source/check-mismatched evidence is rejected. See
+the public-stream release checks are not run. See
 [HOST-CLOCK-SYNCHRONIZATION.md](HOST-CLOCK-SYNCHRONIZATION.md) for the read-only
 audit contract and threshold override. This is a point-in-time gate; it does
 not configure NTP or guarantee future synchronization.
+
+
+## Per-gate evidence freshness (26 December release control)
+
+Every detailed section in the five-gate report carries its own timezone-aware
+`checked_at` timestamp. The launch-day verifier validates each timestamp
+against the same maximum evidence age and future-clock tolerance as the bundle
+timestamp. A fresh wrapper timestamp cannot make an older website, API, content
+or operational check appear current. Timestamps are captured when each gate
+finishes, not retroactively copied from the final bundle timestamp. Missing,
+malformed, stale or future-dated section timestamps are NO_GO. A passing
+freshness verifier validates the supplied evidence only; it never substitutes
+for running the underlying probes or obtaining the required human sign-offs.

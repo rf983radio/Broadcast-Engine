@@ -18,13 +18,24 @@ The default maximum evidence age is two hours. The report timestamp must include
 
 - Supported launch-acceptance schema version.
 - Fresh, timezone-aware report timestamp.
-- Exactly three expected top-level checks: static deployed website, live public website reachability and full operational acceptance.
+- Exactly five expected top-level checks: static deployed website, live public website reachability, public live API contract, public schedule/Malayalam-news feed contract and full operational acceptance.
 - Recomputed summary counts and GO/NO_GO consistency.
-- Detailed static website, live website and operational report summaries agree with the top-level checks.
-- A skipped operational acceptance can never produce GO.
+- Detailed static website, live website, public API, public content-feed and operational report summaries agree with the top-level checks.
+- A skipped static website, live website, public API, public content-feed or operational check can never produce GO.
 
 The output is deliberately redacted. It contains the decision, evidence age and one summary check, not private paths, URLs, credentials or raw operational reports. Exit status `0` is GO, `1` is NO_GO or invalid evidence.
 
 ## Safety and limitations
 
 This command reads one existing report. It does not rerun website, host, backup, rights, listener or audio probes; start/restart/configure services; modify files; or contact external services. A GO means only that the supplied acceptance report is fresh and internally consistent. It does not establish report authenticity, ongoing health after the report timestamp, or a successful launch. Run the full launch acceptance against the actual deployed site, actual RF983-controlled host, cleared media and public listener first. Never manufacture or edit a report to obtain GO.
+
+
+## Five-gate report contract
+
+The launch runner emits five top-level decisions. The freshness verifier requires
+all five names exactly once and cross-checks each one against its corresponding
+detailed evidence section. The verifier rejects old three-check reports,
+missing/unknown/duplicate names, contradictory summaries, malformed detailed
+reports and any skipped prerequisite. Public API and schedule/news feed
+contracts are first-class launch prerequisites, not implied by the website
+reachability check.
