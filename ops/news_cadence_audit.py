@@ -12,6 +12,7 @@ from urllib.parse import quote
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 INTERVAL_MINUTES = 30
+BULLETIN_DURATION_SECONDS = 600
 MAX_WINDOW = timedelta(days=7)
 STATION_TIMEZONE = "Asia/Kolkata"
 
@@ -38,7 +39,7 @@ def audit_news_cadence(
     end_at: str,
     station_timezone: str = STATION_TIMEZONE,
 ) -> dict:
-    """Require exactly one enabled Malayalam bulletin at every half-hour slot.
+    """Require one enabled 10-minute Malayalam bulletin at every half-hour slot.
 
     The interval is half-open [start_at, end_at). Slots are evaluated in the
     station's IANA timezone; stored timestamps are compared as absolute instants.
@@ -126,6 +127,13 @@ def audit_news_cadence(
         if slot not in by_slot:
             findings.append({"code": "bulletin_outside_expected_slot", "news_id": news_id})
             continue
+        if duration != BULLETIN_DURATION_SECONDS:
+            findings.append({
+                "code": "bulletin_duration_mismatch",
+                "news_id": news_id,
+                "expected_duration_seconds": BULLETIN_DURATION_SECONDS,
+                "duration_seconds": duration,
+            })
         if duration > INTERVAL_MINUTES * 60:
             findings.append({"code": "bulletin_exceeds_cadence_interval",
                              "news_id": news_id, "duration_seconds": duration})
@@ -154,8 +162,10 @@ def audit_news_cadence(
         "schema_version": 1,
         "ok": not findings,
         "decision": "GO" if not findings else "NO_GO",
-        "policy": {"interval_minutes": INTERVAL_MINUTES, "language": "ml",
-                   "station_timezone": station_timezone, "window": "[start_at, end_at)"},
+        "policy": {"interval_minutes": INTERVAL_MINUTES,
+                   "bulletin_duration_seconds": BULLETIN_DURATION_SECONDS,
+                   "language": "ml", "station_timezone": station_timezone,
+                   "window": "[start_at, end_at)"},
         "range": {"from": start.isoformat(), "to": end.isoformat()},
         "checked_at": datetime.now(timezone.utc).isoformat(),
         "summary": {"expected_slots": len(slots), "scheduled_slots": len(scheduled),
@@ -217,8 +227,7 @@ def run_audit(database: str | Path, start_at: str, end_at: str,
         return {"ok": False, "decision": "NO_GO", "error": "automation_database_read_failed"}
 
     after = _database_fingerprint(path)
-    if after is None or after != before:
-        return {
+    if after is None or after != before:        return {
             "ok": False, "decision": "NO_GO",
             "error": "automation_database_changed_during_audit",
         }
