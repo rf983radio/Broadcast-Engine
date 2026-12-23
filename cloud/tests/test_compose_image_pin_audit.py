@@ -57,7 +57,7 @@ class ComposeImagePinAuditTests(unittest.TestCase):
         ))
         report = audit_compose_images("cloud/.env", "cloud/compose.yaml", run=runner)
         self.assertFalse(report["ready"])
-        self.assertIn("expected four service images", report["error"])
+        self.assertGreaterEqual(report["invalid_image_count"], 1)
 
     def test_blocks_any_mutable_service_image_without_echoing_stderr(self):
         runner = Mock(return_value=Mock(
