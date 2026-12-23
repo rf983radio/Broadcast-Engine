@@ -57,3 +57,12 @@ The script is suitable for a host-local systemd timer, but installation and time
 ## Release boundary
 
 A passing daily report is not whole-project launch approval, not proof of a running Icecast source, and not proof of decoded public audio. Parts 1–6 integration, target-host security review, independent listener verification and explicit project approval remain mandatory. Live broadcasting must remain disabled until those release gates are complete.
+
+
+## News schedule-to-approval binding (26 December release control)
+
+The daily operations audit now cross-checks every enabled operational news row against its Part 5 news_items, content_assets, and news_sources governance records. It is a release blocker if the operational start or duration differs from the exact approved UTC window, if the public title or media path differs from the reviewed headline/asset, or if the record lacks editorial approval, a timestamped editorial review, an independent human audio reviewer, a verified enabled source, a current source review, source publication/retrieval chronology, or an approval expiry covering the scheduled slot.
+
+This check is deliberately read-only. It does not change a news slot, approve content, or choose a replacement. Operators must correct the schedule or return the item to human review and approval. A mismatch is NO_GO, not an automatic adjustment.
+
+The check verifies that the operational slot matches the governance record; it does not itself prove the legal sufficiency of source permissions or the accuracy of Malayalam reporting. The separate Part 5 evidence-provenance, rights, editorial, audio and whole-project launch gates remain mandatory.
