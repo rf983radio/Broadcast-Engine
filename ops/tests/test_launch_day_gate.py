@@ -72,6 +72,12 @@ class LaunchDayGateTests(unittest.TestCase):
         result = validate_launch_report(launch_report(operational=False), now=NOW)
         self.assertEqual(result["decision"], "NO_GO")
 
+    def test_skipped_static_website_gate_cannot_pass(self):
+        report = launch_report(website=False)
+        report["website_deployment"]["skipped"] = True
+        result = validate_launch_report(report, now=NOW)
+        self.assertEqual(result["decision"], "NO_GO")
+
     def test_skipped_live_website_gate_cannot_pass(self):
         report = launch_report(live=False)
         report["public_website_live"]["skipped"] = True
