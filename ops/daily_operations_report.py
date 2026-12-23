@@ -102,6 +102,12 @@ def audit_schedule(database: str | Path, media_root: str | Path,
                 raise ValueError("news_media_missing_or_empty")
         except (ValueError, OSError, TypeError) as exc:
             failures.append({"id": row["id"], "reason": str(exc)})
+    approval_binding = audit_news_schedule_approval_binding(db_path, news, now)
+    failures.extend({"id": item.get("id"), "reason": reason}
+                    for item in approval_binding.get("failures", [])
+                    for reason in item.get("reason_codes", [item.get("reason", "news_approval_binding_failed")]))
+    if approval_binding.get("ok") is not True and approval_binding.get("failures") is None:
+        failures.append({"id": None, "reason": approval_binding.get("error", "news_approval_binding_failed")})
     # A single-station playout cannot execute two enabled programme windows
     # simultaneously. Keep detailed overlap evidence, but make every unresolved
     # overlap a release-blocking schedule failure.
@@ -116,10 +122,112 @@ def audit_schedule(database: str | Path, media_root: str | Path,
         "enabled_news_items": len(news),
         "failures": failures,
         "overlaps": overlaps,
+        "news_approval_binding": approval_binding,
         "warnings": [item["detail"] for item in overlaps],
         "scope": "read-only schedule structure and news media-path check; unresolved programme overlaps block daily readiness",
     }
 
+
+
+def audit_news_schedule_approval_binding(database: str | Path,
+                                         operational_news: list[sqlite3.Row],
+                                         checked_at: datetime) -> dict:
+    """Require each enabled operational news slot to match its reviewed governance approval."""
+    if not operational_news:
+        return {"ok": True, "checked": 0, "failures": [],
+                "scope": "no enabled operational news slots"}
+    db_path = Path(database)
+    failures = []
+    try:
+        uri = db_path.resolve().as_uri() + "?mode=ro"
+        with sqlite3.connect(uri, uri=True, timeout=5) as db:
+            db.row_factory = sqlite3.Row
+            tables = {row[0] for row in db.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'")}
+            required = {"news_items", "content_assets", "news_sources"}
+            if not required.issubset(tables):
+                return {"ok": False, "checked": 0,
+                        "error": "news_governance_schedule_schema_unavailable",
+                        "failures": [{"reason": "news_governance_schedule_schema_unavailable"}]}
+            records = {}
+            for item in operational_news:
+                record = db.execute("""SELECT n.news_id,n.headline_ml,n.source_published_at,
+                    n.retrieved_at,n.editorial_status,n.editor,n.editorially_verified_at,
+                    n.audio_reviewed,n.audio_reviewer,n.scheduled_start,n.scheduled_end,
+                    n.expires_at,n.asset_id,a.media_path,s.identity_verified,s.enabled,
+                    s.reuse_basis,s.review_expires_at
+                    FROM news_items n
+                    JOIN content_assets a ON a.asset_id=n.asset_id
+                    JOIN news_sources s ON s.source_id=n.source_id
+                    WHERE n.news_id=?""", (item["id"],)).fetchone()
+                records[item["id"]] = record
+    except (sqlite3.Error, OSError):
+        return {"ok": False, "checked": 0,
+                "error": "news_governance_schedule_read_failed",
+                "failures": [{"reason": "news_governance_schedule_read_failed"}]}
+
+    for item in operational_news:
+        record = records.get(item["id"])
+        reasons = []
+        if record is None:
+            reasons.append("news_governance_approval_missing")
+        else:
+            try:
+                operational_start = _aware(item["start_at"], "news_start")
+                operational_end = operational_start.timestamp() + item["duration_seconds"]
+                approved_start = _aware(record["scheduled_start"], "approved_news_start")
+                approved_end = _aware(record["scheduled_end"], "approved_news_end")
+                if approved_start != operational_start:
+                    reasons.append("operational_news_start_differs_from_approved_window")
+                if approved_end.timestamp() != operational_end:
+                    reasons.append("operational_news_duration_differs_from_approved_window")
+                if record["media_path"] != item["media_path"]:
+                    reasons.append("operational_news_media_differs_from_approved_asset")
+                if item["title"] != record["headline_ml"]:
+                    reasons.append("operational_news_headline_differs_from_reviewed_headline")
+                if item["language"] != "ml":
+                    reasons.append("operational_news_language_must_be_ml")
+                if record["editorial_status"] != "approved" or not record["editor"]:
+                    reasons.append("news_editorial_approval_missing")
+                if not record["editorially_verified_at"]:
+                    reasons.append("news_editorial_review_timestamp_missing")
+                else:
+                    reviewed = _aware(record["editorially_verified_at"], "editorial_review")
+                    if reviewed > checked_at:
+                        reasons.append("news_editorial_review_timestamp_in_future")
+                if record["audio_reviewed"] != 1 or not record["audio_reviewer"]:
+                    reasons.append("news_human_audio_review_missing")
+                elif record["editor"] and record["editor"].casefold() == record["audio_reviewer"].casefold():
+                    reasons.append("news_editor_and_audio_reviewer_must_be_independent")
+                if record["identity_verified"] != 1 or record["enabled"] != 1:
+                    reasons.append("news_source_not_verified_or_disabled")
+                if not isinstance(record["reuse_basis"], str) or not record["reuse_basis"].strip():
+                    reasons.append("news_source_reuse_basis_missing")
+                source_review_expiry = _aware(record["review_expires_at"], "source_review_expiry")
+                if checked_at >= source_review_expiry:
+                    reasons.append("news_source_review_expired")
+                if not record["source_published_at"]:
+                    reasons.append("news_source_publication_timestamp_missing")
+                else:
+                    published = _aware(record["source_published_at"], "source_publication")
+                    retrieved = _aware(record["retrieved_at"], "news_retrieval")
+                    if published > retrieved or retrieved > checked_at:
+                        reasons.append("news_source_publication_or_retrieval_chronology_invalid")
+                if not record["expires_at"]:
+                    reasons.append("news_approval_expiry_missing")
+                else:
+                    expires = _aware(record["expires_at"], "news_expiry")
+                    if expires < approved_end or checked_at >= expires:
+                        reasons.append("news_approval_expires_before_or_during_scheduled_slot")
+            except (ValueError, TypeError, AttributeError):
+                reasons.append("news_approval_schedule_timestamp_invalid")
+        if reasons:
+            failures.append({"id": item["id"], "reason_codes": list(dict.fromkeys(reasons))})
+    return {
+        "ok": not failures, "checked": len(operational_news),
+        "failures": failures,
+        "scope": "operational news slots must match the exact human-approved governance headline, asset, UTC schedule window, editorial review, independent audio review and current source permission record"
+    }
 
 def build_daily_report(database: str | Path, media_root: str | Path,
                        rights_registry: str | Path, territory: str = "IN",
