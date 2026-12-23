@@ -1,6 +1,6 @@
 # RF983 RADIO — launch-day evidence freshness gate
 
-Run this after a successful `ops/launch_acceptance.py` rehearsal and immediately before the December 27 launch decision.
+Run this after a successful `ops/launch_acceptance.py` rehearsal and immediately before the December 26, 2026 launch decision.
 
 ## Validate the report
 
@@ -22,7 +22,6 @@ The default maximum evidence age is two hours. The report timestamp must include
 - Recomputed summary counts and GO/NO_GO consistency.
 - Detailed static website, live website, public API, public content-feed and operational report summaries agree with the top-level checks.
 - A skipped static website, live website, public API, public content-feed or operational check can never produce GO.
-- A skipped operational acceptance can never produce GO.
 
 The output is deliberately redacted. It contains the decision, evidence age and one summary check, not private paths, URLs, credentials or raw operational reports. Exit status `0` is GO, `1` is NO_GO or invalid evidence.
 
