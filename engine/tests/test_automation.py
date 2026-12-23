@@ -53,6 +53,51 @@ class AutomationTests(unittest.TestCase):
         chosen = self.store.choose_track(self.playlist, cooldown_tracks=1, rng=random.Random(4))
         self.assertEqual(chosen.id, self.b.id)
 
+    def test_artist_cooldown_avoids_recent_artist_when_alternative_exists(self):
+        (self.media / "c.mp3").write_bytes(b"third-audio-fixture")
+        same_artist = self.store.add_track(
+            "Song C", "artist a", "ml", "film", "c.mp3", 190
+        )
+        playlist = self.store.create_playlist(
+            "Artist diversity", [self.a.id, self.b.id, same_artist.id]
+        )
+        self.store.record_play(self.a.id)
+        chosen = self.store.choose_track(
+            playlist, cooldown_tracks=1, cooldown_artists=1,
+            rng=random.Random(4),
+        )
+        self.assertEqual(chosen.id, self.b.id)
+
+    def test_artist_cooldown_relaxes_when_only_recent_artist_remains(self):
+        (self.media / "c.mp3").write_bytes(b"third-audio-fixture")
+        same_artist = self.store.add_track(
+            "Song C", "ARTIST A", "ml", "film", "c.mp3", 190
+        )
+        playlist = self.store.create_playlist(
+            "Small artist pool", [self.a.id, same_artist.id]
+        )
+        self.store.record_play(self.a.id)
+        chosen = self.store.choose_track(
+            playlist, cooldown_tracks=1, cooldown_artists=1,
+            rng=random.Random(4),
+        )
+        self.assertEqual(chosen.id, same_artist.id)
+
+    def test_artist_cooldown_can_be_disabled(self):
+        (self.media / "c.mp3").write_bytes(b"third-audio-fixture")
+        same_artist = self.store.add_track(
+            "Song C", "Artist A", "ml", "film", "c.mp3", 190
+        )
+        playlist = self.store.create_playlist(
+            "No artist cooldown", [self.a.id, same_artist.id]
+        )
+        self.store.record_play(self.a.id)
+        chosen = self.store.choose_track(
+            playlist, cooldown_tracks=1, cooldown_artists=0,
+            rng=random.Random(4),
+        )
+        self.assertEqual(chosen.id, same_artist.id)
+
     def test_empty_playlist_returns_none(self):
         empty = self.store.create_playlist("Empty", [])
         self.assertIsNone(self.store.choose_track(empty))

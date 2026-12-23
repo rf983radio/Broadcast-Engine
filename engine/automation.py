@@ -374,17 +374,47 @@ class AutomationStore:
                        (track_id, when.astimezone(timezone.utc).isoformat()))
 
     def choose_track(self, playlist_id: str, at: datetime | None = None,
-                     cooldown_tracks: int = 5, rng: random.Random | None = None) -> Track | None:
+                     cooldown_tracks: int = 5, rng: random.Random | None = None,
+                     cooldown_artists: int = 1) -> Track | None:
+        """Choose music with track and artist cooldowns, relaxing safely for small libraries.
+
+        Track cooldown remains the primary repeat guard. When alternatives exist,
+        recently played artists are also excluded. If artist diversity would leave
+        no candidate, the selector relaxes only the artist constraint; it never
+        discards the track cooldown unless every playlist track is in that cooldown.
+        """
         if cooldown_tracks < 0:
             raise AutomationError("cooldown_tracks cannot be negative")
+        if cooldown_artists < 0:
+            raise AutomationError("cooldown_artists cannot be negative")
         tracks = self.playlist_tracks(playlist_id)
         if not tracks:
             return None
         with self._connect() as db:
-            rows = db.execute("""SELECT track_id FROM play_history ORDER BY played_at DESC LIMIT ?""",
-                              (cooldown_tracks,)).fetchall() if cooldown_tracks else []
-        recent = {r["track_id"] for r in rows}
-        eligible = [track for track in tracks if track.id not in recent] or tracks
+            recent_rows = db.execute(
+                """SELECT track_id FROM play_history
+                   ORDER BY played_at DESC, id DESC LIMIT ?""",
+                (cooldown_tracks,),
+            ).fetchall() if cooldown_tracks else []
+            artist_rows = db.execute(
+                """SELECT lower(trim(t.artist)) AS artist_key
+                   FROM play_history h JOIN tracks t ON t.id=h.track_id
+                   GROUP BY lower(trim(t.artist))
+                   ORDER BY MAX(h.played_at) DESC LIMIT ?""",
+                (cooldown_artists,),
+            ).fetchall() if cooldown_artists else []
+        recent_tracks = {row["track_id"] for row in recent_rows}
+        recent_artists = {row["artist_key"] for row in artist_rows}
+        track_eligible = [track for track in tracks if track.id not in recent_tracks]
+        # Preserve the established fallback for very small playlists: if every
+        # track is cooling down, all tracks become eligible rather than stalling.
+        if not track_eligible:
+            track_eligible = tracks
+        artist_eligible = [
+            track for track in track_eligible
+            if track.artist.strip().casefold() not in recent_artists
+        ]
+        eligible = artist_eligible or track_eligible
         return (rng or random.SystemRandom()).choice(eligible)
 
     def next_decision(self, playlist_id: str, at: datetime,

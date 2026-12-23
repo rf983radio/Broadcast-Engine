@@ -110,6 +110,28 @@ test with a local Icecast instance and real media, then monitor the public
 endpoint from an independent network.
 
 
+
+## Artist-aware music rotation
+
+The automation selector applies two independent diversity checks to music:
+the existing recent-track cooldown (default five track IDs) and a new
+artist cooldown (default one distinct artist from recent play history).
+Artist matching is case-insensitive and ignores surrounding whitespace.
+When the playlist contains another artist, that artist is preferred over a
+recently played artist even when the song file and track ID are different.
+
+Small libraries must not deadlock: if the artist rule would leave no candidate,
+the selector relaxes the artist rule while retaining the recent-track cooldown.
+If every track is still in the track cooldown, the established final fallback
+allows the playlist to continue. Set `cooldown_artists=0` in direct
+`choose_track()` calls to disable artist filtering for controlled tests or
+special rotations. The normal `next_decision()` path uses the default.
+
+This is artist-level diversity only. The current track schema has no album or
+record-label field, so this change does not claim album-level spacing. It does
+not alter the scheduled Malayalam news priority, intro insertion, playlist
+selection, language mix, rights checks or single-publisher architecture.
+
 ## Publisher recovery policy
 
 The runtime uses `engine/recovery.py` to apply bounded exponential backoff
