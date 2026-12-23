@@ -145,14 +145,23 @@ class ContentEvidencePreflightTests(unittest.TestCase):
             "reuse_basis": "written_permission",
             "reviewer": "source-rights-reviewer",
         }
+        baseline = dict(self.manifest["sources"][0])
         for field, value in cases:
             with self.subTest(field=field):
+                self.manifest["sources"][0] = dict(baseline)
                 self.manifest["sources"][0][field] = value
+                expected_reason = "source_permission_identity_mismatch"
+                if field == "canonical_domain":
+                    self.manifest["sources"][0]["official_url"] = "https://other.example/"
+                elif field == "official_url":
+                    expected_reason = "source_permission_official_url_invalid"
                 (self.evidence / "source-permissions.json").write_text(json.dumps(self.manifest), encoding="utf-8")
                 report = self.run_check()
-                self.assertIn("source_permission_identity_mismatch",
-                              [item.get("reason") for item in report["failures"]])
-                self.manifest["sources"][0][field] = expected[field]
+                if expected_reason == "source_permission_identity_mismatch":
+                    self.assertIn(expected_reason, [item.get("reason") for item in report["failures"]])
+                else:
+                    self.assertEqual(report["error"], expected_reason)
+        self.manifest["sources"][0] = baseline
 
     def test_legacy_source_permission_manifest_schema_fails_closed(self):
         self.manifest["schema_version"] = 1
