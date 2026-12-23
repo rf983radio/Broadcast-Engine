@@ -22,8 +22,6 @@ class BulletinPipelineTests(unittest.TestCase):
         self.store = ContentGovernanceStore(root / "state.sqlite3", self.media)
         now = datetime.now(timezone.utc).replace(microsecond=0)
         self.now = now
-        self.start = (now + timedelta(minutes=2)).astimezone(
-            timezone(timedelta(hours=5, minutes=30))).replace(minute=30 if now.minute < 30 else 0)
         # Use a deterministic upcoming IST half-hour boundary.
         local = now.astimezone(timezone(timedelta(hours=5, minutes=30)))
         minute = 30 if local.minute < 30 else 0
@@ -99,10 +97,13 @@ class BulletinPipelineTests(unittest.TestCase):
     def test_rejects_stale_emergency_story(self):
         package = self.package()
         package["freshness_classes"][self.story] = "emergency"
+        with self.store._connect() as db:
+            db.execute("UPDATE news_items SET source_published_at=? WHERE news_id=?",
+                       ((self.now-timedelta(hours=1)).isoformat(), self.story))
         with patch("newsroom_pipeline.probe_audio") as probe:
             probe.return_value.duration_seconds = 600.0
             with self.assertRaisesRegex(BulletinError, "stale"):
-                validate_bulletin_package(self.store, self.media, package, at=(self.now+timedelta(hours=1)).isoformat())
+                validate_bulletin_package(self.store, self.media, package, at=self.now.isoformat())
 
     def test_rejects_latin_script(self):
         package = self.package()
