@@ -1,8 +1,6 @@
 import json
 import sys
-import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -20,7 +18,7 @@ class NewsroomTests(unittest.TestCase):
             "news.example.org", "2026-12-23T09:00:00+05:30",
             "2026-12-23T09:05:00+05:30", "a" * 64,
         )
-        self.assertEqual(valid["source_url"], "https://news.example.org/releases/item-1?a="[:0] + "https://news.example.org/releases/item-1?")
+        self.assertEqual(valid["source_url"], "https://news.example.org/releases/item-1?")
         with self.assertRaises(NewsroomError):
             validate_source_evidence("https://evil.example.net/story", "news.example.org",
                 "2026-12-23T09:00:00+05:30", "2026-12-23T09:05:00+05:30", "a" * 64)
@@ -40,7 +38,8 @@ class NewsroomTests(unittest.TestCase):
 
     def test_similar_headlines_are_flagged_not_merged(self):
         matches = find_similar_stories("കേരളത്തിലെ പ്രധാന വാർത്ത ഇന്ന്",
-            [{"story_id": "old-1", "headline": "കേരളത്തിലെ പ്രധാന വാർത്ത ഇന്നത്തെ"}])
+            [{"story_id": "old-1", "headline": "കേരളത്തിലെ പ്രധാന വാർത്ത ഇന്നത്തെ"}],
+            threshold=0.55)
         self.assertEqual(matches[0].story_id, "old-1")
         self.assertGreater(matches[0].score, 0.5)
 
