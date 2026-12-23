@@ -81,3 +81,12 @@ single-connection soak also does not prove concurrent-listener capacity or
 
 A decode probe is a point-in-time sample. A successful sample is not a
 capacity test, a monitoring service, or evidence of long-duration reliability.
+
+
+### HTTPS redirect downgrade protection
+
+The public FFmpeg decode probe uses an explicit protocol allowlist containing
+HTTPS and its required transport protocols, but not plain HTTP. A listener
+redirect that attempts to downgrade the probe from HTTPS to HTTP therefore
+fails closed. The probe still does not prove DNS ownership, certificate
+trust-chain policy beyond FFmpeg's TLS behaviour, or continuous availability.
