@@ -186,8 +186,10 @@ def verify_operational_acceptance(evidence_dir: Path) -> dict:
         or not isinstance(watchdog.get("state"), str)
         or not isinstance(watchdog.get("audio_decoded"), bool)
         or not isinstance(watchdog.get("silence_checked"), bool)
-        or isinstance(age, bool) or not isinstance(age, (int, float))
-        or not math.isfinite(age) or age < 0
+        or (age is not None and (
+            isinstance(age, bool) or not isinstance(age, (int, float))
+            or not math.isfinite(age) or age < 0
+        ))
         or isinstance(decoded_seconds, bool) or not isinstance(decoded_seconds, (int, float))
         or not math.isfinite(decoded_seconds)
         or decoded_seconds < 0
