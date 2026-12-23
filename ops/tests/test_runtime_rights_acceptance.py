@@ -19,6 +19,8 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
         self.unit_file = self.root / "rf983-playout.service"
         self.database = self.root / "automation.sqlite3"
         self.registry = self.root / "rights.json"
+        self.media_root = self.root / "media"
+        self.media_root.mkdir()
         with sqlite3.connect(self.database) as db:
             db.executescript("""
                 CREATE TABLE tracks(id TEXT, path TEXT, enabled INTEGER);
@@ -37,6 +39,7 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
             "RF983_REQUIRE_MEDIA_PROBE=1\n"
             f"RF983_AUTOMATION_DB={self.database}\n"
             f"RF983_MEDIA_RIGHTS_REGISTRY={self.registry}\n"
+            f"RF983_MEDIA_ROOT={self.media_root}\n"
             "RF983_MEDIA_RIGHTS_TERRITORY=IN\n",
             encoding="utf-8",
         )
@@ -81,7 +84,7 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
     def test_enabled_runtime_and_all_current_rights_pass(self):
         result = self.audit()
         self.assertTrue(result["ok"], result)
-        self.assertEqual(result["summary"], {"passed": 14, "failed": 0, "total": 14})
+        self.assertEqual(result["summary"], {"passed": 15, "failed": 0, "total": 15})
         self.assertEqual(result["rights_summary"]["enabled_assets"], 2)
 
     def test_missing_production_approval_blocks_acceptance(self):
@@ -112,6 +115,30 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
         self.assertFalse(next(
             x for x in result["checks"]
             if x["name"] == "runtime_media_probe_enabled"
+        )["ok"])
+
+    def test_media_root_must_be_configured_as_an_absolute_safe_directory(self):
+        self.env_file.write_text(
+            self.env_file.read_text().replace(f"RF983_MEDIA_ROOT={self.media_root}\n", "")
+        )
+        self.assertFalse(self.audit()["ok"])
+
+    def test_media_root_symlink_is_rejected(self):
+        target = self.root / "real-media"
+        target.mkdir()
+        link = self.root / "media-link"
+        link.symlink_to(target, target_is_directory=True)
+        self.env_file.write_text(
+            self.env_file.read_text().replace(
+                f"RF983_MEDIA_ROOT={self.media_root}\n",
+                f"RF983_MEDIA_ROOT={link}\n",
+            )
+        )
+        result = self.audit()
+        self.assertFalse(result["ok"])
+        self.assertFalse(next(
+            x for x in result["checks"]
+            if x["name"] == "media_root_private_and_accessible"
         )["ok"])
 
     def test_failed_content_governance_catalogue_blocks_acceptance(self):
