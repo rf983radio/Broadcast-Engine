@@ -100,15 +100,42 @@ def _summary(report: dict) -> dict:
     }
 
 
-def _website_summary(report: dict) -> dict:
+def _website_summary(report: dict, expected_source_revision: str) -> dict:
     if not isinstance(report, dict):
         raise ValueError("website deployment audit report must be an object")
-    safe_checks, summary, ok = _validated_checks(report, "website deployment")
+    source_revision = report.get("source_revision")
+    revision_valid = (
+        isinstance(source_revision, str)
+        and re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", source_revision) is not None
+    )
+    expected_valid = (
+        isinstance(expected_source_revision, str)
+        and re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", expected_source_revision) is not None
+    )
+    if not revision_valid:
+        raise ValueError("website deployment audit did not provide a verified source revision")
+    checks = list(report.get("checks", []))
+    checks.append({
+        "name": "website_source_revision_alignment",
+        "ok": expected_valid and source_revision == expected_source_revision,
+        "detail": "deployed website source revision matches the approved release commit"
+        if expected_valid and source_revision == expected_source_revision
+        else "deployed website source revision is missing, invalid or differs from the approved release commit",
+    })
+    passed = sum(item.get("ok") is True for item in checks if isinstance(item, dict))
+    summary = {"passed": passed, "failed": len(checks) - passed, "total": len(checks)}
+    amended = dict(report)
+    amended["checks"] = checks
+    amended["summary"] = summary
+    amended["ok"] = summary["failed"] == 0
+    amended["decision"] = "GO" if amended["ok"] else "NO_GO"
+    safe_checks, summary, ok = _validated_checks(amended, "website deployment")
     return {
         "ok": ok,
         "decision": "GO" if ok else "NO_GO",
         "summary": summary,
         "checks": safe_checks,
+        "source_revision": source_revision,
         "scope": report.get("scope") if isinstance(report.get("scope"), str) else
                  "static website deployment audit",
     }
@@ -140,6 +167,10 @@ def run_launch_acceptance(
         raise ValueError("launch audio_seconds must be between 30 and 86365")
 
     environment = dict(os.environ if env is None else env)
+    if env is not None and "RF983_EXPECTED_WEBSITE_SOURCE_REVISION" not in environment:
+        inherited_revision = os.environ.get("RF983_EXPECTED_WEBSITE_SOURCE_REVISION")
+        if inherited_revision is not None:
+            environment["RF983_EXPECTED_WEBSITE_SOURCE_REVISION"] = inherited_revision
     checks: list[dict] = []
 
     # Use the same canonical listener variable as public_endpoint_audit.py.
@@ -147,6 +178,7 @@ def run_launch_acceptance(
     public_stream_url = environment.get("RF983_PUBLIC_STREAM_URL", "")
     public_api_base_url = environment.get("RF983_PUBLIC_API_BASE_URL", "")
     legacy_stream_url = environment.get("STREAM_URL", "")
+    expected_website_revision = environment.get("RF983_EXPECTED_WEBSITE_SOURCE_REVISION", "").strip()
     stream_config_error = (
         not isinstance(public_stream_url, str) or not public_stream_url.strip()
         or not isinstance(public_api_base_url, str) or not public_api_base_url.strip()
@@ -174,7 +206,8 @@ def run_launch_acceptance(
                 site_root,
                 expected_stream_url=public_stream_url.strip(),
                 expected_api_base_url=public_api_base_url.strip(),
-            ))
+                **({"expected_source_revision": expected_website_revision} if site_audit_fn is audit_site else {}),
+            ), expected_website_revision)
             website_ok = website["ok"]
         except Exception as exc:
             website = {
