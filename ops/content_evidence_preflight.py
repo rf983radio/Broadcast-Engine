@@ -92,7 +92,20 @@ def _safe_file(root: Path, reference: str, limit: int, include_bytes: bool = Fal
                 raise ValueError("evidence_symlink_forbidden")
             if not stat.S_ISDIR(info.st_mode):
                 raise ValueError("evidence_path_component_not_directory")
-            next_fd = os.open(part, directory_flags, dir_fd=directory_fd)
+            try:
+                next_fd = os.open(part, directory_flags, dir_fd=directory_fd)
+            except OSError as exc:
+                # O_NOFOLLOW|O_DIRECTORY can report ENOTDIR rather than ELOOP
+                # when an attacker swaps a checked directory for a symlink.
+                # Re-inspect without following it so the race is classified
+                # consistently while still failing closed if it disappeared.
+                try:
+                    current = os.stat(part, dir_fd=directory_fd, follow_symlinks=False)
+                except OSError:
+                    raise ValueError("evidence_path_component_unsafe") from exc
+                if stat.S_ISLNK(current.st_mode):
+                    raise ValueError("evidence_symlink_forbidden") from exc
+                raise ValueError("evidence_path_component_unsafe") from exc
             os.close(directory_fd)
             directory_fd = next_fd
             parent_info = os.fstat(directory_fd)
