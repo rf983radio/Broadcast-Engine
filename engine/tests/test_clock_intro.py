@@ -52,6 +52,12 @@ class FixedClockIntroTests(unittest.TestCase):
         self.assertEqual(delayed.item_id, "2026-12-23T10:45:00+05:30")
         self.store.record_intro_slot(delayed.item_id)
         self.assertIsNone(self.intro("2026-12-23T11:07:30+05:30"))
+    def test_intro_history_rejects_news_clock_boundaries(self):
+        for minute in ("00", "30"):
+            with self.subTest(minute=minute):
+                with self.assertRaises(ValueError):
+                    self.store.record_intro_slot(f"2026-12-23T10:{minute}:00+05:30")
+
     def test_missing_intro_configuration_disables_intro(self):
         self.assertIsNone(self.store.intro_decision(self.at("2026-12-23T10:15:00+05:30"), None))
     def test_intro_path_must_resolve_inside_media_root(self):
