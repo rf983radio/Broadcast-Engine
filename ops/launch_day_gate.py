@@ -15,7 +15,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 MAX_REPORT_BYTES = 1024 * 1024
-REQUIRED_CHECKS = {"deployed_website", "public_website_live_reachability", "full_operational_acceptance"}
+REQUIRED_CHECKS = {
+    "deployed_website",
+    "public_website_live_reachability",
+    "public_live_api_contract",
+    "public_schedule_and_malayalam_news",
+    "full_operational_acceptance",
+}
 
 
 def _timestamp(value: object) -> datetime:
@@ -85,7 +91,7 @@ def validate_launch_report(
 
     checks = report.get("checks")
     summary = report.get("summary")
-    if not isinstance(checks, list) or len(checks) != 3 or not isinstance(summary, dict):
+    if not isinstance(checks, list) or len(checks) != len(REQUIRED_CHECKS) or not isinstance(summary, dict):
         raise ValueError("top-level launch acceptance checks are invalid")
     observed: dict[str, bool] = {}
     for item in checks:
@@ -98,32 +104,50 @@ def validate_launch_report(
     if set(observed) != REQUIRED_CHECKS:
         raise ValueError("top-level launch acceptance checks are incomplete")
     passed = sum(observed.values())
-    expected = {"passed": passed, "failed": 3 - passed, "total": 3}
+    expected = {"passed": passed, "failed": len(REQUIRED_CHECKS) - passed, "total": len(REQUIRED_CHECKS)}
     for key, value in expected.items():
         actual = summary.get(key)
         if isinstance(actual, bool) or not isinstance(actual, int) or actual != value:
             raise ValueError("top-level launch acceptance summary contradicts its checks")
-    top_ok = passed == 3
+    top_ok = passed == len(REQUIRED_CHECKS)
     if report.get("ok") is not top_ok or report.get("decision") != ("GO" if top_ok else "NO_GO"):
         raise ValueError("top-level launch decision contradicts its checks")
 
-    website_ok = _gate(report.get("website_deployment"), "website deployment")
+    website = report.get("website_deployment")
+    website_ok = _gate(website, "website deployment")
+    if website.get("skipped") is True:
+        website_ok = False
+
     live_website = report.get("public_website_live")
     live_ok = _gate(live_website, "live public website")
     if live_website.get("skipped") is True:
         live_ok = False
+
+    public_api = report.get("public_live_api")
+    public_api_ok = _gate(public_api, "public live API")
+    if public_api.get("skipped") is True:
+        public_api_ok = False
+
+    public_content = report.get("public_content_feeds")
+    public_content_ok = _gate(public_content, "public schedule and Malayalam news")
+    if public_content.get("skipped") is True:
+        public_content_ok = False
+
     operational = report.get("operational_acceptance")
     operational_ok = _gate(operational, "operational acceptance")
     if operational.get("skipped") is True:
         operational_ok = False
-    consistent = (
-        observed["deployed_website"] == website_ok
-        and observed["public_website_live_reachability"] == live_ok
-        and observed["full_operational_acceptance"] == operational_ok
-    )
-    if not consistent:
+
+    detailed = {
+        "deployed_website": website_ok,
+        "public_website_live_reachability": live_ok,
+        "public_live_api_contract": public_api_ok,
+        "public_schedule_and_malayalam_news": public_content_ok,
+        "full_operational_acceptance": operational_ok,
+    }
+    if any(observed[name] != value for name, value in detailed.items()):
         raise ValueError("top-level launch checks contradict their detailed reports")
-    ok = top_ok and website_ok and operational_ok
+    ok = top_ok and all(detailed.values())
     return {
         "schema_version": 1,
         "generated_at": generated.isoformat(),
@@ -136,7 +160,7 @@ def validate_launch_report(
         "checks": [{
             "name": "fresh_consistent_launch_acceptance",
             "ok": ok,
-            "detail": "fresh static website, live public website and full operational acceptance evidence passed"
+            "detail": "fresh website, live website, public API, public content and operational evidence passed"
             if ok else "launch acceptance evidence contains a NO_GO result",
         }],
         "scope": "freshness and report-consistency validation only; does not rerun probes or certify continuing health",
