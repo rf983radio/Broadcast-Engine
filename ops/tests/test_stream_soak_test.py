@@ -17,7 +17,7 @@ from stream_soak_test import (
 
 class FakeResponse:
     status = 200
-    headers = {"Content-Type": "audio/mpeg; charset=binary"}
+    headers = {"Content-Type": "audio/mpeg"}
 
     def __init__(self, content_type=None, chunks=None, final_url="https://stream.example/live"):
         self.reads = 0
@@ -96,7 +96,9 @@ class StreamSoakTests(unittest.TestCase):
  
     def test_malformed_audio_media_types_are_rejected(self):
         for media_type in ("audio/", "audio /mpeg", "/mpeg", "audio/mpeg junk",
-                           "audio/mpeg\\ntext", "audio\\\\/mpeg"):
+                           "audio/mpeg\\ntext", "audio\\\\/mpeg",
+                           "audio/mpeg; charset=utf-8", " Audio/mpeg", "Audio/MPEG",
+                           "application/ogg; charset=utf-8"):
             with self.subTest(media_type=media_type):
                 with self.assertRaisesRegex(ValueError, "Content-Type"):
                     measure_stream(

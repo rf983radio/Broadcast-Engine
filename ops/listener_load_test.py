@@ -199,11 +199,16 @@ def write_private_report(path: str | Path, report: dict) -> None:
                     component, os.O_RDONLY | directory_flag | nofollow_flag,
                     dir_fd=parent_fd,
                 )
-            except NotADirectoryError:
-                # On POSIX, O_DIRECTORY|O_NOFOLLOW may report ENOTDIR rather
-                # than ELOOP for a symlink to a directory. Inspect the entry
-                # without following it so callers receive the intended
-                # fail-closed symlink rejection.
+            except FileNotFoundError:
+                try:
+                    os.mkdir(component, mode=0o700, dir_fd=parent_fd)
+                except FileExistsError:
+                    pass
+                next_fd = os.open(
+                    component, os.O_RDONLY | directory_flag | nofollow_flag,
+                    dir_fd=parent_fd,
+                )
+            except OSError as exc:
                 try:
                     component_info = os.stat(
                         component, dir_fd=parent_fd, follow_symlinks=False
@@ -211,30 +216,10 @@ def write_private_report(path: str | Path, report: dict) -> None:
                 except OSError:
                     raise
                 if stat.S_ISLNK(component_info.st_mode):
-                    raise ValueError("report path must not contain symbolic links") from None
+                    raise ValueError(
+                        "report path must not contain symbolic links"
+                    ) from exc
                 raise
-            except FileNotFoundError:
-                try:
-                    os.mkdir(component, mode=0o700, dir_fd=parent_fd)
-                except FileExistsError:
-                    pass
-                try:
-                    next_fd = os.open(
-                        component, os.O_RDONLY | directory_flag | nofollow_flag,
-                        dir_fd=parent_fd,
-                    )
-                except NotADirectoryError as exc:
-                    try:
-                        component_info = os.stat(
-                            component, dir_fd=parent_fd, follow_symlinks=False
-                        )
-                    except OSError:
-                        raise
-                    if stat.S_ISLNK(component_info.st_mode):
-                        raise ValueError(
-                            "report path must not contain symbolic links"
-                        ) from exc
-                    raise
             os.close(parent_fd)
             parent_fd = next_fd
 
@@ -260,7 +245,7 @@ def write_private_report(path: str | Path, report: dict) -> None:
             handle.write("\n")
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(
+        os.rename(
             temporary, target.name,
             src_dir_fd=parent_fd, dst_dir_fd=parent_fd,
         )

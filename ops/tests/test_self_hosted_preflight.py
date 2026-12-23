@@ -10,6 +10,7 @@ from self_hosted_preflight import _private_icecast_url, run_preflight as _run_pr
 
 def run_preflight(env=None, **kwargs):
     """Supply isolated filesystem defaults unless a test explicitly overrides them."""
+    kwargs.setdefault("disk_usage", lambda path: Mock(free=2 * 1024 ** 3))
     kwargs.setdefault("inode_usage", lambda path: Mock(f_favail=20000))
     return _run_preflight(env, **kwargs)
 
