@@ -16,6 +16,7 @@ Load the real, verified public stream URL from the protected RF983 environment. 
 ```sh
 umask 077
 EVIDENCE_DIR=/var/lib/rf983/acceptance/extended-stream
+export STREAM_URL="${RF983_PUBLIC_STREAM_URL:?set the verified public stream URL in the protected environment}"
 mkdir -p "$EVIDENCE_DIR"
 python3 ops/stream_soak_test.py --duration 86400 --report "$EVIDENCE_DIR/stream-soak.json"
 python3 ops/listener_load_test.py --listeners 5 --report "$EVIDENCE_DIR/listener-smoke.json"
