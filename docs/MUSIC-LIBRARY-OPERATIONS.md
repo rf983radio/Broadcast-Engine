@@ -161,12 +161,12 @@ For one read-only view of the Part 5 governance/news checks and Part 6 music
 inventory checks, run:
 
 ```sh
-python3 ops/content_release_preflight.py \\
-  --database /var/lib/rf983/automation.sqlite3 \\
-  --media-root /var/lib/rf983/media \\
-  --rights-registry /etc/rf983/media-rights.json \\
-  --evidence-root /etc/rf983/content-evidence \\
-  --source-permissions-manifest source-permissions.json \\
+python3 ops/content_release_preflight.py \
+  --database /var/lib/rf983/automation.sqlite3 \
+  --media-root /var/lib/rf983/media \
+  --rights-registry /etc/rf983/media-rights.json \
+  --evidence-root /etc/rf983/content-evidence \
+  --source-permissions-manifest source-permissions.json \
   --territory IN
 ```
 
