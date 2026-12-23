@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import sqlite3
 import sys
 import tempfile
@@ -46,8 +47,7 @@ class ContentEvidencePreflightTests(unittest.TestCase):
             }]
         }
         (self.evidence / "source-permissions.json").write_text(json.dumps(self.manifest), encoding="utf-8")
-        if hasattr(__import__("os"), "geteuid"):
-            import os
+        if hasattr(os, "geteuid"):
             for item in self.evidence.iterdir():
                 item.chmod(0o600)
             self.evidence.chmod(0o700)
