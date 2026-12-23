@@ -14,14 +14,14 @@ from pathlib import Path
 import shutil
 import socket
 import stat
-import subprocess
 import time
-from typing import Callable
 from urllib.parse import urlsplit
 from wsgiref.simple_server import make_server
 
 ROOT = Path(__file__).resolve().parents[1]
-COMPOSE_FILE = ROOT / "cloud" / "compose.yaml"
+DEFAULT_COMPOSE_STATUS = Path("/run/rf983-cloud/compose-status.json")
+MAX_STATUS_BYTES = 64 * 1024
+MAX_STATUS_AGE_SECONDS = 120
 REQUIRED_SERVICES = ("database", "redis", "nextcloud", "cron")
 MAX_AUDIT_BYTES = 16 * 1024 * 1024
 MAX_AUDIT_LINE_BYTES = 4096
@@ -173,42 +173,65 @@ def check_nextcloud_status(url: str, timeout: float = 3.0) -> tuple[bool, str]:
 
 
 class Diagnostics:
-    def __init__(self, *, compose_file: Path = COMPOSE_FILE, docker: str | None = None,
+    def __init__(self, *, compose_status_path: Path = DEFAULT_COMPOSE_STATUS,
+                 status_owner_uid: int | None = 0,
                  status_url: str = "http://127.0.0.1:8088/status.php",
-                 data_path: Path = Path("/var/lib/rf983-cloud/data"),
-                 runner: Callable = subprocess.run):
-        self.compose_file = compose_file
-        self.docker = docker or shutil.which("docker")
+                 data_path: Path = Path("/var/lib/rf983-cloud/data")):
+        self.compose_status_path = Path(compose_status_path)
+        self.status_owner_uid = status_owner_uid
         self.status_url = status_url
         self.data_path = Path(data_path)
-        self.runner = runner
+
+    def _compose_snapshot(self) -> dict[str, dict[str, str]]:
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(self.compose_status_path, flags)
+        try:
+            info = os.fstat(fd)
+            if (not stat.S_ISREG(info.st_mode) or info.st_mode & 0o027
+                    or info.st_size > MAX_STATUS_BYTES
+                    or (self.status_owner_uid is not None and info.st_uid != self.status_owner_uid)):
+                raise ValueError("unsafe compose status snapshot")
+            raw = os.read(fd, MAX_STATUS_BYTES + 1)
+            if len(raw) > MAX_STATUS_BYTES:
+                raise ValueError("oversized compose status snapshot")
+        finally:
+            os.close(fd)
+        document = json.loads(raw.decode("utf-8"))
+        if not isinstance(document, dict) or set(document) != {"observed_at", "services"}:
+            raise ValueError("invalid compose status document")
+        observed = dt.datetime.fromisoformat(str(document["observed_at"]).replace("Z", "+00:00"))
+        age = (dt.datetime.now(dt.timezone.utc) - observed).total_seconds()
+        if observed.tzinfo is None or age < -30 or age > MAX_STATUS_AGE_SECONDS:
+            raise ValueError("stale compose status snapshot")
+        raw_services = document["services"]
+        if not isinstance(raw_services, dict):
+            raise ValueError("invalid compose service map")
+        services = {}
+        for name, value in raw_services.items():
+            if name not in REQUIRED_SERVICES or not isinstance(value, dict) or set(value) != {"state", "health"}:
+                raise ValueError("invalid compose service entry")
+            state, health = value["state"], value["health"]
+            if not isinstance(state, str) or not isinstance(health, str):
+                raise ValueError("invalid compose service state")
+            services[name] = {"state": state.lower(), "health": health.lower()}
+        return services
 
     def snapshot(self) -> dict[str, object]:
         checks: dict[str, dict[str, object]] = {}
         services: dict[str, dict[str, str]] = {}
-        if not self.docker:
-            checks["compose"] = {"ok": False, "detail": "Docker CLI is unavailable."}
-        else:
-            try:
-                result = self.runner(
-                    [self.docker, "compose", "-f", str(self.compose_file), "ps", "--format", "json"],
-                    cwd=str(ROOT), capture_output=True, text=True, timeout=5, check=False,
-                )
-                if result.returncode:
-                    checks["compose"] = {"ok": False, "detail": "Compose status command failed."}
-                else:
-                    services = parse_compose_services(result.stdout)
-                    missing = sorted(set(REQUIRED_SERVICES) - services.keys())
-                    unhealthy = sorted(name for name in set(REQUIRED_SERVICES) & services.keys()
-                                       if services[name]["state"] != "running"
-                                       or services[name]["health"] == "unhealthy")
-                    ok = not missing and not unhealthy
-                    checks["compose"] = {
-                        "ok": ok,
-                        "detail": "Required services are running." if ok else "One or more required services are missing or unhealthy.",
-                    }
-            except (OSError, subprocess.SubprocessError, ValueError, json.JSONDecodeError):
-                checks["compose"] = {"ok": False, "detail": "Compose status could not be collected."}
+        try:
+            services = self._compose_snapshot()
+            missing = sorted(set(REQUIRED_SERVICES) - services.keys())
+            unhealthy = sorted(name for name in set(REQUIRED_SERVICES) & services.keys()
+                               if services[name]["state"] != "running"
+                               or services[name]["health"] == "unhealthy")
+            ok = not missing and not unhealthy
+            checks["compose"] = {
+                "ok": ok,
+                "detail": "Required services are running." if ok else "One or more required services are missing or unhealthy.",
+            }
+        except (OSError, UnicodeError, ValueError, json.JSONDecodeError):
+            checks["compose"] = {"ok": False, "detail": "Compose status snapshot is unavailable, stale or invalid."}
         checks["nextcloud"] = dict(zip(("ok", "detail"), check_nextcloud_status(self.status_url)))
         try:
             usage = shutil.disk_usage(self.data_path)
@@ -255,8 +278,9 @@ class ControlAPI:
             "RF983_CLOUD_STATUS_URL", "http://127.0.0.1:8088/status.php"
         )
         data_path = Path(os.environ.get("RF983_CLOUD_DATA_PATH", "/var/lib/rf983-cloud/data"))
+        status_path = Path(os.environ.get("RF983_CLOUD_COMPOSE_STATUS_FILE", str(DEFAULT_COMPOSE_STATUS)))
         return cls(operator_token=operator, admin_token=admin, audit=AuditLog(audit_path),
-                   diagnostics=Diagnostics(status_url=status_url, data_path=data_path))
+                   diagnostics=Diagnostics(compose_status_path=status_path, status_url=status_url, data_path=data_path))
 
     def _response(self, start_response, status: str, payload: dict[str, object]):
         body = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
@@ -275,7 +299,7 @@ class ControlAPI:
             "/v1/diagnostics": ("operator", "diagnostics"),
             "/v1/audit": ("admin", "audit"),
         }
-        if method not in {"GET", "HEAD"}:
+        if method != "GET":
             return self._response(start_response, "405 Method Not Allowed", {"error": "method_not_allowed"})
         if path == "/health/live":
             return self._response(start_response, "200 OK", {"status": "alive"})
