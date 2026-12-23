@@ -39,11 +39,17 @@ class SelfHostedPreflightTests(unittest.TestCase):
         usage = Mock()
         usage.free = 2 * 1024 ** 3
         usage.f_favail = 20000
-        return run_preflight(self.env, which=self.which, run=self.fake_run,
-                             python_version=(3, 12), is_dir=lambda path: True,
-                             access=lambda path, mode: True,
-                             disk_usage=lambda path: usage,
-                             inode_usage=lambda path: usage, **kwargs)
+        options = {
+            "which": self.which,
+            "run": self.fake_run,
+            "python_version": (3, 12),
+            "is_dir": lambda path: True,
+            "access": lambda path, mode: True,
+            "disk_usage": lambda path: usage,
+            "inode_usage": lambda path: usage,
+        }
+        options.update(kwargs)
+        return run_preflight(self.env, **options)
 
     def test_complete_private_host_passes(self):
         report = self.preflight()
