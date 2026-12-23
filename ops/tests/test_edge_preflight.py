@@ -32,6 +32,7 @@ LISTEN 0 128 127.0.0.1:8783 0.0.0.0:*
             "certificate_paths": ["/etc/ssl/rf983/fullchain.pem"],
             "key_paths": ["/etc/ssl/rf983/privkey.pem"],
             "certificate_valid": {"/etc/ssl/rf983/fullchain.pem": True},
+            "certificate_host_valid": {"radio.example.org": True},
             "key_modes": {"/etc/ssl/rf983/privkey.pem": 0o600},
             "active_services": {"nginx": True, "icecast2": True},
         }
@@ -42,6 +43,31 @@ LISTEN 0 128 127.0.0.1:8783 0.0.0.0:*
         report = self.facts()
         self.assertTrue(report["ready"], report["checks"])
         self.assertEqual(report["failed"], 0)
+
+    def test_certificate_hostname_mismatch_fails(self):
+        report = self.facts(certificate_host_valid={"radio.example.org": False})
+        self.assertFalse(report["ready"])
+        check = next(x for x in report["checks"] if x["name"] == "tls_certificate_hostname")
+        self.assertFalse(check["ok"])
+
+    def test_every_concrete_server_name_must_be_covered(self):
+        config = """
+server {
+ listen 443 ssl;
+ server_name radio.example.org www.radio.example.org;
+ ssl_certificate /etc/ssl/rf983/fullchain.pem;
+ ssl_certificate_key /etc/ssl/rf983/privkey.pem;
+ location = /operator { return 404; }
+ location ^~ /api/v2/ { return 404; }
+ location ^~ /admin/ { return 404; }
+ location = /status.xsl { return 404; }
+}
+"""
+        report = self.facts(
+            nginx_config=config,
+            certificate_host_valid={"radio.example.org": True, "www.radio.example.org": False},
+        )
+        self.assertFalse(report["ready"])
 
     def test_missing_tls_listener_fails(self):
         report = self.facts(nginx_config="server { listen 80; server_name radio.example.org; }")

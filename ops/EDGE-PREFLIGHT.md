@@ -12,7 +12,7 @@ Override the Nginx main configuration path when the host uses a different locati
 python3 ops/edge_preflight.py --nginx-config /etc/nginx/nginx.conf
 ```
 
-The check uses the installed Nginx binary to validate syntax and inspect the effective configuration, checks that a real non-placeholder server name and TLS certificate/key are configured, requires the certificate to remain valid for at least 30 days by default, and rejects TLS private keys readable by group or other users. Set `RF983_TLS_MIN_VALID_DAYS` to a value from 1 to 365 to change the expiry threshold.
+The check uses the installed Nginx binary to validate syntax and inspect the effective configuration, checks that a real non-placeholder server name is configured and every concrete server name is covered by a configured TLS certificate using OpenSSL hostname verification, as well as requiring a TLS certificate/key pair, requires the certificate to remain valid for at least 30 days by default, and rejects TLS private keys readable by group or other users. Set `RF983_TLS_MIN_VALID_DAYS` to a value from 1 to 365 to change the expiry threshold.
 
 It inspects the live TCP listening table and requires:
 - public HTTPS on a non-loopback interface at port 443;
