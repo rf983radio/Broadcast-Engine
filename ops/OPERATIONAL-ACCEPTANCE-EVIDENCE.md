@@ -9,7 +9,7 @@ Pass the private timestamped directory that contains acceptance-report.json:
     python3 ops/verify_operational_acceptance.py \
       /var/lib/rf983/acceptance/acceptance-YYYYMMDDTHHMMSSffffffZ
 
-The verifier is read-only. It checks the report schema, timezone-aware generation timestamp, unique check names, passed/failed/total counts, and consistency between the GO/NO_GO decision and check results. It then verifies the six expected JSON artifacts against their recorded byte lengths and SHA-256 digests.
+The verifier is read-only. It checks the report schema, timezone-aware generation timestamp, unique check names, passed/failed/total counts, and consistency between the GO/NO_GO decision and check results. It then verifies all ten expected JSON artifacts against their recorded byte lengths and SHA-256 digests: readiness, runtime rights, host clock synchronization, backup freshness, state recovery, media recovery, operator audit integrity, incident-source availability, public-audio watchdog status, and public-stream acceptance. It also checks that the clock and watchdog gate results agree with their evidence artifacts.
 
 ## Security properties
 
