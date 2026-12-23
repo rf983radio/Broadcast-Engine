@@ -18,8 +18,11 @@ The process environment used by the actual Part 4 playout service must include:
 The report verifies that all three runtime gates are enabled and that the
 registry, media-root and territory arguments match the environment expected
 by the playout process. It also runs the station-wide media-rights audit,
-Part 5 content-governance catalogue preflight, and the rights/news expiry
-watch. A missing or failing check blocks the Part 5 result.
+Part 5 content-governance catalogue preflight, rights/news expiry watch, and
+local evidence provenance preflight. The evidence preflight verifies every
+recorded rights/news evidence file against its SHA-256 digest and requires a
+human-reviewed, hash-bound permission document for every enabled news source.
+See [Part 5 evidence provenance](part5-evidence-provenance.md). A missing or failing check blocks the Part 5 result.
 
 ## Run on the RF983-controlled host
 
