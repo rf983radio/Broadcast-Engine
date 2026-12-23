@@ -327,7 +327,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                             "part5_catalogue_preflight", "content_evidence_provenance",
                             "rights_news_expiry_watch")}}))
                     return 0
-                                if name == "host_acceptance.py":
+                if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 0
                 if name == "content_governance_preflight.py":
                     stdout.write(json.dumps({"ok": True, "checked": 1, "failures": []})); return 0
@@ -369,7 +369,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                             "part5_catalogue_preflight", "content_evidence_provenance",
                             "rights_news_expiry_watch")}}))
                     return 0
-                                if name == "host_acceptance.py":
+                if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 0
                 if name == "content_governance_preflight.py":
                     stdout.write(json.dumps({"ok": True, "checked": 1, "failures": []})); return 0
@@ -409,7 +409,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                             "part5_catalogue_preflight", "content_evidence_provenance",
                             "rights_news_expiry_watch")}}))
                     return 0
-                                if name == "host_acceptance.py":
+                if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 0
                 if name == "content_governance_preflight.py":
                     stdout.write(json.dumps({"ok": True, "checked": 1, "failures": []})); return 0
@@ -439,7 +439,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                             "part5_catalogue_preflight", "content_evidence_provenance",
                             "rights_news_expiry_watch")}}))
                     return 0
-                                if name == "host_acceptance.py":
+                if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 1
                 if name == "content_governance_preflight.py":
                     stdout.write(json.dumps({"ok": True, "checked": 1, "failures": []})); return 0
