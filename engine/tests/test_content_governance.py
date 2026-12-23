@@ -17,6 +17,7 @@ class ContentGovernanceTests(unittest.TestCase):
         self.media.mkdir()
         (self.media / "song.mp3").write_bytes(b"synthetic-audio-fixture")
         (self.media / "news.mp3").write_bytes(b"synthetic-news-fixture")
+        (self.media / "pending.mp3").write_bytes(b"synthetic-pending-fixture")
         self.store = ContentGovernanceStore(root / "state.sqlite3", self.media)
         self.now = datetime.now(timezone.utc).replace(microsecond=0)
         self.start = (self.now - timedelta(minutes=2)).isoformat()
@@ -43,7 +44,7 @@ class ContentGovernanceTests(unittest.TestCase):
                       self.store.eligibility(self.song["asset_id"], "IN", "on_demand").reason_codes)
 
     def test_pending_rights_never_eligible(self):
-        asset = self.store.register_asset("continuity", "song.mp3", {}, "operator")
+        asset = self.store.register_asset("continuity", "pending.mp3", {}, "operator")
         self.store.add_rights(asset["asset_id"], "Holder", "evidence/ref", self.evidence_hash,
             ["linear_radio"], ["IN"], self.start, self.end, "reviewer", status="pending")
         self.assertFalse(self.store.eligibility(asset["asset_id"], "IN", "linear_radio").eligible)
