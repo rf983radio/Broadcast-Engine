@@ -1,6 +1,6 @@
 # RF983 RADIO — launch-day evidence freshness gate
 
-Run this after a successful `ops/launch_acceptance.py` rehearsal and immediately before the December 27 launch decision.
+Run this after a successful `ops/launch_acceptance.py` rehearsal and immediately before the December 26, 2026 launch decision.
 
 ## Validate the report
 
