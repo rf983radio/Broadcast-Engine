@@ -114,6 +114,24 @@ class ContentGovernanceTests(unittest.TestCase):
         after = self.store.news_eligibility(news_id, at=self.now.isoformat())
         self.assertTrue(after.eligible)
 
+    def test_release_audit_is_strictly_read_only_for_music_and_news_asset_states(self):
+        import sqlite3
+        _, news_id, _ = self._news_source_and_candidate()
+        self.store.approve_news(news_id, "Malayalam editor", "Audio reviewer", self.start, self.end)
+        with sqlite3.connect(self.store.database) as db:
+            db.execute("CREATE TABLE tracks(id TEXT,path TEXT,enabled INTEGER)")
+            db.execute("CREATE TABLE news(id TEXT,media_path TEXT,enabled INTEGER)")
+            db.execute("INSERT INTO tracks VALUES(?,?,1)", (self.song["asset_id"], "song.mp3"))
+            db.execute("INSERT INTO news VALUES(?,?,1)", (news_id, "news.mp3"))
+            before = dict(db.execute("SELECT asset_id,state FROM content_assets").fetchall())
+        report = self.store.audit_catalogue(at=self.now.isoformat())
+        self.assertTrue(report["ok"])
+        with sqlite3.connect(self.store.database) as db:
+            after = dict(db.execute("SELECT asset_id,state FROM content_assets").fetchall())
+        self.assertEqual(after, before)
+        self.assertEqual(after[self.song["asset_id"]], "quarantined")
+        self.assertEqual(after[self.news_asset["asset_id"]], "quarantined")
+
     def test_release_audit_checks_every_enabled_catalogue_track(self):
         import sqlite3
         with sqlite3.connect(self.store.database) as db:

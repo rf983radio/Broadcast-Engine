@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail-closed release preflight for Part 5 content approvals."""
+"""Fail-closed, read-only release preflight for Part 5 content approvals."""
 from __future__ import annotations
 
 import argparse
