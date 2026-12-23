@@ -58,6 +58,28 @@ class LaunchDayGateTests(unittest.TestCase):
         self.assertEqual(result["decision"], "GO")
         self.assertEqual(result["evidence_age_seconds"], 300)
 
+    def test_every_detailed_section_requires_its_concrete_acceptance_checks(self):
+        for section_name, required_names in REQUIRED_SECTION_CHECKS.items():
+            with self.subTest(section=section_name):
+                report = launch_report()
+                report[section_name]["checks"] = [
+                    item for item in report[section_name]["checks"]
+                    if item["name"] != next(iter(required_names))
+                ]
+                checks = report[section_name]["checks"]
+                passed = sum(item["ok"] for item in checks)
+                report[section_name]["summary"] = {
+                    "passed": passed, "failed": len(checks) - passed, "total": len(checks)
+                }
+                with self.assertRaisesRegex(ValueError, "missing required acceptance checks"):
+                    validate_launch_report(report, now=NOW)
+
+    def test_single_green_operational_check_cannot_stand_in_for_full_acceptance(self):
+        report = launch_report()
+        report["operational_acceptance"] = section(True, ("public_stream_release_gate",))
+        with self.assertRaisesRegex(ValueError, "missing required acceptance checks"):
+            validate_launch_report(report, now=NOW)
+
     def test_stale_report_fails(self):
         old = NOW - timedelta(hours=3)
         with self.assertRaisesRegex(ValueError, "stale"):
