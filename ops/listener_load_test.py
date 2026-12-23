@@ -32,7 +32,7 @@ def _validate_https_stream_url(url: str) -> tuple[str, str, int]:
         raise ValueError("stream URL must be a valid canonical HTTPS URL")
     try:
         parsed = urlsplit(url)
-        port = parsed.port or 443
+        port = parsed.port if parsed.port is not None else 443
     except ValueError as exc:
         raise ValueError("stream URL has an invalid authority or port") from exc
     if (
