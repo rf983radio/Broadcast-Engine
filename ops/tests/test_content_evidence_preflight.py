@@ -363,6 +363,50 @@ class ContentEvidencePreflightTests(unittest.TestCase):
         self.assertIn("evidence_file_permissions_unsafe",
                       [item.get("reason") for item in report["failures"]])
 
+    def test_null_rights_record_identifier_returns_fail_closed_report(self):
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE content_rights SET rights_id=NULL")
+        report = self.run_check()
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["error"], "rights_record_id_invalid")
+
+    def test_duplicate_news_record_identifiers_return_fail_closed_report(self):
+        with sqlite3.connect(self.db) as db:
+            db.execute(
+                "INSERT INTO news_items VALUES(?,?,?,?,?)",
+                ("n1", "s1", "https://publisher.example/news/duplicate",
+                 "news.html", hashlib.sha256(self.news_bytes).hexdigest()),
+            )
+        report = self.run_check()
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["error"], "news_record_id_duplicate")
+
+    def test_null_enabled_source_identifier_returns_fail_closed_report(self):
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE news_sources SET source_id=NULL")
+        report = self.run_check()
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["error"], "news_source_id_invalid")
+
+    def test_null_news_source_reference_returns_fail_closed_report(self):
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE news_items SET source_id=NULL")
+        report = self.run_check()
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["error"], "news_source_reference_id_invalid")
+
+    def test_duplicate_enabled_source_identifiers_return_fail_closed_report(self):
+        with sqlite3.connect(self.db) as db:
+            db.execute(
+                "INSERT INTO news_sources VALUES(?,?,?,?,?,?,?,?,?,?)",
+                ("s1", "Publisher", "publisher.example", "https://publisher.example/",
+                 "written_permission", "source-rights-reviewer", 1,
+                 "2026-12-20T10:00:00+00:00", "2027-01-01T00:00:00+00:00", 1),
+            )
+        report = self.run_check()
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["error"], "news_source_id_duplicate")
+
 
 if __name__ == "__main__":
     unittest.main()
