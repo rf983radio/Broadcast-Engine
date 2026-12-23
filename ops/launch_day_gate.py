@@ -23,6 +23,59 @@ REQUIRED_CHECKS = {
     "full_operational_acceptance",
 }
 
+# A top-level GO is not sufficient: each detailed section must contain the
+# concrete checks produced by its real probe. This prevents a hand-crafted
+# one-check report from standing in for DNS, TLS, feed cadence, rights, backup,
+# recovery, monitoring and public-audio evidence.
+REQUIRED_SECTION_CHECKS = {
+    "website_deployment": {
+        "website_release_manifest_integrity",
+        "website_resource_integrity",
+        "public_endpoint_configuration",
+        "public_config_secret_hygiene",
+        "public_stream_endpoint_alignment",
+        "public_api_endpoint_alignment",
+        "website_source_revision_alignment",
+    },
+    "public_website_live": {
+        "https_url_configuration",
+        "public_dns_addresses",
+        "https_redirect_integrity",
+        "public_website_http_status",
+        "public_website_content_type",
+        "public_website_response_size",
+        "public_website_document",
+    },
+    "public_live_api": {
+        "public_api_http_status",
+        "public_api_content_type",
+        "public_api_response_size",
+        "public_api_contract",
+        "public_api_heartbeat_freshness",
+        "public_api_on_air_state",
+    },
+    "public_content_feeds": {
+        "public_schedule_http_status",
+        "public_schedule_content_type",
+        "public_schedule_contract",
+        "public_malayalam_news_http_status",
+        "public_malayalam_news_content_type",
+        "public_malayalam_news_contract",
+    },
+    "operational_acceptance": {
+        "host_clock_synchronization",
+        "host_runtime_readiness",
+        "runtime_broadcast_rights",
+        "backup_freshness",
+        "state_backup_recovery",
+        "media_backup_recovery",
+        "operator_audit_integrity",
+        "incident_source_availability",
+        "public_audio_watchdog_health",
+        "public_stream_release_gate",
+    },
+}
+
 
 def _timestamp(value: object) -> datetime:
     if not isinstance(value, str) or not value:
@@ -44,6 +97,7 @@ def _gate(
     report_generated_at: datetime,
     max_age_seconds: int,
     future_skew_seconds: int,
+    required_checks: set[str] | None = None,
 ) -> bool:
     if not isinstance(report, dict):
         raise ValueError(label + " section must be an object")
@@ -73,6 +127,9 @@ def _gate(
             raise ValueError(label + " contains duplicate or invalid check fields")
         names.add(name)
         passed += int(ok)
+    missing = (required_checks or set()) - names
+    if missing:
+        raise ValueError(label + " is missing required acceptance checks")
     expected = {"passed": passed, "failed": len(checks) - passed, "total": len(checks)}
     if set(summary) != set(expected):
         raise ValueError(label + " summary fields are invalid")
@@ -148,30 +205,35 @@ def validate_launch_report(
     website_ok = _gate(
         website, "website deployment", now=current, report_generated_at=generated,
         max_age_seconds=max_age_seconds, future_skew_seconds=future_skew_seconds,
+        required_checks=REQUIRED_SECTION_CHECKS["website_deployment"],
     )
 
     live_website = report.get("public_website_live")
     live_ok = _gate(
         live_website, "live public website", now=current, report_generated_at=generated,
         max_age_seconds=max_age_seconds, future_skew_seconds=future_skew_seconds,
+        required_checks=REQUIRED_SECTION_CHECKS["public_website_live"],
     )
 
     public_api = report.get("public_live_api")
     public_api_ok = _gate(
         public_api, "public live API", now=current, report_generated_at=generated,
         max_age_seconds=max_age_seconds, future_skew_seconds=future_skew_seconds,
+        required_checks=REQUIRED_SECTION_CHECKS["public_live_api"],
     )
 
     public_content = report.get("public_content_feeds")
     public_content_ok = _gate(
         public_content, "public schedule and Malayalam news", now=current, report_generated_at=generated,
         max_age_seconds=max_age_seconds, future_skew_seconds=future_skew_seconds,
+        required_checks=REQUIRED_SECTION_CHECKS["public_content_feeds"],
     )
 
     operational = report.get("operational_acceptance")
     operational_ok = _gate(
         operational, "operational acceptance", now=current, report_generated_at=generated,
         max_age_seconds=max_age_seconds, future_skew_seconds=future_skew_seconds,
+        required_checks=REQUIRED_SECTION_CHECKS["operational_acceptance"],
     )
 
     detailed = {

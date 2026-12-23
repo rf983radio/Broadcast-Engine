@@ -8,19 +8,23 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from launch_day_gate import MAX_REPORT_BYTES, _read_report, validate_launch_report
+from launch_day_gate import MAX_REPORT_BYTES, REQUIRED_SECTION_CHECKS, _read_report, validate_launch_report
 
 
 NOW = datetime(2026, 12, 26, 10, 0, tzinfo=timezone.utc)
 
 
-def section(ok=True, name="check"):
+def section(ok=True, names=("check",)):
+    if isinstance(names, str):
+        names = (names,)
+    checks = [{"name": name, "ok": ok, "detail": "test"} for name in names]
+    passed = sum(item["ok"] for item in checks)
     return {
         "ok": ok,
         "decision": "GO" if ok else "NO_GO",
-        "summary": {"passed": 1 if ok else 0, "failed": 0 if ok else 1, "total": 1},
+        "summary": {"passed": passed, "failed": len(checks) - passed, "total": len(checks)},
         "checked_at": (NOW - timedelta(minutes=5)).isoformat(),
-        "checks": [{"name": name, "ok": ok, "detail": "test"}],
+        "checks": checks,
     }
 
 
@@ -40,11 +44,11 @@ def launch_report(generated=None, website=True, live=True, operational=True,
             {"name": "public_schedule_and_malayalam_news", "ok": content, "detail": "public content"},
             {"name": "full_operational_acceptance", "ok": operational, "detail": "operations"},
         ],
-        "website_deployment": section(website, "website_resource_integrity"),
-        "public_website_live": section(live, "public_website_document"),
-        "public_live_api": section(api, "public_api_contract"),
-        "public_content_feeds": section(content, "public_content_contract"),
-        "operational_acceptance": section(operational, "public_stream_release_gate"),
+        "website_deployment": section(website, REQUIRED_SECTION_CHECKS["website_deployment"]),
+        "public_website_live": section(live, REQUIRED_SECTION_CHECKS["public_website_live"]),
+        "public_live_api": section(api, REQUIRED_SECTION_CHECKS["public_live_api"]),
+        "public_content_feeds": section(content, REQUIRED_SECTION_CHECKS["public_content_feeds"]),
+        "operational_acceptance": section(operational, REQUIRED_SECTION_CHECKS["operational_acceptance"]),
     }
 
 
@@ -53,6 +57,28 @@ class LaunchDayGateTests(unittest.TestCase):
         result = validate_launch_report(launch_report(), now=NOW)
         self.assertEqual(result["decision"], "GO")
         self.assertEqual(result["evidence_age_seconds"], 300)
+
+    def test_every_detailed_section_requires_its_concrete_acceptance_checks(self):
+        for section_name, required_names in REQUIRED_SECTION_CHECKS.items():
+            with self.subTest(section=section_name):
+                report = launch_report()
+                report[section_name]["checks"] = [
+                    item for item in report[section_name]["checks"]
+                    if item["name"] != next(iter(required_names))
+                ]
+                checks = report[section_name]["checks"]
+                passed = sum(item["ok"] for item in checks)
+                report[section_name]["summary"] = {
+                    "passed": passed, "failed": len(checks) - passed, "total": len(checks)
+                }
+                with self.assertRaisesRegex(ValueError, "missing required acceptance checks"):
+                    validate_launch_report(report, now=NOW)
+
+    def test_single_green_operational_check_cannot_stand_in_for_full_acceptance(self):
+        report = launch_report()
+        report["operational_acceptance"] = section(True, ("public_stream_release_gate",))
+        with self.assertRaisesRegex(ValueError, "missing required acceptance checks"):
+            validate_launch_report(report, now=NOW)
 
     def test_stale_report_fails(self):
         old = NOW - timedelta(hours=3)
@@ -178,13 +204,13 @@ class LaunchDayGateTests(unittest.TestCase):
 
     def test_public_api_detail_must_match_top_level(self):
         report = launch_report()
-        report["public_live_api"] = section(False, "public_api_contract")
+        report["public_live_api"] = section(False, REQUIRED_SECTION_CHECKS["public_live_api"])
         with self.assertRaisesRegex(ValueError, "contradict"):
             validate_launch_report(report, now=NOW)
 
     def test_public_content_detail_must_match_top_level(self):
         report = launch_report()
-        report["public_content_feeds"] = section(False, "public_content_contract")
+        report["public_content_feeds"] = section(False, REQUIRED_SECTION_CHECKS["public_content_feeds"])
         with self.assertRaisesRegex(ValueError, "contradict"):
             validate_launch_report(report, now=NOW)
 
@@ -239,7 +265,7 @@ class LaunchDayGateTests(unittest.TestCase):
 
     def test_detail_report_must_match_top_level(self):
         report = launch_report()
-        report["website_deployment"] = section(False, "website_resource_integrity")
+        report["website_deployment"] = section(False, REQUIRED_SECTION_CHECKS["website_deployment"])
         with self.assertRaisesRegex(ValueError, "contradict"):
             validate_launch_report(report, now=NOW)
 
