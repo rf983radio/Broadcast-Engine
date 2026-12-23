@@ -205,7 +205,7 @@ class AutomationTests(unittest.TestCase):
             "2026-12-20T09:15:00+05:30",
             completed_at=datetime(2026, 12, 20, 9, 16, tzinfo=ZoneInfo("Asia/Kolkata")),
         )
-        self.store.add_news(
+        news_id = self.store.add_news(
             "Half-hour bulletin", "news.mp3", "2026-12-20T09:30:00+05:30", 600
         )
         at_news_start = datetime(2026, 12, 20, 9, 30, tzinfo=ZoneInfo("Asia/Kolkata"))
@@ -213,6 +213,7 @@ class AutomationTests(unittest.TestCase):
         during_news = datetime(2026, 12, 20, 9, 39, 59, tzinfo=ZoneInfo("Asia/Kolkata"))
         self.assertIsNone(self.store.intro_decision(during_news, "a.mp3"))
         after_news = datetime(2026, 12, 20, 9, 40, tzinfo=ZoneInfo("Asia/Kolkata"))
+        self.store.record_news_completion(news_id, after_news)
         delayed_intro = self.store.intro_decision(after_news, "a.mp3")
         self.assertEqual(delayed_intro.item_id, "2026-12-20T09:30:00+05:30")
 
