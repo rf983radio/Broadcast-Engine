@@ -28,7 +28,7 @@ DEFAULT_READ_BYTES = 4096
 MAX_READ_BYTES = 1024 * 1024
 MAX_TIMEOUT_SECONDS = 60
 MAX_REDIRECTS = 3
-_AUDIO_APPLICATION_TYPES = {"application/ogg", "application/x-ogg", "application/octet-stream"}
+_AUDIO_APPLICATION_TYPES = {"application/ogg", "application/x-ogg"}
 
 # Snapshot dir_fd support once at import. os.open can be wrapped by test
 # instrumentation; comparing that temporary wrapper by identity with
