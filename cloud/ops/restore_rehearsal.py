@@ -18,6 +18,7 @@ import shutil
 import stat
 import tarfile
 import time
+import zlib
 
 REQUIRED_FILES = {"database.sql", "nextcloud-files.tar.gz"}
 OPTIONAL_FILES = {"control-api-audit.jsonl"}
@@ -201,7 +202,9 @@ def inspect_archive(archive: Path) -> tuple[list[tarfile.TarInfo], int, int]:
                 else:
                     raise BackupError("Nextcloud archive contains a link or special filesystem entry.")
                 members.append(member)
-    except (OSError, tarfile.TarError) as exc:
+    except BackupError:
+        raise
+    except (OSError, EOFError, tarfile.TarError, zlib.error) as exc:
         raise BackupError("Nextcloud archive is damaged or cannot be read.") from exc
     if roots != EXPECTED_ROOTS:
         raise BackupError("Nextcloud archive is missing one or more required data directories.")
@@ -334,7 +337,7 @@ def main() -> int:
             if args.staging_dir is None:
                 raise BackupError("A new absolute staging directory is required unless --verify-only is used.")
             report = stage_restore(args.backup_dir, args.staging_dir, args.max_age_hours)
-    except (BackupError, OSError, tarfile.TarError) as exc:
+    except (BackupError, OSError, EOFError, tarfile.TarError, zlib.error) as exc:
         print(f"BLOCKED: {exc}")
         return 2
     if report["result"] == "VERIFIED_NOT_RESTORED":
