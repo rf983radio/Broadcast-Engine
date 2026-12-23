@@ -35,7 +35,9 @@ bash cloud/ops/backup.sh /mnt/rf983-backups
 bash cloud/ops/verify-backup.sh /mnt/rf983-backups/rf983-cloud-YYYYMMDDTHHMMSSZ
 ```
 
-The script enables Nextcloud maintenance mode, dumps MariaDB and archives Nextcloud config/data/apps/themes, then writes SHA-256 checksums. It disables maintenance mode on normal completion and attempts cleanup on failure. Protect the destination and encrypt it at rest using an RF983-controlled storage mechanism. The script does not upload backups anywhere and does not encrypt them.
+The script requires an owner-only environment file and an owner-only destination directory outside the source checkout. It uses an exclusive lock to prevent concurrent runs, enables Nextcloud maintenance mode, dumps MariaDB and archives Nextcloud config/data/apps/themes. It writes checksums and a README into a private temporary directory, then atomically renames the complete set into its final timestamped name. On failure it attempts to disable maintenance mode and removes the unpublished partial directory. A failed maintenance-mode cleanup is a host-level incident and must be checked before resuming service.
+
+The backup destination must be a separate, protected filesystem (not merely a different directory on the same disk) and encrypted at rest using an RF983-controlled storage mechanism. The script does not upload backups anywhere and does not encrypt them. Keep the backup repository inaccessible to the public web/API service.
 
 ## Restore policy
 
@@ -68,3 +70,26 @@ Audit capacity is bounded. At 16 MiB, protected API requests fail closed until a
 archives the evidence using the approved retention procedure. Do not delete audit records
 without a documented retention decision. Include the audit directory in the protected backup
 set before enabling the API.
+
+
+## Backup verification and isolated restore rehearsal
+
+First verify the backup without writing to the host:
+
+```sh
+bash cloud/ops/verify-backup.sh /mnt/rf983-backups/rf983-cloud-YYYYMMDDTHHMMSSZ
+```
+
+This verifies the exact expected checksum manifest, file types and permissions, backup age, SQL dump and archive checksums, and the tar archive's complete path/type/size policy. It rejects absolute paths, traversal, duplicate entries, symlinks, hardlinks, devices, FIFOs, unexpected top-level directories and oversized archives. It does not execute SQL or invoke Docker.
+
+For an isolated staging rehearsal, choose a new absolute directory on a protected filesystem with an owner-only parent:
+
+```sh
+python3 cloud/ops/restore_rehearsal.py \
+  /mnt/rf983-backups/rf983-cloud-YYYYMMDDTHHMMSSZ \
+  /mnt/rf983-restore-test/staging-YYYYMMDDTHHMMSSZ
+```
+
+The tool creates a new mode-0700 staging directory, copies the verified SQL dump with mode 0600, and extracts only regular files/directories into a normalized tree with owner-only permissions. It never follows archive links, imports SQL, starts containers, or writes to production. If staging fails, the incomplete staging tree is removed.
+
+The staging step is not a complete restore certification. Continue by creating a separate, empty RF983-controlled test deployment with the matching Nextcloud image/version, importing the SQL dump only into that test database, restoring the staged config/data/apps/themes, and running the documented Nextcloud repair and user/file-access checks. Record the tested backup identifier, software versions, start/end timestamps, operator, outcome and measured RTO/RPO. Do not connect the test instance to production storage, production database or public DNS. Do not delete or overwrite the source backup after the rehearsal.
