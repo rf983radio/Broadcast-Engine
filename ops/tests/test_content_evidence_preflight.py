@@ -30,10 +30,10 @@ class ContentEvidencePreflightTests(unittest.TestCase):
             db.executescript("""
                 CREATE TABLE content_rights(rights_id TEXT,asset_id TEXT,evidence_ref TEXT,evidence_sha256 TEXT,status TEXT);
                 CREATE TABLE news_items(news_id TEXT,evidence_ref TEXT,evidence_sha256 TEXT);
-                CREATE TABLE news_sources(source_id TEXT,publisher TEXT,identity_verified INTEGER,review_expires_at TEXT,enabled INTEGER);
+                CREATE TABLE news_sources(source_id TEXT,publisher TEXT,identity_verified INTEGER,reviewed_at TEXT,review_expires_at TEXT,enabled INTEGER);
                 INSERT INTO content_rights VALUES('r1','a1','rights.pdf','%s','approved');
                 INSERT INTO news_items VALUES('n1','news.html','%s');
-                INSERT INTO news_sources VALUES('s1','Publisher',1,'2027-01-01T00:00:00+00:00',1);
+                INSERT INTO news_sources VALUES('s1','Publisher',1,'2026-12-20T10:00:00+00:00','2027-01-01T00:00:00+00:00',1);
             """ % (hashlib.sha256(self.rights_bytes).hexdigest(), hashlib.sha256(self.news_bytes).hexdigest()))
         self.manifest = {
             "schema_version": 1,
@@ -94,6 +94,11 @@ class ContentEvidencePreflightTests(unittest.TestCase):
         self.manifest["sources"][0]["valid_until"] = "2026-12-22T00:00:00+00:00"
         (self.evidence / "source-permissions.json").write_text(json.dumps(self.manifest), encoding="utf-8")
         self.assertIn("source_permission_not_current", self.run_check()["error"])
+
+    def test_source_review_timestamp_mismatch_blocks(self):
+        self.manifest["sources"][0]["reviewed_at"] = "2026-12-21T10:00:00+00:00"
+        (self.evidence / "source-permissions.json").write_text(json.dumps(self.manifest), encoding="utf-8")
+        self.assertIn("source_permission_review_timestamp_mismatch", [x.get("reason") for x in self.run_check()["failures"]])
 
     def test_source_permission_digest_mismatch_blocks(self):
         self.manifest["sources"][0]["evidence_sha256"] = "0" * 64
