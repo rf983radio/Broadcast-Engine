@@ -6,7 +6,7 @@ schema or runtime integration is assumed. It never approves or broadcasts news.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable
 
 VALID_GOVERNANCE = {"approved", "rejected", "pending", "unknown"}
@@ -42,7 +42,10 @@ def inspect_releases(records: Iterable[dict], *, now: str | None = None) -> dict
     for index, record in enumerate(records):
         if not isinstance(record, dict):
             raise ValueError(f"records[{index}] must be an object")
-        schedule_id = str(record.get("schedule_id") or "").strip()
+        raw_schedule_id = record.get("schedule_id")
+        if not isinstance(raw_schedule_id, str):
+            raise ValueError(f"records[{index}].schedule_id must be a string")
+        schedule_id = raw_schedule_id.strip()
         if not schedule_id:
             raise ValueError(f"records[{index}].schedule_id is required")
         if schedule_id in seen:
@@ -54,7 +57,11 @@ def inspect_releases(records: Iterable[dict], *, now: str | None = None) -> dict
         if end <= start:
             raise ValueError(f"{schedule_id}.ends_at must be after starts_at")
 
-        news_id = str(record.get("news_id") or "").strip() or None
+        raw_news_id = record.get("news_id")
+        if raw_news_id is not None and not isinstance(raw_news_id, str):
+            raise ValueError(f"{schedule_id}.news_id must be a string or null")
+        news_id = raw_news_id.strip() if isinstance(raw_news_id, str) else None
+        news_id = news_id or None
         governance = str(record.get("governance_state") or "unknown").lower()
         validation = str(record.get("validation_state") or "unknown").lower()
         broadcast = str(record.get("broadcast_state") or "unknown").lower()
@@ -66,6 +73,12 @@ def inspect_releases(records: Iterable[dict], *, now: str | None = None) -> dict
             broadcast = "unknown"
 
         blockers: list[str] = []
+        ist_start = start.astimezone(timezone(timedelta(hours=5, minutes=30)))
+        if (ist_start.minute not in {0, 30}
+                or ist_start.second != 0 or ist_start.microsecond != 0):
+            blockers.append("news_slot_not_on_half_hour_ist_grid")
+        if (end - start).total_seconds() != 600:
+            blockers.append("bulletin_duration_not_600_seconds")
         if not news_id:
             blockers.append("missing_news_reference")
         if governance != "approved":
@@ -74,6 +87,8 @@ def inspect_releases(records: Iterable[dict], *, now: str | None = None) -> dict
             blockers.append("validation_" + validation)
         if broadcast == "broadcast":
             release_state = "broadcast_confirmed"
+            if checked < start:
+                blockers.append("broadcast_confirmation_precedes_slot_start")
         elif checked >= end:
             release_state = "missed_or_unconfirmed"
             blockers.append("slot_ended_without_broadcast_confirmation")
@@ -115,6 +130,7 @@ def inspect_releases(records: Iterable[dict], *, now: str | None = None) -> dict
         "limitations": [
             "This report reflects only the observations supplied by its caller.",
             "A broadcast confirmation must come from a trusted playout/audit event; scheduling or validation is not proof of broadcast.",
+            "Bulletin windows must be exactly 600 seconds and start on the Asia/Kolkata :00/:30 grid.",
             "This module does not approve content, change schedules, fetch sources, or publish audio.",
         ],
     }
