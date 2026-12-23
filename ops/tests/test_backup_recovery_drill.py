@@ -55,6 +55,7 @@ class BackupRecoveryDrillTests(unittest.TestCase):
             "restored_sqlite_integrity",
             "restored_file_permissions",
             "restore_rollback_integrity",
+            "source_artifacts_unchanged",
         })
 
     def test_drill_injects_second_replace_failure_and_proves_rollback(self):
