@@ -92,3 +92,19 @@ class LaunchDaySkipMarkerMatrixTests(unittest.TestCase):
                 result = validate_launch_report(report, now=NOW)
                 self.assertEqual(result["decision"], "GO")
                 self.assertTrue(result["ok"])
+
+    def test_missing_required_probe_cannot_be_hidden_by_green_section(self):
+        for section_name, required_names in REQUIRED_SECTION_CHECKS.items():
+            with self.subTest(section=section_name):
+                report = _report()
+                missing_name = sorted(required_names)[0]
+                report[section_name]["checks"] = [
+                    item for item in report[section_name]["checks"]
+                    if item["name"] != missing_name
+                ]
+                remaining = report[section_name]["checks"]
+                report[section_name]["summary"] = {
+                    "passed": len(remaining), "failed": 0, "total": len(remaining)
+                }
+                with self.assertRaisesRegex(ValueError, "missing required acceptance checks"):
+                    validate_launch_report(report, now=NOW)
