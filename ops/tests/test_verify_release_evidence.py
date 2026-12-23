@@ -219,12 +219,52 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
             with self.assertRaisesRegex(EvidenceError, "producer exit statuses"):
                 verify_bundle(directory)
 
+    def test_verifies_well_formed_no_go_bundle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = self._bundle(Path(tmp))
+            decision = {
+                "schema_version": 3, "decision": "NO_GO", "ok": False,
+                "checks": [
+                    {"name": name, "ok": name != GO_CHECKS[0]}
+                    for name in GO_CHECKS
+                ],
+            }
+            self._rewrite_decision(directory, decision, gate_code=2)
+            result = verify_bundle(directory)
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["decision"], "NO_GO")
+            self.assertEqual(result["gate_exit_code"], 2)
+
+    def test_rejects_malformed_no_go_decision_contracts(self):
+        invalid_decisions = (
+            {"schema_version": 3, "decision": "MAYBE", "ok": False,
+             "checks": [{"name": name, "ok": False} for name in GO_CHECKS]},
+            {"schema_version": 3, "decision": "NO_GO", "ok": True,
+             "checks": [{"name": name, "ok": False} for name in GO_CHECKS]},
+            {"schema_version": 3, "decision": "NO_GO", "ok": False,
+             "checks": [{"name": name, "ok": True} for name in GO_CHECKS[:-1]]},
+            {"schema_version": 3, "decision": "NO_GO", "ok": False,
+             "checks": [{"name": name, "ok": True} for name in GO_CHECKS]},
+        )
+        for decision in invalid_decisions:
+            with self.subTest(decision=decision), tempfile.TemporaryDirectory() as tmp:
+                directory = self._bundle(Path(tmp))
+                self._rewrite_decision(directory, decision, gate_code=2)
+                with self.assertRaises(EvidenceError):
+                    verify_bundle(directory)
+
     def test_rejects_non_go_decision_with_zero_gate_code(self):
         with tempfile.TemporaryDirectory() as tmp:
             directory = self._bundle(Path(tmp))
-            decision = {"schema_version": 3, "decision": "NO_GO", "ok": False, "checks": []}
+            decision = {
+                "schema_version": 3, "decision": "NO_GO", "ok": False,
+                "checks": [
+                    {"name": name, "ok": name != GO_CHECKS[0]}
+                    for name in GO_CHECKS
+                ],
+            }
             self._rewrite_decision(directory, decision, gate_code=0)
-            with self.assertRaisesRegex(EvidenceError, "non-GO decision"):
+            with self.assertRaisesRegex(EvidenceError, "NO_GO decision"):
                 verify_bundle(directory)
 
     def test_rejects_group_or_world_accessible_evidence_directory(self):
