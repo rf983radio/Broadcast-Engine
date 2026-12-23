@@ -211,7 +211,7 @@ class PlayoutCommandTests(unittest.TestCase):
               patch("playout.os.write", side_effect=write)):
             write_encoder_chunk(Encoder(), b"abcdefgh")
         nonblocking.assert_called_once_with(42, False)
-        self.assertEqual(writes, [b"abcdefgh", b"cdefgh", b"efgh"])
+        self.assertEqual(writes, [b"abcdefgh", b"cdefgh", b"efgh", b"gh"])
 
     def test_encoder_pipe_stall_is_bounded_and_keeps_heartbeat_alive(self):
         from playout import write_encoder_chunk, EncoderStallError
