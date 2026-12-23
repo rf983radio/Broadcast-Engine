@@ -195,6 +195,72 @@ class ContentEvidencePreflightTests(unittest.TestCase):
         self.assertFalse(report["ok"])
         self.assertEqual(report["error"], "evidence_path_component_unsafe")
 
+    def test_intermediate_directory_swap_to_symlink_is_blocked(self):
+        import os
+        from unittest.mock import patch
+
+        nested = self.evidence / "nested"
+        nested.mkdir(mode=0o700)
+        (nested / "rights.pdf").write_bytes(self.rights_bytes)
+        (nested / "rights.pdf").chmod(0o600)
+        outside = self.root / "outside"
+        outside.mkdir(mode=0o700)
+        (outside / "rights.pdf").write_bytes(self.rights_bytes)
+        (outside / "rights.pdf").chmod(0o600)
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE content_rights SET evidence_ref='nested/rights.pdf'")
+
+        original_open = os.open
+        swapped = False
+        root_inode = self.evidence.stat().st_ino
+
+        def replace_directory_then_open(path, flags, *args, **kwargs):
+            nonlocal swapped
+            parent_fd = kwargs.get("dir_fd")
+            if (path == "nested" and not swapped and parent_fd is not None
+                    and os.fstat(parent_fd).st_ino == root_inode):
+                nested.rename(self.evidence / "nested-original")
+                nested.symlink_to(outside, target_is_directory=True)
+                swapped = True
+            return original_open(path, flags, *args, **kwargs)
+
+        with patch("content_evidence_preflight.os.open", side_effect=replace_directory_then_open):
+            report = self.run_check()
+        self.assertTrue(swapped)
+        self.assertIn("evidence_symlink_forbidden",
+                      [item.get("reason") for item in report["failures"]])
+
+    def test_nested_evidence_directory_must_be_owner_only(self):
+        nested = self.evidence / "nested"
+        nested.mkdir(mode=0o700)
+        (nested / "rights.pdf").write_bytes(self.rights_bytes)
+        (nested / "rights.pdf").chmod(0o600)
+        nested.chmod(0o755)
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE content_rights SET evidence_ref='nested/rights.pdf'")
+        self.assertIn("evidence_directory_permissions_unsafe",
+                      [item.get("reason") for item in self.run_check()["failures"]])
+
+    def test_evidence_file_owned_by_another_user_is_rejected(self):
+        import os
+        from unittest.mock import patch
+        target = self.evidence / "rights.pdf"
+        inode = target.stat().st_ino
+        original_fstat = os.fstat
+
+        def wrong_owner(descriptor):
+            result = original_fstat(descriptor)
+            if result.st_ino != inode:
+                return result
+            values = list(result)
+            values[4] = result.st_uid + 1
+            return os.stat_result(values)
+
+        with patch("content_evidence_preflight.os.fstat", side_effect=wrong_owner):
+            report = self.run_check()
+        self.assertIn("evidence_file_permissions_unsafe",
+                      [item.get("reason") for item in report["failures"]])
+
 
 if __name__ == "__main__":
     unittest.main()
