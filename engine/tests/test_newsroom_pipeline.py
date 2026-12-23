@@ -96,6 +96,7 @@ class BulletinPipelineTests(unittest.TestCase):
         package["story_ids"] = ["missing-story"]
         package["freshness_classes"] = {"missing-story": "standard"}
         package["entity_checks"][0]["source_story_ids"] = ["missing-story"]
+        package["claim_checks"][0]["source_story_ids"] = ["missing-story"]
         with patch("newsroom_pipeline.probe_audio") as probe:
             probe.return_value.duration_seconds = 600.0
             with self.assertRaisesRegex(BulletinError, "not Part 5 eligible"):
