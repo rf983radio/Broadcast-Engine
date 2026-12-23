@@ -337,8 +337,7 @@ class AutomationStore:
             # Once a bulletin becomes due it remains pending after its nominal
             # ten-minute window. Playback occurs at the next item boundary.
             # A completed/terminally failed bulletin is never selected again.
-            if (row["playback_status"] in {"completed", "failed"} or start > now
-                    or now >= end):
+            if row["playback_status"] in {"completed", "failed"} or start > now:
                 continue
             retry_at = row["next_attempt_at"]
             if retry_at and datetime.fromisoformat(retry_at).astimezone(timezone.utc) > now:
