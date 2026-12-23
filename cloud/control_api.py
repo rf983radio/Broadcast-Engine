@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 import http.client
+import hmac
 import json
 import os
 from pathlib import Path
@@ -276,9 +277,10 @@ class ControlAPI:
             return self._response(start_response, "404 Not Found", {"error": "not_found"})
         required_role, action = route
         auth = environ.get("HTTP_AUTHORIZATION", "")
-        token = auth[7:] if auth.startswith("Bearer ") else ""
-        role = "admin" if token and __import__("hmac").compare_digest(token, self.admin_token) else (
-            "operator" if token and __import__("hmac").compare_digest(token, self.operator_token) else "anonymous"
+        token = auth[7:] if isinstance(auth, str) and auth.startswith("Bearer ") and len(auth) <= 4096 else ""
+        token_bytes = token.encode("utf-8")
+        role = "admin" if token and hmac.compare_digest(token_bytes, self.admin_token.encode("utf-8")) else (
+            "operator" if token and hmac.compare_digest(token_bytes, self.operator_token.encode("utf-8")) else "anonymous"
         )
         allowed = role == "admin" or (role == "operator" and required_role == "operator")
         status_code = 200 if allowed else (403 if role == "operator" else 401)
