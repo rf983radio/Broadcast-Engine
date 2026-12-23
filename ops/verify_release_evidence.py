@@ -163,7 +163,7 @@ def verify_bundle(directory: Path) -> dict:
         )
         manifest = _decode_object(manifest_raw, "integrity-manifest.json")
         schema = manifest.get("schema_version")
-        if isinstance(schema, bool) or schema != 1:
+        if isinstance(schema, bool) or not isinstance(schema, int) or schema != 1:
             raise EvidenceError("unsupported integrity manifest schema")
         artifacts = manifest.get("artifacts")
         if not isinstance(artifacts, list) or len(artifacts) != len(EXPECTED):
@@ -208,7 +208,11 @@ def verify_bundle(directory: Path) -> dict:
         if manifest.get("decision") != decision_name:
             raise EvidenceError("manifest decision does not match decision report")
         gate_code = manifest.get("gate_exit_code")
-        if isinstance(gate_code, bool) or not isinstance(gate_code, int):
+        if (
+            isinstance(gate_code, bool)
+            or not isinstance(gate_code, int)
+            or not 0 <= gate_code <= 255
+        ):
             raise EvidenceError("manifest gate exit code is invalid")
 
         steps = manifest.get("steps")
@@ -220,7 +224,11 @@ def verify_bundle(directory: Path) -> dict:
             if not isinstance(step, dict) or not isinstance(step.get("name"), str):
                 raise EvidenceError("invalid producer status entry")
             code = step.get("exit_code")
-            if isinstance(code, bool) or not isinstance(code, int):
+            if (
+                isinstance(code, bool)
+                or not isinstance(code, int)
+                or not 0 <= code <= 255
+            ):
                 raise EvidenceError("invalid producer exit code")
             step_names.append(step["name"])
             step_codes[step["name"]] = code
@@ -230,8 +238,11 @@ def verify_bundle(directory: Path) -> dict:
         if not isinstance(decision_name, str) or decision_name not in {"GO", "NO_GO"}:
             raise EvidenceError("decision report must use the GO or NO_GO decision")
         checks = decision.get("checks")
+        decision_schema = decision.get("schema_version")
         if (
-            decision.get("schema_version") != 3
+            isinstance(decision_schema, bool)
+            or not isinstance(decision_schema, int)
+            or decision_schema != 3
             or decision.get("ok") is not (decision_name == "GO")
             or not isinstance(checks, list)
             or len(checks) != len(REQUIRED_GO_CHECKS)
