@@ -126,6 +126,15 @@ class AutomationStore:
             CREATE TABLE IF NOT EXISTS intro_slot_history(
               slot_key TEXT PRIMARY KEY, completed_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS news_play_state(
+              news_id TEXT PRIMARY KEY REFERENCES news(id) ON DELETE CASCADE,
+              status TEXT NOT NULL CHECK(status IN ('retry','completed','failed')),
+              attempts INTEGER NOT NULL DEFAULT 0 CHECK(attempts >= 0),
+              next_attempt_at TEXT,
+              completed_at TEXT,
+              last_error TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_news_play_state_status ON news_play_state(status,next_attempt_at);
             CREATE TABLE IF NOT EXISTS operator_audit(
               id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL,
               action TEXT NOT NULL, resource TEXT NOT NULL, resource_id TEXT NOT NULL,
@@ -304,7 +313,12 @@ class AutomationStore:
         now = at.astimezone(timezone.utc)
         with self._connect() as db:
             programmes = db.execute("SELECT * FROM programmes WHERE enabled=1").fetchall()
-            news = db.execute("SELECT * FROM news WHERE enabled=1").fetchall()
+            news = db.execute("""
+                SELECT n.*, s.status AS playback_status, s.next_attempt_at
+                FROM news n
+                LEFT JOIN news_play_state s ON s.news_id=n.id
+                WHERE n.enabled=1
+            """).fetchall()
         result: list[ScheduledItem] = []
         for row in programmes:
             start, end = datetime.fromisoformat(row["start_at"]), datetime.fromisoformat(row["end_at"])
@@ -320,10 +334,17 @@ class AutomationStore:
                 # Legacy or manually altered non-compliant bulletins fail closed.
                 continue
             end = start + timedelta(seconds=row["duration_seconds"])
-            if start <= now < end:
-                result.append(ScheduledItem(row["id"], "news", row["title"],
-                    start.isoformat(), end.isoformat(), "timestamp-offset",
-                    media_path=row["media_path"], language=row["language"]))
+            # Once a bulletin becomes due it remains pending after its nominal
+            # ten-minute window. Playback occurs at the next item boundary.
+            # A completed/terminally failed bulletin is never selected again.
+            if row["playback_status"] in {"completed", "failed"} or start > now:
+                continue
+            retry_at = row["next_attempt_at"]
+            if retry_at and datetime.fromisoformat(retry_at).astimezone(timezone.utc) > now:
+                continue
+            result.append(ScheduledItem(row["id"], "news", row["title"],
+                start.isoformat(), end.isoformat(), "timestamp-offset",
+                media_path=row["media_path"], language=row["language"]))
         # Recurring rules are expanded only around the requested instant; the
         # schedule store remains the source of truth for local timezone rules.
         from recurring import RecurringScheduleStore
@@ -396,6 +417,56 @@ class AutomationStore:
             db.execute("INSERT OR IGNORE INTO intro_slot_history(slot_key,completed_at) VALUES(?,?)",
                        (slot.isoformat(), when.astimezone(timezone.utc).isoformat()))
 
+    def record_news_completion(self, news_id: str, completed_at: datetime | None = None) -> None:
+        """Persist successful bulletin completion so polling/restarts cannot replay it."""
+        when = completed_at or datetime.now(timezone.utc)
+        if when.tzinfo is None:
+            raise AutomationError("news completion timestamp must be timezone-aware")
+        with self._connect() as db:
+            db.execute("""
+                INSERT INTO news_play_state
+                    (news_id,status,attempts,next_attempt_at,completed_at,last_error)
+                VALUES(?, 'completed', 0, NULL, ?, NULL)
+                ON CONFLICT(news_id) DO UPDATE SET
+                    status='completed', next_attempt_at=NULL,
+                    completed_at=excluded.completed_at, last_error=NULL
+            """, (news_id, when.astimezone(timezone.utc).isoformat()))
+
+    def record_news_failure(self, news_id: str, reason: str,
+                            failed_at: datetime | None = None,
+                            max_attempts: int = 3) -> dict:
+        """Record a bounded decoder/media failure; retry transient failures, then quarantine."""
+        if not isinstance(reason, str) or not reason.strip():
+            raise AutomationError("news failure reason must be non-empty text")
+        if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or max_attempts < 1:
+            raise AutomationError("max_attempts must be a positive integer")
+        when = failed_at or datetime.now(timezone.utc)
+        if when.tzinfo is None:
+            raise AutomationError("news failure timestamp must be timezone-aware")
+        with self._connect() as db:
+            if db.execute("SELECT 1 FROM news WHERE id=?", (news_id,)).fetchone() is None:
+                raise AutomationError("news item not found")
+            row = db.execute(
+                "SELECT attempts,status FROM news_play_state WHERE news_id=?", (news_id,)
+            ).fetchone()
+            if row is not None and row["status"] == "completed":
+                return {"status": "completed", "attempts": row["attempts"]}
+            attempts = (row["attempts"] if row else 0) + 1
+            terminal = attempts >= max_attempts
+            status = "failed" if terminal else "retry"
+            retry_at = None if terminal else (
+                when.astimezone(timezone.utc) + timedelta(seconds=min(60 * attempts, 300))
+            ).isoformat()
+            db.execute("""
+                INSERT INTO news_play_state
+                    (news_id,status,attempts,next_attempt_at,completed_at,last_error)
+                VALUES(?,?,?,?,NULL,?)
+                ON CONFLICT(news_id) DO UPDATE SET
+                    status=excluded.status, attempts=excluded.attempts,
+                    next_attempt_at=excluded.next_attempt_at, last_error=excluded.last_error
+            """, (news_id, status, attempts, retry_at, reason.strip()[:200]))
+        return {"status": status, "attempts": attempts, "next_attempt_at": retry_at}
+
     def record_play(self, track_id: str, played_at: datetime | None = None) -> None:
         when = (played_at or datetime.now(timezone.utc))
         if when.tzinfo is None:
@@ -405,17 +476,47 @@ class AutomationStore:
                        (track_id, when.astimezone(timezone.utc).isoformat()))
 
     def choose_track(self, playlist_id: str, at: datetime | None = None,
-                     cooldown_tracks: int = 5, rng: random.Random | None = None) -> Track | None:
+                     cooldown_tracks: int = 5, rng: random.Random | None = None,
+                     cooldown_artists: int = 1) -> Track | None:
+        """Choose music with track and artist cooldowns, relaxing safely for small libraries.
+
+        Track cooldown remains the primary repeat guard. When alternatives exist,
+        recently played artists are also excluded. If artist diversity would leave
+        no candidate, the selector relaxes only the artist constraint; it never
+        discards the track cooldown unless every playlist track is in that cooldown.
+        """
         if cooldown_tracks < 0:
             raise AutomationError("cooldown_tracks cannot be negative")
+        if cooldown_artists < 0:
+            raise AutomationError("cooldown_artists cannot be negative")
         tracks = self.playlist_tracks(playlist_id)
         if not tracks:
             return None
         with self._connect() as db:
-            rows = db.execute("""SELECT track_id FROM play_history ORDER BY played_at DESC LIMIT ?""",
-                              (cooldown_tracks,)).fetchall() if cooldown_tracks else []
-        recent = {r["track_id"] for r in rows}
-        eligible = [track for track in tracks if track.id not in recent] or tracks
+            recent_rows = db.execute(
+                """SELECT track_id FROM play_history
+                   ORDER BY played_at DESC, id DESC LIMIT ?""",
+                (cooldown_tracks,),
+            ).fetchall() if cooldown_tracks else []
+            artist_rows = db.execute(
+                """SELECT lower(trim(t.artist)) AS artist_key
+                   FROM play_history h JOIN tracks t ON t.id=h.track_id
+                   GROUP BY lower(trim(t.artist))
+                   ORDER BY MAX(h.played_at) DESC LIMIT ?""",
+                (cooldown_artists,),
+            ).fetchall() if cooldown_artists else []
+        recent_tracks = {row["track_id"] for row in recent_rows}
+        recent_artists = {row["artist_key"] for row in artist_rows}
+        track_eligible = [track for track in tracks if track.id not in recent_tracks]
+        # Preserve the established fallback for very small playlists: if every
+        # track is cooling down, all tracks become eligible rather than stalling.
+        if not track_eligible:
+            track_eligible = tracks
+        artist_eligible = [
+            track for track in track_eligible
+            if track.artist.strip().casefold() not in recent_artists
+        ]
+        eligible = artist_eligible or track_eligible
         return (rng or random.SystemRandom()).choice(eligible)
 
     def next_decision(self, playlist_id: str, at: datetime,

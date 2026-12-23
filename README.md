@@ -81,7 +81,7 @@ The repository contains a dependency-free operator control API, SQLite automatio
 - Multilingual playlist metadata and recent-track cooldown rotation.
 - Optional continuity playlist failover when the active/default playlist has no tracks; scheduled Malayalam news and populated programme playlists retain priority.
 - Malayalam-only news scheduling and news-over-programme priority.
-- Schedule-aware playout that checks for due Malayalam news during active media and preempts it without reconnecting the persistent Icecast encoder.
+- Schedule-aware playout that checks for due Malayalam news during active media, preempts an intro when news becomes due, and defers news until the natural end of any active music/fallback/programme item without reconnecting the persistent Icecast encoder.
 - One-off timezone-aware programme windows and playlist selection.
 - Weekly recurring programme rules with local timezone, effective dates and overnight windows.
 - Bounded recurring occurrence expansion, overlap reports and recurring playlist selection in the next-play planner.
@@ -169,7 +169,7 @@ GitHub Actions runs engine and operations tests on Python 3.10–3.13.
 
 - The playout runtime is implemented but still requires real-host Icecast and independent listener validation; no public stream endpoint or website integration is configured.
 - The public website source is present in the separate RF983-Radio repository. Live website-to-engine integration still depends on deployed API/stream URLs, CORS configuration, and target-host validation.
-- Scheduled programme playlist changes take effect at media-item boundaries; due Malayalam news can preempt active media within the bounded schedule polling interval. Exact timing and target-host behaviour still require live validation.
+- Scheduled programme playlist changes take effect at media-item boundaries. Due Malayalam news preempts an active intro within the bounded schedule polling interval, but waits for active music/fallback/programme media to finish naturally; target-host timing and end-to-end behaviour still require live validation. Exact timing and target-host behaviour still require live validation.
 - Schedule conflict reports are advisory; operators must resolve overlapping programmes.
 - The optional FFprobe preflight validates audio-stream structure when installed, but the normal catalogue still performs filesystem checks only. It does not prove that content is the intended language or that the file will play correctly through the live encoder.
 - No crossfade, loudness normalization, operator pause/resume controls or distributed single-publisher enforcement. Operator skip is available, but still needs real-host workflow validation. Dynamic Icecast metadata requires host-configured admin credentials and validation against the actual server. PCM silence and clipping monitoring are local decoded-PCM diagnostics, not external listener measurements; they do not normalise gain or repair clipped source audio. Publisher restart backoff is process-local and still needs real-host failure testing.

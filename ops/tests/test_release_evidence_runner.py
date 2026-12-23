@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from release_evidence_runner import _private_directory, _write_json, _valid_go_report, _validate_public_stream_url, run_release_checks
+from release_evidence_runner import _load_json, _private_directory, _write_json, _valid_go_report, _validate_public_stream_url, run_release_checks
 from verify_release_evidence import verify_bundle
 
 
@@ -24,6 +24,28 @@ def _release_env(root):
 
 
 class ReleaseEvidenceRunnerTests(unittest.TestCase):
+    def test_report_loader_rejects_duplicate_keys_recursively(self):
+        with tempfile.TemporaryDirectory() as root:
+            path=Path(root)/"report.json"
+            for document in (
+                '{"ok":false,"ok":true}',
+                '{"checks":{"public_stream":false,"public_stream":true}}',
+                '{"reports":[{"generated_at":"old","generated_at":"new"}]}',
+            ):
+                with self.subTest(document=document):
+                    path.write_text(document,encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError,"duplicate JSON object key"):
+                        _load_json(path)
+
+    def test_report_loader_rejects_oversized_and_non_regular_reports(self):
+        with tempfile.TemporaryDirectory() as root:
+            path=Path(root)/"report.json"
+            path.write_bytes(b" "*(2*1024*1024+1))
+            with self.assertRaisesRegex(ValueError,"2 MiB"):
+                _load_json(path)
+            with self.assertRaisesRegex(ValueError,"regular file"):
+                _load_json(Path(root))
+
     def test_go_report_must_contain_all_required_successful_checks(self):
         names = ("host_acceptance", "independent_monitor", "continuous_stream_soak",
                  "concurrent_listener_smoke", "media_decode_audit", "broadcast_rights_clearance", "public_audio_decode", "content_governance_clearance", "part5_content_evidence_clearance")

@@ -13,7 +13,7 @@ import re
 import stat
 import sys
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 MAX_REPORT_BYTES = 2 * 1024 * 1024
@@ -141,11 +141,24 @@ def _audio_media_type(value: Any) -> bool:
     return re.fullmatch(r"audio/[a-z0-9][a-z0-9.+_-]*", value) is not None
 
 
-def _catalogue_identities(items: Any, *, source: str, id_field: str) -> set[tuple[str, str]]:
-    """Validate a complete, duplicate-free catalogue identity inventory."""
+def _safe_catalogue_path(value: Any) -> bool:
+    """Accept only canonical, relative POSIX media paths without traversal."""
+    if (not isinstance(value, str) or not value or value != value.strip()
+            or "\\" in value or any(ord(char) < 32 or ord(char) == 127 for char in value)):
+        return False
+    path = PurePosixPath(value)
+    return (
+        not path.is_absolute()
+        and path.as_posix() == value
+        and all(part not in ("", ".", "..") for part in value.split("/"))
+    )
+
+
+def _catalogue_identities(items: Any, *, source: str, id_field: str) -> dict[tuple[str, str], str]:
+    """Validate a complete, duplicate-free identity-to-media-path inventory."""
     if not isinstance(items, list) or not items:
         raise ValueError(f"{source} checked_assets must be a non-empty list")
-    identities: set[tuple[str, str]] = set()
+    identities: dict[tuple[str, str], str] = {}
     paths: set[str] = set()
     for item in items:
         if not isinstance(item, dict):
@@ -164,14 +177,13 @@ def _catalogue_identities(items: Any, *, source: str, id_field: str) -> set[tupl
         identity = (kind, str(identifier))
         if identity in identities:
             raise ValueError(f"{source} checked_assets contains duplicate asset identities")
-        identities.add(identity)
-        if source == "rights":
-            path = item.get("path")
-            if not isinstance(path, str) or not path.strip():
-                raise ValueError("rights checked_assets contains an invalid media path")
-            if path in paths:
-                raise ValueError("rights checked_assets contains duplicate media paths")
-            paths.add(path)
+        path = item.get("path")
+        if not _safe_catalogue_path(path):
+            raise ValueError(f"{source} checked_assets contains an invalid or unsafe media path")
+        if path in paths:
+            raise ValueError(f"{source} checked_assets contains duplicate media paths")
+        identities[identity] = path
+        paths.add(path)
     return identities
 
 
@@ -309,7 +321,7 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
         add("media_decode_audit", False, "media audit counts or timestamp are invalid")
 
     rights = evidence["rights"]
-    rights_identities: set[tuple[str, str]] | None = None
+    rights_identities: dict[tuple[str, str], str] | None = None
     try:
         _fresh(rights.get("generated_at"), "broadcast rights audit", current, max_age)
         territory = rights.get("territory")
@@ -404,7 +416,7 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
         add("content_governance_clearance", governance_ok,
             f"{checked} enabled catalogue assets passed content governance"
             if governance_ok else
-            "content governance audit is incomplete, stale, for the wrong territory, has duplicate identities, or does not match the rights-audited catalogue")
+            "content governance audit is incomplete, stale, for the wrong territory, has duplicate identities, or does not match the rights-audited asset paths")
     except (TypeError, ValueError, OverflowError):
         add("content_governance_clearance", False, "content governance evidence or summary is invalid")
 

@@ -25,6 +25,7 @@ if str(ROOT) not in sys.path:
 from cloud.ops.restore_rehearsal import BackupError, _sha256, inspect_archive, verify_backup
 
 COMPOSE = ROOT / "cloud" / "compose.yaml"
+ENV_FILE = ROOT / "cloud" / ".env"
 
 
 def parse_compose_services(output: str) -> dict[str, dict[str, str]]:
@@ -42,10 +43,13 @@ def parse_compose_services(output: str) -> dict[str, dict[str, str]]:
     return services
 
 
-def inspect_compose(docker: str = "docker") -> tuple[bool, str]:
+def inspect_compose(docker: str = "docker", env_file: Path = ENV_FILE) -> tuple[bool, str]:
+    """Inspect the deployed Compose project using the same protected env file as deployment."""
+    if not env_file.is_file() or env_file.is_symlink():
+        return False, "Cloud environment file is missing or is not a regular file."
     try:
         result = subprocess.run(
-            [docker, "compose", "-f", str(COMPOSE), "ps", "--format", "json"],
+            [docker, "compose", "--env-file", str(env_file), "-f", str(COMPOSE), "ps", "--format", "json"],
             cwd=ROOT, capture_output=True, text=True, timeout=20, check=False,
         )
     except (OSError, subprocess.TimeoutExpired):

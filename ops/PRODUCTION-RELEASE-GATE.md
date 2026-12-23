@@ -107,6 +107,7 @@ The release gate rejects malformed evidence rather than trying to repair it:
 - Listener/media counts must be non-negative integers (booleans are not counts); listener successes must equal attempts, and media pass/fail totals must be internally consistent.
 - Source reports are not copied into the decision report. URLs, paths and raw report details stay out of the redacted decision.
 - Duplicate JSON object keys are rejected at every nesting level; contradictory duplicate fields cannot be silently resolved using last-key-wins parsing.
+- The release evidence runner applies the same recursive duplicate-key rejection and 2 MiB regular-file bound while ingesting each producer report, before rewriting it into the private evidence bundle.
 
 Run the complete regression suite after changing the gate:
 
