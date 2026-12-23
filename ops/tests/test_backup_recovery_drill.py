@@ -166,6 +166,23 @@ class BackupRecoveryDrillTests(unittest.TestCase):
         self.assertIn("no production target was used", rendered)
 
 
+    def test_artifact_fingerprint_detects_mutation_during_read(self):
+        original_read = backup_recovery_drill.os.read
+        changed = False
+
+        def read_then_mutate(descriptor, size):
+            nonlocal changed
+            chunk = original_read(descriptor, size)
+            if not changed:
+                changed = True
+                with self.bundle.open("ab") as stream:
+                    stream.write(b"concurrent-change")
+            return chunk
+
+        with patch.object(backup_recovery_drill.os, "read", side_effect=read_then_mutate):
+            with self.assertRaisesRegex(ValueError, "changed while its identity"):
+                backup_recovery_drill._artifact_fingerprint(self.bundle)
+
     def test_symlink_backup_artifact_is_rejected_before_restore(self):
         linked = self.root / "linked-backup.zip"
         try:

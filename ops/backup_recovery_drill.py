@@ -20,19 +20,38 @@ from restore_bundle import restore_bundle
 
 
 def _artifact_fingerprint(path: Path) -> dict:
-    """Identify a regular backup artifact without exposing its full filesystem path."""
-    metadata = path.lstat()
-    if not stat.S_ISREG(metadata.st_mode):
-        raise ValueError("backup artifact must be a regular file, not a symlink or special file")
-    digest = hashlib.sha256()
-    size = 0
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+    """Identify one regular backup artifact through a no-follow file descriptor."""
+    nofollow = getattr(os, "O_NOFOLLOW", None)
+    if nofollow is None:
+        raise OSError("race-resistant no-follow backup opening is unavailable")
+    flags = os.O_RDONLY | nofollow | getattr(os, "O_NONBLOCK", 0)
+    descriptor = os.open(path, flags)
+    try:
+        before = os.fstat(descriptor)
+        if not stat.S_ISREG(before.st_mode):
+            raise ValueError("backup artifact must be a regular file, not a symlink or special file")
+        digest = hashlib.sha256()
+        size = 0
+        while True:
+            chunk = os.read(descriptor, 1024 * 1024)
+            if not chunk:
+                break
             digest.update(chunk)
             size += len(chunk)
-    if size != metadata.st_size:
-        raise ValueError("backup artifact changed while its identity was being calculated")
-    return {"bytes": size, "sha256": digest.hexdigest()}
+        after = os.fstat(descriptor)
+        before_state = (
+            before.st_dev, before.st_ino, before.st_size,
+            before.st_mtime_ns, before.st_ctime_ns,
+        )
+        after_state = (
+            after.st_dev, after.st_ino, after.st_size,
+            after.st_mtime_ns, after.st_ctime_ns,
+        )
+        if before_state != after_state or size != before.st_size:
+            raise ValueError("backup artifact changed while its identity was being calculated")
+        return {"bytes": size, "sha256": digest.hexdigest()}
+    finally:
+        os.close(descriptor)
 
 
 def _write_json_report(report: dict, destination: Path) -> Path:
