@@ -162,9 +162,12 @@ def run_preflight(
                            ("media_backup_free_inodes", media_backup_dir)):
             try:
                 stats = inode_usage(path)
+                # f_ffree can include inodes reserved from unprivileged
+                # service accounts. Never substitute it for f_favail: the
+                # launch gate must measure capacity actually available to RF983.
                 available_inodes = getattr(stats, "f_favail", None)
                 if available_inodes is None:
-                    available_inodes = stats.f_ffree
+                    raise ValueError("filesystem does not report unprivileged free inodes")
                 available_inodes = int(available_inodes)
                 enough = available_inodes >= minimum_inodes
                 detail = (f"{available_inodes} free inodes (minimum {minimum_inodes})"
