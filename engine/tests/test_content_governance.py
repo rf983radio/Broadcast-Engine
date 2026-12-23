@@ -244,5 +244,44 @@ class ContentGovernanceTests(unittest.TestCase):
                     "കേരളത്തിൽ പുതിയ അറിയിപ്പ് പ്രസിദ്ധീകരിച്ചു.", source, url, self.now.isoformat(),
                     "evidence/a", self.evidence_hash, self.now.isoformat())
 
+    def test_duplicate_media_sha256_is_rejected_at_registration(self):
+        with self.assertRaisesRegex(GovernanceError, "duplicate_media_sha256:" + self.song["asset_id"]):
+            self.store.register_asset("music", "song.mp3", {"language": "en"}, "operator", asset_id="duplicate-track")
+        with self.assertRaisesRegex(GovernanceError, "duplicate_media_sha256:" + self.song["asset_id"]):
+            self.store.register_asset("continuity", "song.mp3", {}, "operator", asset_id="duplicate-continuity")
+
+    def test_release_audit_flags_legacy_duplicate_media_hashes(self):
+        import sqlite3
+        duplicate_path = self.media / "legacy-copy.mp3"
+        duplicate_path.write_bytes(b"different-bytes-before-registry-corruption")
+        duplicate = self.store.register_asset("music", "legacy-copy.mp3", {}, "operator", asset_id="legacy-copy")
+        with sqlite3.connect(self.store.database) as db:
+            db.execute("CREATE TABLE tracks(id TEXT,path TEXT,enabled INTEGER)")
+            db.execute("CREATE TABLE news(id TEXT,media_path TEXT,enabled INTEGER)")
+            db.execute("INSERT INTO tracks VALUES(?,?,1)", (self.song["asset_id"], "song.mp3"))
+            db.execute("INSERT INTO tracks VALUES(?,?,1)", (duplicate["asset_id"], "legacy-copy.mp3"))
+            db.execute("UPDATE content_assets SET sha256=? WHERE asset_id=?",
+                       (self.song["sha256"], duplicate["asset_id"]))
+        report = self.store.audit_catalogue(at=self.now.isoformat())
+        self.assertFalse(report["ok"])
+        self.assertTrue(all("duplicate_media_sha256" in item["reason_codes"]
+                            for item in report["failures"] if item["asset_id"] in {self.song["asset_id"], duplicate["asset_id"]}))
+
+    def test_news_duplicate_source_url_is_canonicalised(self):
+        source, _, _ = self._news_source_and_candidate()
+        with self.assertRaisesRegex(GovernanceError, "possible_duplicate"):
+            self.store.create_news_candidate(self.news_asset["asset_id"], "വ്യത്യസ്ത വാർത്താ തലക്കെട്ട്",
+                "കേരളത്തിൽ പുതിയ അറിയിപ്പ് പ്രസിദ്ധീകരിച്ചു.", source,
+                "https://NEWS.EXAMPLE.ORG:443/releases/item-1/", self.now.isoformat(),
+                "evidence/canonical-duplicate", self.evidence_hash, self.now.isoformat())
+
+    def test_news_source_url_rejects_invalid_port(self):
+        source = self.store.register_news_source("Publisher", "https://news.example.org", "primary",
+            True, "permission reference", "reviewer", (self.now + timedelta(days=2)).isoformat())
+        with self.assertRaisesRegex(GovernanceError, "invalid port"):
+            self.store.create_news_candidate(self.news_asset["asset_id"], "മലയാളം വാർത്ത",
+                "കേരളത്തിൽ പുതിയ അറിയിപ്പ് പ്രസിദ്ധീകരിച്ചു.", source, "https://news.example.org:bad/a",
+                self.now.isoformat(), "evidence/bad-port", self.evidence_hash, self.now.isoformat())
+
 if __name__ == "__main__":
     unittest.main()
