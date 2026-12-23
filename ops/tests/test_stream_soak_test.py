@@ -72,7 +72,7 @@ class StreamSoakTests(unittest.TestCase):
     def test_one_connection_reports_audio_type_bytes_rate_and_threshold(self):
         response = FakeResponse()
         report = measure_stream(
-            "https://stream.example/live", 1.0, 5.0,
+            "https://stream.rf983.com/stream", 1.0, 5.0,
             opener=lambda request, timeout: response,
             clock=Clock(), min_kbit_s=0.01,
         )
@@ -88,7 +88,7 @@ class StreamSoakTests(unittest.TestCase):
         for media_type in ("application/ogg", "application/x-ogg", "audio/aac"):
             with self.subTest(media_type=media_type):
                 report = measure_stream(
-                    "https://stream.example/live", 1, 5,
+                    "https://stream.rf983.com/stream", 1, 5,
                     opener=lambda request, timeout: FakeResponse(media_type),
                     clock=Clock(), min_kbit_s=0.01,
                 )
@@ -97,7 +97,7 @@ class StreamSoakTests(unittest.TestCase):
     def test_generic_binary_content_type_is_not_audio_evidence(self):
         with self.assertRaisesRegex(ValueError, "Content-Type"):
             measure_stream(
-                "https://stream.example/live", 1, 5,
+                "https://stream.rf983.com/stream", 1, 5,
                 opener=lambda request, timeout: FakeResponse("application/octet-stream"),
                 clock=Clock(), min_kbit_s=0.01,
             )
@@ -105,7 +105,7 @@ class StreamSoakTests(unittest.TestCase):
     def test_html_response_is_rejected_even_when_bytes_are_delivered(self):
         with self.assertRaisesRegex(ValueError, "Content-Type"):
             measure_stream(
-                "https://stream.example/live", 1, 5,
+                "https://stream.rf983.com/stream", 1, 5,
                 opener=lambda request, timeout: FakeResponse("text/html"),
                 clock=Clock(), min_kbit_s=0.01,
             )
@@ -113,7 +113,7 @@ class StreamSoakTests(unittest.TestCase):
     def test_json_response_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "Content-Type"):
             measure_stream(
-                "https://stream.example/live", 1, 5,
+                "https://stream.rf983.com/stream", 1, 5,
                 opener=lambda request, timeout: FakeResponse("application/json"),
                 clock=Clock(), min_kbit_s=0.01,
             )
@@ -126,7 +126,7 @@ class StreamSoakTests(unittest.TestCase):
             with self.subTest(media_type=media_type):
                 with self.assertRaisesRegex(ValueError, "Content-Type"):
                     measure_stream(
-                        "https://stream.example/live", 1, 5,
+                        "https://stream.rf983.com/stream", 1, 5,
                         opener=lambda request, timeout: FakeResponse(media_type),
                         clock=Clock(), min_kbit_s=0.01,
                     )
@@ -143,20 +143,20 @@ class StreamSoakTests(unittest.TestCase):
             with self.subTest(target=target):
                 with self.assertRaisesRegex(ValueError, "credential-free standard HTTPS"):
                     measure_stream(
-                        "https://stream.example/live", 1, 5,
+                        "https://stream.rf983.com/stream", 1, 5,
                         opener=lambda request, timeout: FakeResponse(final_url=target),
                         clock=Clock(), min_kbit_s=0.01,
                     )
 
     def test_redirect_handler_rejects_downgrade_and_unsafe_targets(self):
         handler = HTTPSOnlyRedirectHandler("stream.rf983.com")
-        request = Request("https://stream.example/live")
+        request = Request("https://stream.rf983.com/stream")
         for target in (
-            "http://stream.example/live",
-            "https://user:pass@stream.example/live",
-            "https://stream.example:8443/live",
-            "https://stream.example/live?token=secret",
-            "https://stream.example/live#fragment",
+            "http://stream.rf983.com/stream",
+            "https://user:pass@stream.rf983.com/stream",
+            "https://stream.rf983.com:8443/stream",
+            "https://stream.rf983.com/stream?token=secret",
+            "https://stream.rf983.com/stream#fragment",
         ):
             with self.subTest(target=target):
                 with self.assertRaises(ValueError):
@@ -192,10 +192,10 @@ class StreamSoakTests(unittest.TestCase):
 
     def test_invalid_urls_are_rejected(self):
         for url in (
-            "file:///tmp/audio", "http://stream.example/live",
-            "https://user:pass@stream.example/live",
-            "https://stream.example/live?token=secret",
-            "https://stream.example:8443/live",
+            "file:///tmp/audio", "http://stream.rf983.com/stream",
+            "https://user:pass@stream.rf983.com/stream",
+            "https://stream.rf983.com/stream?token=secret",
+            "https://stream.rf983.com:8443/stream",
         ):
             with self.subTest(url=url):
                 with self.assertRaises(ValueError):
@@ -205,25 +205,25 @@ class StreamSoakTests(unittest.TestCase):
         for duration in (90000, float("nan"), float("inf"), True):
             with self.subTest(duration=duration):
                 with self.assertRaises(ValueError):
-                    measure_stream("https://stream.example/live", duration, 5)
+                    measure_stream("https://stream.rf983.com/stream", duration, 5)
 
     def test_timeout_must_be_positive_and_finite(self):
         for timeout in (0, float("nan"), float("inf"), True):
             with self.subTest(timeout=timeout):
                 with self.assertRaises(ValueError):
-                    measure_stream("https://stream.example/live", 1, timeout)
+                    measure_stream("https://stream.rf983.com/stream", 1, timeout)
 
     def test_minimum_throughput_is_validated(self):
         for value in (0, -1, float("nan"), float("inf"), True, 100001):
             with self.subTest(value=value):
                 with self.assertRaises(ValueError):
-                    measure_stream("https://stream.example/live", 1, 5, min_kbit_s=value)
+                    measure_stream("https://stream.rf983.com/stream", 1, 5, min_kbit_s=value)
 
     def test_stream_ending_before_duration_is_rejected(self):
         response = FakeResponse(chunks=[b""])
         with self.assertRaisesRegex(ValueError, "ended before"):
             measure_stream(
-                "https://stream.example/live", 1, 5,
+                "https://stream.rf983.com/stream", 1, 5,
                 opener=lambda request, timeout: response,
                 clock=Clock(), min_kbit_s=0.01,
             )
@@ -232,7 +232,7 @@ class StreamSoakTests(unittest.TestCase):
         response = FakeResponse(chunks=[b"x"])
         with self.assertRaisesRegex(ValueError, "below the configured minimum"):
             measure_stream(
-                "https://stream.example/live", 1, 5,
+                "https://stream.rf983.com/stream", 1, 5,
                 opener=lambda request, timeout: response,
                 clock=Clock(),
             )
