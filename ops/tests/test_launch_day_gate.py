@@ -120,6 +120,21 @@ class LaunchDayGateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "contradict"):
             validate_launch_report(report, now=NOW)
 
+    def test_non_boolean_skipped_marker_is_rejected(self):
+        for value in ("false", 0, 1, None, [], {}):
+            with self.subTest(value=value):
+                report = launch_report()
+                report["public_live_api"]["skipped"] = value
+                with self.assertRaisesRegex(ValueError, "skipped marker must be boolean"):
+                    validate_launch_report(report, now=NOW)
+
+    def test_skipped_gate_is_no_go_even_when_its_checks_are_green(self):
+        report = launch_report(api=False)
+        report["public_live_api"]["skipped"] = True
+        result = validate_launch_report(report, now=NOW)
+        self.assertEqual(result["decision"], "NO_GO")
+        self.assertFalse(result["ok"])
+
     def test_public_api_detail_must_match_top_level(self):
         report = launch_report()
         report["public_live_api"] = section(False, "public_api_contract")
