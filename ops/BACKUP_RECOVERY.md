@@ -15,7 +15,7 @@ python3 ops/backup_bundle.py \
   --destination /var/backups/rf983 --keep 14
 ```
 
-Bundles contain a manifest with SHA-256 digests and byte sizes. Files are written to a temporary file and atomically renamed into place; bundle permissions are 0600. Retention applies only to files named `rf983-backup-*.zip` in the destination directory.
+Bundles contain a manifest with SHA-256 digests and byte sizes. The closed temporary archive is read back before publication: the creator checks the exact member set, rejects directory/encrypted members, validates ZIP CRCs, compares the embedded manifest, and streams both payloads to re-check their sizes and SHA-256 digests. It flushes the archive, then atomically renames the verified file into place and syncs the destination directory on POSIX; bundle permissions are 0600. A failed verification leaves no final backup filename visible. Retention applies only to files named `rf983-backup-*.zip` in the destination directory.
 
 ## Verify and restore
 
