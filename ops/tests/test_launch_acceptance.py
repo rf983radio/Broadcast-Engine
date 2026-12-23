@@ -13,6 +13,7 @@ def site_report(ok=True):
         "decision": "GO" if ok else "NO_GO",
         "summary": {"passed": 1 if ok else 0, "failed": 0 if ok else 1, "total": 1},
         "checks": [{"name": "website_resource_integrity", "ok": ok, "detail": "static check"}],
+        "source_revision": "a" * 40,
         "scope": "static website test",
     }
 
@@ -34,6 +35,7 @@ class LaunchAcceptanceTests(unittest.TestCase):
             "RF983_PUBLIC_STREAM_URL": "https://radio.rf983.in/stream",
             "RF983_PUBLIC_API_BASE_URL": "https://radio.rf983.in",
             "RF983_PUBLIC_WEBSITE_URL": "https://radio.rf983.in/",
+            "RF983_EXPECTED_WEBSITE_SOURCE_REVISION": "a" * 40,
         })
         self.env_patch.start()
         self.addCleanup(self.env_patch.stop)
@@ -95,6 +97,28 @@ class LaunchAcceptanceTests(unittest.TestCase):
         operational.assert_called_once()
         self.assertEqual(operational.call_args.kwargs["stream_url"], "https://public.example/stream")
         self.assertNotIn("/private/path", str(report))
+
+    def test_website_source_revision_must_match_approved_release_commit(self):
+        live_probe = Mock(return_value=site_report(True))
+        operational = Mock(return_value=operational_report(True))
+        report = run_launch_acceptance(
+            site_root=self.site, media_root=self.media, output_dir=self.output,
+            env={
+                "RF983_PUBLIC_STREAM_URL": "https://radio.rf983.in/stream",
+                "RF983_PUBLIC_API_BASE_URL": "https://radio.rf983.in",
+                "RF983_PUBLIC_WEBSITE_URL": "https://radio.rf983.in/",
+                "RF983_EXPECTED_WEBSITE_SOURCE_REVISION": "b" * 40,
+            },
+            site_audit_fn=lambda _root, **_kwargs: site_report(True),
+            website_probe_fn=live_probe,
+            operational_fn=operational,
+        )
+        self.assertEqual(report["decision"], "NO_GO")
+        self.assertFalse(report["website_deployment"]["ok"])
+        self.assertEqual(report["website_deployment"]["source_revision"], "a" * 40)
+        self.assertFalse(report["website_deployment"]["checks"][-1]["ok"])
+        live_probe.assert_not_called()
+        operational.assert_not_called()
 
     def test_stream_url_mismatch_blocks_live_and_operational_acceptance(self):
         live_probe = Mock(return_value=site_report(True))
@@ -436,6 +460,7 @@ class LaunchAcceptanceTests(unittest.TestCase):
             'test -n "${RF983_PUBLIC_API_BASE_URL:-}"',
             'test -n "${RF983_PUBLIC_WEBSITE_URL:-}"',
             "all three public URLs",
+            'test -n "${RF983_EXPECTED_WEBSITE_SOURCE_REVISION:-}"',
         ):
             with self.subTest(required=required):
                 self.assertIn(required, content)
