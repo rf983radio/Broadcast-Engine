@@ -33,6 +33,8 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
         self.env_file.write_text(
             "RF983_PRODUCTION_APPROVED=1\n"
             "RF983_REQUIRE_MEDIA_RIGHTS=1\n"
+            "RF983_REQUIRE_CONTENT_GOVERNANCE=1\n"
+            "RF983_REQUIRE_MEDIA_PROBE=1\n"
             f"RF983_AUTOMATION_DB={self.database}\n"
             f"RF983_MEDIA_RIGHTS_REGISTRY={self.registry}\n"
             "RF983_MEDIA_RIGHTS_TERRITORY=IN\n",
@@ -58,13 +60,28 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
             "territories": ["IN"],
         }
 
-    def audit(self):
-        return audit_runtime_rights_configuration(self.env_file, self.unit_file)
+    def governance_report(self, database, *, territory):
+        return {
+            "ok": True, "checked": 2, "failures": [],
+            "checked_assets": [
+                {"asset_id": "track-1", "kind": "music", "reason_codes": []},
+                {"asset_id": "news-1", "kind": "news", "reason_codes": []},
+            ],
+            "territory": territory,
+        }
+
+    def audit(self, **overrides):
+        return audit_runtime_rights_configuration(
+            self.env_file, self.unit_file,
+            content_governance_audit_fn=overrides.get(
+                "content_governance_audit_fn", self.governance_report
+            ),
+        )
 
     def test_enabled_runtime_and_all_current_rights_pass(self):
         result = self.audit()
         self.assertTrue(result["ok"], result)
-        self.assertEqual(result["summary"], {"passed": 11, "failed": 0, "total": 11})
+        self.assertEqual(result["summary"], {"passed": 14, "failed": 0, "total": 14})
         self.assertEqual(result["rights_summary"]["enabled_assets"], 2)
 
     def test_missing_production_approval_blocks_acceptance(self):
@@ -74,6 +91,49 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
     def test_disabled_runtime_gate_fails(self):
         self.env_file.write_text(self.env_file.read_text().replace("=1\n", "=0\n", 1))
         self.assertFalse(self.audit()["ok"])
+
+    def test_content_governance_flag_is_mandatory(self):
+        self.env_file.write_text(
+            self.env_file.read_text().replace("RF983_REQUIRE_CONTENT_GOVERNANCE=1\\n", "")
+        )
+        result = self.audit()
+        self.assertFalse(result["ok"])
+        self.assertFalse(next(
+            x for x in result["checks"]
+            if x["name"] == "runtime_content_governance_enabled"
+        )["ok"])
+
+    def test_media_integrity_probe_flag_is_mandatory(self):
+        self.env_file.write_text(
+            self.env_file.read_text().replace("RF983_REQUIRE_MEDIA_PROBE=1\\n", "")
+        )
+        result = self.audit()
+        self.assertFalse(result["ok"])
+        self.assertFalse(next(
+            x for x in result["checks"]
+            if x["name"] == "runtime_media_probe_enabled"
+        )["ok"])
+
+    def test_failed_content_governance_catalogue_blocks_acceptance(self):
+        result = self.audit(content_governance_audit_fn=lambda *_args, **_kwargs: {
+            "ok": False, "checked": 2,
+            "failures": [{"asset_id": "news-1", "reason_codes": ["editorial_approval_missing"]}],
+            "checked_assets": [
+                {"asset_id": "track-1", "kind": "music", "reason_codes": []},
+                {"asset_id": "news-1", "kind": "news", "reason_codes": ["editorial_approval_missing"]},
+            ],
+        })
+        self.assertFalse(result["ok"])
+        self.assertFalse(next(
+            x for x in result["checks"]
+            if x["name"] == "content_governance_catalogue_clearance"
+        )["ok"])
+
+    def test_empty_content_governance_catalogue_is_not_a_vacuous_pass(self):
+        result = self.audit(content_governance_audit_fn=lambda *_args, **_kwargs: {
+            "ok": True, "checked": 0, "failures": [], "checked_assets": [],
+        })
+        self.assertFalse(result["ok"])
 
     def test_unit_must_reference_the_same_environment_file(self):
         self.unit_file.write_text("[Service]\nEnvironmentFile=/etc/other.env\n")
