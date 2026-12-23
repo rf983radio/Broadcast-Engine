@@ -146,3 +146,13 @@ the public-stream release checks are not run. See
 [HOST-CLOCK-SYNCHRONIZATION.md](HOST-CLOCK-SYNCHRONIZATION.md) for the read-only
 audit contract and threshold override. This is a point-in-time gate; it does
 not configure NTP or guarantee future synchronization.
+
+
+## Per-gate evidence freshness (26 December release control)
+
+Every detailed section in the five-gate report carries its own timezone-aware
+`checked_at` timestamp. The launch-day verifier validates each timestamp
+against the same maximum evidence age and future-clock tolerance as the bundle
+timestamp. A fresh wrapper timestamp cannot make an older website, API, content
+or operational check appear current. Missing, malformed, stale or future-dated
+section timestamps are NO_GO.
