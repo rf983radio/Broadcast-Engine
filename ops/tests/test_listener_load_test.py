@@ -1,10 +1,12 @@
+import stat
 import sys
+import tempfile
 import threading
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from listener_load_test import run_load_test, _SameOriginHTTPSRedirectHandler
+from listener_load_test import run_load_test, write_private_report, _SameOriginHTTPSRedirectHandler
 
 
 class FakeResponse:
@@ -22,6 +24,34 @@ class FakeResponse:
 
 
 class ListenerLoadTests(unittest.TestCase):
+
+    def test_report_is_atomic_owner_only_and_omits_listener_url(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "private" / "listeners.json"
+            report = {"ok": True, "connections_opened": 5}
+            write_private_report(target, report)
+            self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600)
+            rendered = target.read_text(encoding="utf-8")
+            self.assertIn('"ok": true', rendered)
+            self.assertNotIn("https://", rendered)
+
+    def test_report_rejects_symlink_target(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            actual = root / "actual.json"
+            actual.write_text("{}", encoding="utf-8")
+            link = root / "link.json"
+            link.symlink_to(actual)
+            with self.assertRaisesRegex(ValueError, "symbolic link"):
+                write_private_report(link, {"ok": True})
+
+    def test_report_rejects_non_regular_target(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "report.json"
+            target.mkdir()
+            with self.assertRaisesRegex(ValueError, "regular file"):
+                write_private_report(target, {"ok": True})
+
     def test_concurrent_listener_smoke_test(self):
         count = 0
         lock = threading.Lock()
