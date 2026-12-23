@@ -217,17 +217,49 @@ def run_operational_acceptance(
     ))
 
     try:
+        state_backup_dir = Path(environment.get("RF983_BACKUP_DIR", "/var/backups/rf983"))
+        media_backup_dir = Path(environment.get("RF983_MEDIA_BACKUP_DIR", "/var/backups/rf983/media"))
+        data_dir = Path(environment.get("RF983_DATA_DIR", "/var/lib/rf983"))
+        database_path = Path(environment.get(
+            "RF983_AUTOMATION_DB", str(data_dir / "automation.sqlite3")
+        ))
         readiness = readiness_fn(
             env_file=environment.get("RF983_ENV_FILE", "/etc/rf983/rf983.env"),
             require_running=True,
             process_env=environment,
             icecast_config=environment.get("RF983_ICECAST_CONFIG", "/etc/icecast2/icecast.xml"),
+            audit_storage=True,
+            storage_paths={
+                "data": data_dir,
+                "media": media_root,
+                "database": database_path,
+                "backups": state_backup_dir,
+                "media_backups": media_backup_dir,
+            },
+            audit_disaster_recovery_enabled=True,
+            state_backup_directory=state_backup_dir,
+            backup_directory=media_backup_dir,
+            require_separate_backup_filesystems=True,
         )
         _write_json(run_dir / "readiness.json", readiness)
         artifacts["readiness"] = run_dir / "readiness.json"
-        checks.append(_check("host_runtime_readiness", readiness.get("ready") is True,
-                             "all configured host, deployment and active-service checks passed"
-                             if readiness.get("ready") is True else "host/runtime readiness is blocked"))
+        sections = readiness.get("sections") if isinstance(readiness, dict) else None
+        storage = sections.get("persistent_storage") if isinstance(sections, dict) else None
+        recovery = sections.get("disaster_recovery") if isinstance(sections, dict) else None
+        storage_ok = isinstance(storage, dict) and storage.get("ready") is True
+        recovery_ok = isinstance(recovery, dict) and recovery.get("ready") is True
+        readiness_ok = (
+            isinstance(readiness, dict)
+            and readiness.get("ready") is True
+            and storage_ok
+            and recovery_ok
+        )
+        checks.append(_check(
+            "host_runtime_readiness", readiness_ok,
+            "host/runtime, storage headroom and independent backup-filesystem checks passed"
+            if readiness_ok else
+            "host/runtime readiness, storage evidence or independent backup-filesystem recovery evidence is missing or blocked",
+        ))
     except Exception as exc:
         checks.append(_check("host_runtime_readiness", False,
                              "readiness evaluation failed (" + type(exc).__name__ + ")"))
