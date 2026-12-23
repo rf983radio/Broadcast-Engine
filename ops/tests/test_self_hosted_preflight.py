@@ -28,7 +28,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
     def run(self, args, **kwargs):
         result = Mock()
         result.returncode = 0
-        result.stdout = " A..... libmp3lame MP3 (MPEG audio layer 3)"
+        result.stdout = ("yes" if "timedatectl" in args else " A..... libmp3lame MP3 (MPEG audio layer 3)")
         result.stderr = ""
         return result
 
@@ -92,6 +92,108 @@ class SelfHostedPreflightTests(unittest.TestCase):
     def test_local_hostname_source_is_accepted(self):
         self.env["RF983_ICECAST_SOURCE_URL"] = "icecast://source:secret@radio.local:8000/live"
         self.assertTrue(self.preflight()["ready"])
+
+    def test_systemctl_checks_use_resolved_executable(self):
+        calls = []
+
+        def custom_which(name):
+            return f"/srv/rf983/bin/{name}"
+
+        def recording_run(args, **kwargs):
+            calls.append(args)
+            result = Mock()
+            result.returncode = 0
+            result.stdout = (
+                "yes" if "timedatectl" in args
+                else " A..... libmp3lame MP3 (MPEG audio layer 3)"
+            )
+            result.stderr = ""
+            return result
+
+        report = run_preflight(
+            self.env, which=custom_which, run=recording_run,
+            python_version=(3, 12), is_dir=lambda path: True,
+            access=lambda path, mode: True,
+            disk_usage=lambda path: Mock(free=2 * 1024 ** 3),
+            inode_usage=lambda path: Mock(f_favail=20000),
+        )
+        self.assertTrue(report["ready"])
+        self.assertIn(
+            ["/srv/rf983/bin/systemctl", "is-active", "--quiet", "icecast2"],
+            calls,
+        )
+        self.assertIn(
+            ["/srv/rf983/bin/systemctl", "is-enabled", "--quiet", "icecast2"],
+            calls,
+        )
+
+    def test_icecast_active_but_disabled_fails_readiness(self):
+        def active_but_disabled(args, **kwargs):
+            result = Mock()
+            result.returncode = 1 if args[1] == "is-enabled" else 0
+            result.stdout = (
+                "yes" if "timedatectl" in args
+                else " A..... libmp3lame MP3 (MPEG audio layer 3)"
+            )
+            result.stderr = ""
+            return result
+
+        report = self.preflight(run=active_but_disabled)
+        active = next(item for item in report["checks"]
+                      if item["name"] == "icecast_service")
+        enabled = next(item for item in report["checks"]
+                       if item["name"] == "icecast_service_enabled")
+        self.assertTrue(active["ok"])
+        self.assertFalse(enabled["ok"])
+        self.assertFalse(report["ready"])
+
+    def test_unsynchronized_system_clock_fails_readiness(self):
+        def unsynchronized(args, **kwargs):
+            result = Mock()
+            result.returncode = 0
+            result.stdout = (
+                "no" if "timedatectl" in args
+                else " A..... libmp3lame MP3 (MPEG audio layer 3)"
+            )
+            result.stderr = ""
+            return result
+
+        report = self.preflight(run=unsynchronized)
+        clock = next(item for item in report["checks"]
+                     if item["name"] == "system_clock_synchronized")
+        self.assertFalse(clock["ok"])
+        self.assertFalse(report["ready"])
+
+    def test_clock_sync_uses_resolved_timedatectl_binary(self):
+        calls = []
+
+        def custom_which(name):
+            return f"/srv/rf983/bin/{name}"
+
+        def recording_run(args, **kwargs):
+            calls.append(args)
+            result = Mock()
+            result.returncode = 0
+            result.stdout = (
+                "yes" if "timedatectl" in args
+                else " A..... libmp3lame MP3 (MPEG audio layer 3)"
+            )
+            result.stderr = ""
+            return result
+
+        report = run_preflight(
+            self.env, which=custom_which, run=recording_run,
+            python_version=(3, 12), is_dir=lambda path: True,
+            access=lambda path, mode: True,
+            disk_usage=lambda path: Mock(free=2 * 1024 ** 3),
+            inode_usage=lambda path: Mock(f_favail=20000),
+        )
+        self.assertTrue(report["ready"])
+        self.assertIn(
+            ["/srv/rf983/bin/timedatectl", "show",
+             "--property=NTPSynchronized", "--value"],
+            calls,
+        )
 
     def test_missing_icecast_service_fails(self):
         def stopped(args, **kwargs):
