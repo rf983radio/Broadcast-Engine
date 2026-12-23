@@ -54,4 +54,5 @@ if __name__ == "__main__":
         self.assertIn("User=root", service)
         self.assertIn("Group=rf983-cloud-api", service)
         self.assertNotIn("EnvironmentFile=", service)
+        self.assertIn("ReadWritePaths=-/run/rf983-cloud", service)
         self.assertIn("OnUnitActiveSec=30s", timer)
