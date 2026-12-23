@@ -52,3 +52,14 @@ The manifest must be schema version 2. Schema version 1 is intentionally rejecte
 - The source identity, permission scope, reviewer identity and editorial accuracy remain human decisions. Never infer or fabricate them to make a preflight pass.
 - Keep this manifest and all underlying evidence on the RF983-controlled host, owner-only, with independent protected backups. Do not commit actual licences, private correspondence or source permissions to Git.
 - This read-only preflight does not edit governance records, approve news, start playout or authorise broadcasting.
+
+
+## Launch-readiness catalogue population gate
+
+The Part 5 launch-readiness gate requires a non-empty enabled station catalogue and
+requires the rights audit to report a rights record for every enabled asset. An
+empty catalogue is not treated as a successful rights audit for launch purposes,
+even though there may be no individual asset with a failing rights record. The
+check is read-only and does not enable assets, add rights records, or authorise
+broadcasting. A station must populate the catalogue with real media and have
+human-verified rights before this gate can pass.

@@ -95,10 +95,28 @@ def run_readiness(database: str | Path, media_root: str | Path,
 
     try:
         rights = audit_rights(db_path, rights_path, territory=territory.upper(), as_of=as_of)
+        rights_summary = rights.get("summary", {})
         checks["station_media_rights_audit"] = {
             "ok": bool(rights.get("ok")),
-            "summary": rights.get("summary", {}),
+            "summary": rights_summary,
             "findings": rights.get("findings", [])
+        }
+        enabled_assets = rights_summary.get("enabled_assets")
+        assets_with_rights = rights_summary.get("assets_with_rights_records")
+        catalogue_is_populated_and_covered = (
+            isinstance(enabled_assets, int) and not isinstance(enabled_assets, bool)
+            and enabled_assets > 0
+            and isinstance(assets_with_rights, int) and not isinstance(assets_with_rights, bool)
+            and assets_with_rights == enabled_assets
+        )
+        checks["enabled_catalogue_coverage"] = {
+            "ok": catalogue_is_populated_and_covered,
+            "enabled_assets": enabled_assets,
+            "assets_with_rights_records": assets_with_rights,
+            "detail": (
+                "At least one enabled catalogue asset must exist, and every enabled "
+                "asset must have a rights record. An empty catalogue is not launch evidence."
+            )
         }
     except Exception as exc:
         rights = {"ok": False, "error": type(exc).__name__}
