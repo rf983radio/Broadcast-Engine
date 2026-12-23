@@ -1,4 +1,5 @@
 import json, os, stat, sys, tempfile, unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -10,14 +11,22 @@ def _release_env(root):
     registry=Path(root)/"rights.json"
     registry.write_text("{}",encoding="utf-8")
     if os.name=="posix": registry.chmod(0o600)
+    evidence = Path(root) / "content-evidence"
+    evidence.mkdir(mode=0o700)
+    manifest = evidence / "source-permissions.json"
+    manifest.write_text('{"schema_version":1,"sources":[]}', encoding="utf-8")
+    if os.name=="posix": manifest.chmod(0o600)
     return {"PATH":os.environ.get("PATH",""),"RF983_REQUIRE_MEDIA_RIGHTS":"1", "RF983_REQUIRE_CONTENT_GOVERNANCE":"1",
-            "RF983_MEDIA_RIGHTS_REGISTRY":str(registry),"RF983_MEDIA_RIGHTS_TERRITORY":"IN"}
+            "RF983_REQUIRE_MEDIA_PROBE":"1",
+            "RF983_MEDIA_RIGHTS_REGISTRY":str(registry),"RF983_MEDIA_RIGHTS_TERRITORY":"IN",
+            "RF983_CONTENT_EVIDENCE_ROOT":str(evidence),
+            "RF983_SOURCE_PERMISSIONS_MANIFEST":"source-permissions.json"}
 
 
 class ReleaseEvidenceRunnerTests(unittest.TestCase):
     def test_go_report_must_contain_all_required_successful_checks(self):
         names = ("host_acceptance", "independent_monitor", "continuous_stream_soak",
-                 "concurrent_listener_smoke", "media_decode_audit", "broadcast_rights_clearance", "public_audio_decode", "content_governance_clearance")
+                 "concurrent_listener_smoke", "media_decode_audit", "broadcast_rights_clearance", "public_audio_decode", "content_governance_clearance", "part5_content_evidence_clearance")
         valid = {"schema_version": 3, "decision": "GO", "ok": True,
                  "checks": [{"name": name, "ok": True} for name in names]}
         self.assertTrue(_valid_go_report(valid))
@@ -27,6 +36,15 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             *valid["checks"][:-1], {"name": "public_audio_decode", "ok": False}]}))
         self.assertFalse(_valid_go_report({**valid, "checks": [
             *valid["checks"][:-1], {"name": "unexpected_check", "ok": True}]}))
+
+    def test_release_requires_protected_part5_content_evidence_root(self):
+        with tempfile.TemporaryDirectory() as root:
+            media = Path(root) / "media"; media.mkdir()
+            env = _release_env(root)
+            env.pop("RF983_CONTENT_EVIDENCE_ROOT")
+            with self.assertRaisesRegex(ValueError, "RF983_CONTENT_EVIDENCE_ROOT"):
+                run_release_checks(stream_url="https://radio.rf983.in/stream",
+                    media_root=media, output_dir=Path(root) / "out", env=env)
 
     def test_release_requires_runtime_rights_enforcement(self):
         with tempfile.TemporaryDirectory() as root:
@@ -134,6 +152,18 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             env["RF983_MEDIA_RIGHTS_TERRITORY"]="US"
             def fake(command,env,timeout,stdout=None):
                 name=Path(command[1]).name
+                if name == "part5_launch_readiness.py":
+                    stdout.write(json.dumps({
+                        "ok": True, "part5_ready": True, "broadcast_authorized": False,
+                        "checked_at": datetime.now(timezone.utc).isoformat(), "territory": "IN",
+                        "decision": "PART5_CHECKS_PASSED_REQUIRES_WHOLE_PROJECT_APPROVAL",
+                        "checks": {key: {"ok": True} for key in (
+                            "runtime_media_rights_gate", "runtime_content_governance_gate",
+                            "runtime_media_probe_gate", "runtime_registry_path", "runtime_media_root",
+                            "runtime_territory", "station_media_rights_audit",
+                            "part5_catalogue_preflight", "content_evidence_provenance",
+                            "rights_news_expiry_watch")}}))
+                    return 0
                 if name=="host_acceptance.py":
                     stdout.write(json.dumps({"ok":True,"checks":[]})); return 0
                 if name=="content_governance_preflight.py":
@@ -218,12 +248,24 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                     run_release_checks(stream_url="https://radio.rf983.in/stream", media_root=media,
                         output_dir=Path(root) / "out", audio_seconds=86366, env=_release_env(root))
 
-    def test_runs_all_eight_producers_and_verifier_accepts_the_exact_bundle(self):
+    def test_runs_all_nine_producers_and_verifier_accepts_the_exact_bundle(self):
         with tempfile.TemporaryDirectory() as root:
             media = Path(root) / "media"; media.mkdir(); output = Path(root) / "evidence"
             def fake(command, env, timeout, stdout=None):
                 name = Path(command[1]).name
-                if name == "host_acceptance.py":
+                if name == "part5_launch_readiness.py":
+                    stdout.write(json.dumps({
+                        "ok": True, "part5_ready": True, "broadcast_authorized": False,
+                        "checked_at": datetime.now(timezone.utc).isoformat(), "territory": "IN",
+                        "decision": "PART5_CHECKS_PASSED_REQUIRES_WHOLE_PROJECT_APPROVAL",
+                        "checks": {key: {"ok": True} for key in (
+                            "runtime_media_rights_gate", "runtime_content_governance_gate",
+                            "runtime_media_probe_gate", "runtime_registry_path", "runtime_media_root",
+                            "runtime_territory", "station_media_rights_audit",
+                            "part5_catalogue_preflight", "content_evidence_provenance",
+                            "rights_news_expiry_watch")}}))
+                    return 0
+                                if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 0
                 if name == "content_governance_preflight.py":
                     stdout.write(json.dumps({"ok": True, "checked": 1, "failures": []})); return 0
@@ -244,7 +286,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                                 "generated_at": "2026-12-20T00:00:00+00:00",
                                 "checks": [{"name": name, "ok": True} for name in (
                                     "host_acceptance", "independent_monitor", "continuous_stream_soak",
-                                    "concurrent_listener_smoke", "media_decode_audit", "broadcast_rights_clearance", "public_audio_decode", "content_governance_clearance")]}
+                                    "concurrent_listener_smoke", "media_decode_audit", "broadcast_rights_clearance", "public_audio_decode", "content_governance_clearance", "part5_content_evidence_clearance")]}
                     _write_json(Path(command[command.index("--report") + 1]), decision); return 0
                 raise AssertionError(name)
             with patch("release_evidence_runner._run", side_effect=fake) as call:
@@ -273,7 +315,19 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             media = Path(root) / "media"; media.mkdir(); output = Path(root) / "evidence"
             def fake(command, env, timeout, stdout=None):
                 name = Path(command[1]).name
-                if name == "host_acceptance.py":
+                if name == "part5_launch_readiness.py":
+                    stdout.write(json.dumps({
+                        "ok": True, "part5_ready": True, "broadcast_authorized": False,
+                        "checked_at": datetime.now(timezone.utc).isoformat(), "territory": "IN",
+                        "decision": "PART5_CHECKS_PASSED_REQUIRES_WHOLE_PROJECT_APPROVAL",
+                        "checks": {key: {"ok": True} for key in (
+                            "runtime_media_rights_gate", "runtime_content_governance_gate",
+                            "runtime_media_probe_gate", "runtime_registry_path", "runtime_media_root",
+                            "runtime_territory", "station_media_rights_audit",
+                            "part5_catalogue_preflight", "content_evidence_provenance",
+                            "rights_news_expiry_watch")}}))
+                    return 0
+                                if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 0
                 if name == "content_governance_preflight.py":
                     stdout.write(json.dumps({"ok": True, "checked": 1, "failures": []})); return 0
@@ -281,7 +335,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                     decision = {"schema_version": 3, "decision": "GO", "ok": True,
                                 "checks": [{"name": name, "ok": True} for name in (
                                     "host_acceptance", "independent_monitor", "continuous_stream_soak",
-                                    "concurrent_listener_smoke", "media_decode_audit", "broadcast_rights_clearance", "public_audio_decode", "content_governance_clearance")]}
+                                    "concurrent_listener_smoke", "media_decode_audit", "broadcast_rights_clearance", "public_audio_decode", "content_governance_clearance", "part5_content_evidence_clearance")]}
                     _write_json(Path(command[command.index("--report") + 1]), decision); return 0
                 flag = "--json-out" if "--json-out" in command else "--report"
                 _write_json(Path(command[command.index(flag) + 1]), {"ok": True}); return 0
@@ -303,7 +357,19 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             media = Path(root) / "media"; media.mkdir(); output = Path(root) / "evidence"
             def fake(command, env, timeout, stdout=None):
                 name = Path(command[1]).name
-                if name == "host_acceptance.py":
+                if name == "part5_launch_readiness.py":
+                    stdout.write(json.dumps({
+                        "ok": True, "part5_ready": True, "broadcast_authorized": False,
+                        "checked_at": datetime.now(timezone.utc).isoformat(), "territory": "IN",
+                        "decision": "PART5_CHECKS_PASSED_REQUIRES_WHOLE_PROJECT_APPROVAL",
+                        "checks": {key: {"ok": True} for key in (
+                            "runtime_media_rights_gate", "runtime_content_governance_gate",
+                            "runtime_media_probe_gate", "runtime_registry_path", "runtime_media_root",
+                            "runtime_territory", "station_media_rights_audit",
+                            "part5_catalogue_preflight", "content_evidence_provenance",
+                            "rights_news_expiry_watch")}}))
+                    return 0
+                                if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 0
                 if name == "content_governance_preflight.py":
                     stdout.write(json.dumps({"ok": True, "checked": 1, "failures": []})); return 0
@@ -312,7 +378,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                                 "checks": [{"name": item, "ok": True} for item in (
                                     "host_acceptance", "independent_monitor", "continuous_stream_soak",
                                     "concurrent_listener_smoke", "media_decode_audit", "broadcast_rights_clearance",
-                                    "public_audio_decode", "content_governance_clearance")]}
+                                    "public_audio_decode", "content_governance_clearance", "part5_content_evidence_clearance")]}
                     _write_json(Path(command[command.index("--report") + 1]), decision); return 0
                 flag = "--json-out" if "--json-out" in command else "--report"
                 _write_json(Path(command[command.index(flag) + 1]), {"ok": True}); return 0
@@ -331,7 +397,19 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             media = Path(root) / "media"; media.mkdir(); output = Path(root) / "evidence"
             def fake(command, env, timeout, stdout=None):
                 name = Path(command[1]).name
-                if name == "host_acceptance.py":
+                if name == "part5_launch_readiness.py":
+                    stdout.write(json.dumps({
+                        "ok": True, "part5_ready": True, "broadcast_authorized": False,
+                        "checked_at": datetime.now(timezone.utc).isoformat(), "territory": "IN",
+                        "decision": "PART5_CHECKS_PASSED_REQUIRES_WHOLE_PROJECT_APPROVAL",
+                        "checks": {key: {"ok": True} for key in (
+                            "runtime_media_rights_gate", "runtime_content_governance_gate",
+                            "runtime_media_probe_gate", "runtime_registry_path", "runtime_media_root",
+                            "runtime_territory", "station_media_rights_audit",
+                            "part5_catalogue_preflight", "content_evidence_provenance",
+                            "rights_news_expiry_watch")}}))
+                    return 0
+                                if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 0
                 if name == "content_governance_preflight.py":
                     stdout.write(json.dumps({"ok": True, "checked": 1, "failures": []})); return 0
@@ -349,7 +427,19 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             media = Path(root) / "media"; media.mkdir(); output = Path(root) / "evidence"
             def fake(command, env, timeout, stdout=None):
                 name = Path(command[1]).name
-                if name == "host_acceptance.py":
+                if name == "part5_launch_readiness.py":
+                    stdout.write(json.dumps({
+                        "ok": True, "part5_ready": True, "broadcast_authorized": False,
+                        "checked_at": datetime.now(timezone.utc).isoformat(), "territory": "IN",
+                        "decision": "PART5_CHECKS_PASSED_REQUIRES_WHOLE_PROJECT_APPROVAL",
+                        "checks": {key: {"ok": True} for key in (
+                            "runtime_media_rights_gate", "runtime_content_governance_gate",
+                            "runtime_media_probe_gate", "runtime_registry_path", "runtime_media_root",
+                            "runtime_territory", "station_media_rights_audit",
+                            "part5_catalogue_preflight", "content_evidence_provenance",
+                            "rights_news_expiry_watch")}}))
+                    return 0
+                                if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 1
                 if name == "content_governance_preflight.py":
                     stdout.write(json.dumps({"ok": True, "checked": 1, "failures": []})); return 0
