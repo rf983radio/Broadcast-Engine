@@ -31,7 +31,7 @@ def good(unit):
     }
     if unit == "rf983-watchdog.service":
         values.update(WATCHDOG_HARDENING)
-    return "".join(f"{key}={values[key]}\\n" for key in (
+    return "".join(f"{key}={values[key]}\n" for key in (
         BASE_PROPERTIES + (tuple(WATCHDOG_HARDENING) if unit == "rf983-watchdog.service" else ())
     ))
 
@@ -96,7 +96,7 @@ class EffectiveSystemdAuditTests(unittest.TestCase):
 
     def test_missing_properties_fail_closed(self):
         def run(command, **kwargs):
-            return subprocess.CompletedProcess(command, 0, "LoadState=loaded\\n", "")
+            return subprocess.CompletedProcess(command, 0, "LoadState=loaded\n", "")
         report = audit_effective_units(run)
         self.assertFalse(report["ready"])
         self.assertTrue(any(
@@ -133,7 +133,7 @@ class EffectiveSystemdAuditTests(unittest.TestCase):
         def run(command, **kwargs):
             output = good(command[-1])
             if command[-1] == "rf983-watchdog.service":
-                output = output.replace("MemoryDenyWriteExecute=yes\\n", "")
+                output = output.replace("MemoryDenyWriteExecute=yes\n", "")
             return subprocess.CompletedProcess(command, 0, output, "")
         report = audit_effective_units(run)
         self.assertFalse(report["ready"])
