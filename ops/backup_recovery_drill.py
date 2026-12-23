@@ -19,6 +19,53 @@ from media_backup import restore_media_backup, verify_media_backup
 from restore_bundle import restore_bundle
 
 
+def _artifact_fingerprint(path: Path) -> dict:
+    """Identify a regular backup artifact without exposing its full filesystem path."""
+    metadata = path.lstat()
+    if not stat.S_ISREG(metadata.st_mode):
+        raise ValueError("backup artifact must be a regular file, not a symlink or special file")
+    digest = hashlib.sha256()
+    size = 0
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+            size += len(chunk)
+    if size != metadata.st_size:
+        raise ValueError("backup artifact changed while its identity was being calculated")
+    return {"bytes": size, "sha256": digest.hexdigest()}
+
+
+def _write_json_report(report: dict, destination: Path) -> Path:
+    """Publish a private JSON report atomically without overwriting prior evidence."""
+    if destination.exists() or destination.is_symlink():
+        raise FileExistsError(f"recovery report already exists: {destination.name}")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=".rf983-recovery-report-", suffix=".tmp", dir=destination.parent
+    )
+    temporary = Path(temporary_name)
+    try:
+        os.fchmod(descriptor, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            json.dump(report, stream, ensure_ascii=False, indent=2)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        # A hard link publishes the complete file and refuses to overwrite evidence.
+        os.link(temporary, destination)
+        if os.name == "posix":
+            directory_fd = os.open(
+                destination.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+            )
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return destination
+
+
 def _verify_restored_media(root: Path, manifest: dict) -> tuple[bool, str]:
     entries = manifest["files"]
     total = 0
@@ -96,6 +143,19 @@ def _verify_rollback_integrity(bundle: Path, work: Path) -> tuple[bool, str]:
 def run_recovery_drill(bundle: Path, media_bundle: Path | None = None) -> dict:
     """Restore backup artifacts beneath private temporary storage only."""
     checks: list[dict] = []
+    artifact_paths = [("state_database_zip", Path(bundle))]
+    if media_bundle is not None:
+        artifact_paths.append(("media_tar", Path(media_bundle)))
+    artifact_before: dict[str, dict | None] = {}
+    artifact_records: list[dict] = []
+    for kind, path in artifact_paths:
+        try:
+            fingerprint = _artifact_fingerprint(path)
+            artifact_before[kind] = fingerprint
+            artifact_records.append({"kind": kind, "name": path.name, **fingerprint})
+        except (OSError, ValueError):
+            artifact_before[kind] = None
+            artifact_records.append({"kind": kind, "name": path.name, "available": False})
 
     def add(name: str, ok: bool, detail: str) -> None:
         checks.append({"name": name, "ok": bool(ok), "detail": detail})
@@ -105,15 +165,19 @@ def run_recovery_drill(bundle: Path, media_bundle: Path | None = None) -> dict:
         state_target = work / "restored-state.json"
         database_target = work / "restored-automation.sqlite3"
         base_restored = False
-        try:
-            restore_bundle(Path(bundle), state_target, database_target)
-            base_restored = state_target.is_file() and database_target.is_file()
-            add("isolated_restore", base_restored,
-                "state and database restored into temporary storage")
-        except (OSError, ValueError, KeyError, json.JSONDecodeError,
-                zipfile.BadZipFile, sqlite3.Error, RuntimeError):
+        if artifact_before["state_database_zip"] is None:
             add("isolated_restore", False,
-                "state/database verification or isolated restore failed; no production target was used")
+                "state/database backup is missing or is not a regular file; no production target was used")
+        else:
+            try:
+                restore_bundle(Path(bundle), state_target, database_target)
+                base_restored = state_target.is_file() and database_target.is_file()
+                add("isolated_restore", base_restored,
+                    "state and database restored into temporary storage")
+            except (OSError, ValueError, KeyError, json.JSONDecodeError,
+                    zipfile.BadZipFile, sqlite3.Error, RuntimeError):
+                add("isolated_restore", False,
+                    "state/database verification or isolated restore failed; no production target was used")
 
         if base_restored:
             try:
@@ -161,15 +225,36 @@ def run_recovery_drill(bundle: Path, media_bundle: Path | None = None) -> dict:
             add("restore_rollback_integrity", rollback_ok, rollback_detail)
 
         if media_bundle is not None:
-            try:
-                media_target = work / "restored-media"
-                manifest = verify_media_backup(Path(media_bundle))
-                restore_media_backup(Path(media_bundle), media_target)
-                media_ok, detail = _verify_restored_media(media_target, manifest)
-                add("isolated_media_restore", media_ok, detail)
-            except (OSError, ValueError, KeyError, tarfile.TarError):
+            if artifact_before["media_tar"] is None:
                 add("isolated_media_restore", False,
-                    "media verification or isolated restore failed; no production target was used")
+                    "media backup is missing or is not a regular file; no production target was used")
+            else:
+                try:
+                    media_target = work / "restored-media"
+                    manifest = verify_media_backup(Path(media_bundle))
+                    restore_media_backup(Path(media_bundle), media_target)
+                    media_ok, detail = _verify_restored_media(media_target, manifest)
+                    add("isolated_media_restore", media_ok, detail)
+                except (OSError, ValueError, KeyError, tarfile.TarError):
+                    add("isolated_media_restore", False,
+                        "media verification or isolated restore failed; no production target was used")
+
+    source_unchanged = True
+    for kind, path in artifact_paths:
+        before = artifact_before[kind]
+        try:
+            after = _artifact_fingerprint(path)
+        except (OSError, ValueError):
+            after = None
+        if before is None or after != before:
+            source_unchanged = False
+    add(
+        "source_artifacts_unchanged",
+        source_unchanged,
+        "source backup artifacts remained byte-identical throughout the drill"
+        if source_unchanged else
+        "a source backup artifact was unavailable or changed during the drill",
+    )
 
     failures = sum(not item["ok"] for item in checks)
     scope = (
@@ -182,6 +267,7 @@ def run_recovery_drill(bundle: Path, media_bundle: Path | None = None) -> dict:
         "ok": failures == 0,
         "scope": scope,
         "checks": checks,
+        "artifacts": artifact_records,
         "summary": {"passed": len(checks) - failures, "failed": failures},
     }
 
@@ -190,9 +276,19 @@ def main() -> int:
     parser.add_argument("bundle", help="path to the RF983 state/database backup ZIP")
     parser.add_argument("--media-bundle", help="optional RF983 media backup TAR to restore and verify too")
     parser.add_argument("--json", action="store_true", help="print a JSON report")
+    parser.add_argument(
+        "--output", help="write a private JSON evidence report; the destination must not exist"
+    )
     args = parser.parse_args()
 
     report = run_recovery_drill(Path(args.bundle), Path(args.media_bundle) if args.media_bundle else None)
+    if args.output:
+        try:
+            report_path = _write_json_report(report, Path(args.output))
+            print(f"Recovery evidence report saved: {report_path}")
+        except (OSError, ValueError) as exc:
+            print(f"Recovery evidence report could not be saved: {exc}")
+            return 1
     if args.json:
         print(json.dumps(report, indent=2))
     else:
