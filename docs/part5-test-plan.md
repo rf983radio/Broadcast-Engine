@@ -17,7 +17,7 @@
 - Part 5 eligibility decision is enforced by Part 4 at the actual playout boundary, not only in the UI.
 - FFprobe failure, timeout, corrupt media, and hash mismatch all prevent playback.
 - Rights revoked after schedule publication but before playback prevents start.
-- Malayalam news preempts music only when approved, in-window, unexpired and rights-cleared.
+- Approved, in-window, unexpired and rights-cleared Malayalam news becomes the next eligible item after the current song finishes; it may preempt an intro, but must never cut off an active song.
 - At news end, the active programme resumes without a second encoder or stream.
 - A missing news source/evidence record cannot be marked verified.
 - Duplicate news items are linked to the original; correction cancels stale queued copies.

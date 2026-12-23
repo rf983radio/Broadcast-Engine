@@ -73,6 +73,60 @@ class AutomationTests(unittest.TestCase):
                     datetime(2026, 12, 20, 10, 2, tzinfo=timezone.utc))
         self.assertEqual(decision.kind, "news")
 
+    def test_news_bulletins_are_due_only_inside_their_ten_minute_window(self):
+        first = self.store.add_news(
+            "Morning bulletin", "news.mp3", "2026-12-20T09:00:00+05:30", 600
+        )
+        second = self.store.add_news(
+            "Next bulletin", "news.mp3", "2026-12-20T09:30:00+05:30", 600
+        )
+        before_first = self.store.due_items(
+            datetime(2026, 12, 20, 2, 59, 59, tzinfo=timezone.utc)
+        )
+        during_first = self.store.due_items(
+            datetime(2026, 12, 20, 3, 35, tzinfo=timezone.utc)
+        )
+        during_second = self.store.due_items(
+            datetime(2026, 12, 20, 4, 5, tzinfo=timezone.utc)
+        )
+        after_second = self.store.due_items(
+            datetime(2026, 12, 20, 4, 10, tzinfo=timezone.utc)
+        )
+        self.assertNotIn(first, {item.id for item in before_first})
+        self.assertEqual([item.id for item in during_first if item.kind == "news"], [first])
+        self.assertEqual([item.id for item in during_second if item.kind == "news"], [second])
+        self.assertNotIn(second, {item.id for item in after_second})
+
+    def test_intro_uses_quarter_hour_ist_slots_once_completed(self):
+        from zoneinfo import ZoneInfo
+        at_0902 = datetime(2026, 12, 20, 9, 2, tzinfo=ZoneInfo("Asia/Kolkata"))
+        decision = self.store.intro_decision(at_0902, "a.mp3")
+        self.assertEqual(decision.kind, "intro")
+        self.assertEqual(decision.item_id, "2026-12-20T09:00:00+05:30")
+        self.store.record_intro_slot(decision.item_id, completed_at=at_0902)
+        at_091459 = datetime(2026, 12, 20, 9, 14, 59, tzinfo=ZoneInfo("Asia/Kolkata"))
+        self.assertIsNone(self.store.intro_decision(at_091459, "a.mp3"))
+        at_0915 = datetime(2026, 12, 20, 9, 15, tzinfo=ZoneInfo("Asia/Kolkata"))
+        next_slot = self.store.intro_decision(at_0915, "a.mp3")
+        self.assertEqual(next_slot.item_id, "2026-12-20T09:15:00+05:30")
+
+    def test_news_owns_same_quarter_hour_intro_slot_until_bulletin_ends(self):
+        from zoneinfo import ZoneInfo
+        self.store.record_intro_slot(
+            "2026-12-20T09:15:00+05:30",
+            completed_at=datetime(2026, 12, 20, 9, 16, tzinfo=ZoneInfo("Asia/Kolkata")),
+        )
+        self.store.add_news(
+            "Half-hour bulletin", "news.mp3", "2026-12-20T09:30:00+05:30", 600
+        )
+        at_news_start = datetime(2026, 12, 20, 9, 30, tzinfo=ZoneInfo("Asia/Kolkata"))
+        self.assertIsNone(self.store.intro_decision(at_news_start, "a.mp3"))
+        during_news = datetime(2026, 12, 20, 9, 39, 59, tzinfo=ZoneInfo("Asia/Kolkata"))
+        self.assertIsNone(self.store.intro_decision(during_news, "a.mp3"))
+        after_news = datetime(2026, 12, 20, 9, 40, tzinfo=ZoneInfo("Asia/Kolkata"))
+        delayed_intro = self.store.intro_decision(after_news, "a.mp3")
+        self.assertEqual(delayed_intro.item_id, "2026-12-20T09:30:00+05:30")
+
     def test_programme_selects_assigned_playlist(self):
         other = self.store.create_playlist("Other", [self.b.id])
         self.store.add_programme("Special", "2026-12-20T09:00:00+00:00",
