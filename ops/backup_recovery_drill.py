@@ -165,15 +165,19 @@ def run_recovery_drill(bundle: Path, media_bundle: Path | None = None) -> dict:
         state_target = work / "restored-state.json"
         database_target = work / "restored-automation.sqlite3"
         base_restored = False
-        try:
-            restore_bundle(Path(bundle), state_target, database_target)
-            base_restored = state_target.is_file() and database_target.is_file()
-            add("isolated_restore", base_restored,
-                "state and database restored into temporary storage")
-        except (OSError, ValueError, KeyError, json.JSONDecodeError,
-                zipfile.BadZipFile, sqlite3.Error, RuntimeError):
+        if artifact_before["state_database_zip"] is None:
             add("isolated_restore", False,
-                "state/database verification or isolated restore failed; no production target was used")
+                "state/database backup is missing or is not a regular file; no production target was used")
+        else:
+            try:
+                restore_bundle(Path(bundle), state_target, database_target)
+                base_restored = state_target.is_file() and database_target.is_file()
+                add("isolated_restore", base_restored,
+                    "state and database restored into temporary storage")
+            except (OSError, ValueError, KeyError, json.JSONDecodeError,
+                    zipfile.BadZipFile, sqlite3.Error, RuntimeError):
+                add("isolated_restore", False,
+                    "state/database verification or isolated restore failed; no production target was used")
 
         if base_restored:
             try:
@@ -221,15 +225,19 @@ def run_recovery_drill(bundle: Path, media_bundle: Path | None = None) -> dict:
             add("restore_rollback_integrity", rollback_ok, rollback_detail)
 
         if media_bundle is not None:
-            try:
-                media_target = work / "restored-media"
-                manifest = verify_media_backup(Path(media_bundle))
-                restore_media_backup(Path(media_bundle), media_target)
-                media_ok, detail = _verify_restored_media(media_target, manifest)
-                add("isolated_media_restore", media_ok, detail)
-            except (OSError, ValueError, KeyError, tarfile.TarError):
+            if artifact_before["media_tar"] is None:
                 add("isolated_media_restore", False,
-                    "media verification or isolated restore failed; no production target was used")
+                    "media backup is missing or is not a regular file; no production target was used")
+            else:
+                try:
+                    media_target = work / "restored-media"
+                    manifest = verify_media_backup(Path(media_bundle))
+                    restore_media_backup(Path(media_bundle), media_target)
+                    media_ok, detail = _verify_restored_media(media_target, manifest)
+                    add("isolated_media_restore", media_ok, detail)
+                except (OSError, ValueError, KeyError, tarfile.TarError):
+                    add("isolated_media_restore", False,
+                        "media verification or isolated restore failed; no production target was used")
 
     source_unchanged = True
     for kind, path in artifact_paths:
