@@ -7,7 +7,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from stream_watchdog import HealthMachine, decode_sample, run_watchdog, _silence_metrics, _append_event, main
+from stream_watchdog import (HealthMachine, decode_sample, run_watchdog, _silence_metrics,
+                             _append_event, _atomic_json, _open_parent_directory, main)
 
 
 class HealthMachineTests(unittest.TestCase):
@@ -205,6 +206,45 @@ class WatchdogTests(unittest.TestCase):
                              probe=lambda *_a, **_k: (_ for _ in ()).throw(OSError("offline")),
                              max_cycles=1)
             self.assertEqual(target.read_text(encoding="utf-8"), "do not overwrite")
+
+    def test_output_writers_create_nested_private_directories(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            status = root / "nested" / "private" / "status.json"
+            events = root / "nested" / "private" / "events.jsonl"
+            _atomic_json(status, {"state": "healthy"})
+            _append_event(events, {"event": "state_changed", "to": "healthy"})
+            self.assertEqual(json.loads(status.read_text(encoding="utf-8")), {"state": "healthy"})
+            self.assertEqual(json.loads(events.read_text(encoding="utf-8")), {
+                "event": "state_changed", "to": "healthy"
+            })
+            self.assertEqual(status.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(events.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(status.parent.stat().st_mode & 0o777, 0o700)
+
+    def test_parent_directory_open_rejects_symlink_component(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            real = root / "real"
+            real.mkdir()
+            alias = root / "alias"
+            alias.symlink_to(real, target_is_directory=True)
+            with self.assertRaises(OSError):
+                _open_parent_directory(alias / "status.json")
+            self.assertEqual(list(real.iterdir()), [])
+
+    def test_output_writers_do_not_follow_replaced_parent_symlink(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            real = root / "real"
+            real.mkdir()
+            alias = root / "alias"
+            alias.symlink_to(real, target_is_directory=True)
+            with self.assertRaises(OSError):
+                _append_event(alias / "events.jsonl", {"event": "state_changed"})
+            with self.assertRaises(OSError):
+                _atomic_json(alias / "status.json", {"state": "offline"})
+            self.assertEqual(list(real.iterdir()), [])
 
 
 if __name__ == "__main__":
