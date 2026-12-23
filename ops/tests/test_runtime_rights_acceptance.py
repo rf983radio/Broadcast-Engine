@@ -171,7 +171,7 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
                 self.unit_file.write_text(
                     "[Service]\nUser=rf983\nGroup=rf983\n"
                     f"EnvironmentFile={self.env_file}\n"
-                    "/usr/bin/python3 /opt/rf983/Broadcast-Engine/engine/playout.py\n"
+                    "ExecStart=/usr/bin/python3 /opt/rf983/Broadcast-Engine/engine/playout.py\n"
                     f"UnsetEnvironment={variable}=1\n",
                     encoding="utf-8",
                 )
