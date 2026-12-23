@@ -215,7 +215,7 @@ def _write_atomic(path: Path, report: dict[str, Any]) -> None:
         os.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
             json.dump(report, stream, indent=2, sort_keys=True)
-            stream.write("\\n")
+            stream.write("\n")
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, path)
@@ -239,7 +239,7 @@ def main(argv: list[str] | None = None) -> int:
         summary = validate_snapshot(snapshot, max_age_hours=args.max_age_hours)
         _write_atomic(Path(args.output), summary)
     except (OSError, ValueError) as exc:
-        parser.exit(2, f"coordination validation failed: {exc}\\n")
+        parser.exit(2, f"coordination validation failed: {exc}\n")
     print(f"{summary['coordination_state']}; launch_decision={summary['launch_decision']}")
     return 0
 
