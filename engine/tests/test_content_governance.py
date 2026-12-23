@@ -87,7 +87,7 @@ class ContentGovernanceTests(unittest.TestCase):
                 "കേരളത്തിൽ പുതിയ അറിയിപ്പ് പ്രസിദ്ധീകരിച്ചു.", source,
                 "https://news.example.org/a", self.now.isoformat(),
                 "evidence/a", self.evidence_hash)
-        with self.assertRaisesRegex(GovernanceError, "timezone-aware"):
+        with self.assertRaisesRegex(GovernanceError, "timezone offset"):
             self.store.create_news_candidate(self.news_asset["asset_id"], "മലയാളം വാർത്ത",
                 "കേരളത്തിൽ പുതിയ അറിയിപ്പ് പ്രസിദ്ധീകരിച്ചു.", source,
                 "https://news.example.org/b", self.now.isoformat(),
