@@ -7,14 +7,41 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from cloud.ops.release_readiness import (
-    check_backup, check_http, check_restore_evidence, check_tls, parse_compose_services,
+    check_backup, check_http, check_restore_evidence, check_tls, inspect_compose, parse_compose_services,
 )
 
 
 class ReleaseReadinessTests(unittest.TestCase):
+    def test_inspect_compose_passes_explicit_cloud_env_file(self):
+        with TemporaryDirectory() as folder:
+            env_file = Path(folder) / ".env"
+            env_file.write_text("MYSQL_PASSWORD=local-secret\\n", encoding="utf-8")
+            with patch("cloud.ops.release_readiness.subprocess.run", return_value=SimpleNamespace(
+                returncode=0,
+                stdout="\\n".join(json.dumps({
+                    "Service": name, "State": "running", "Health": "healthy"
+                }) for name in ("database", "redis", "nextcloud", "cron")),
+            )) as run:
+                passed, message = inspect_compose("/usr/bin/docker", env_file)
+        self.assertTrue(passed, message)
+        command = run.call_args.args[0]
+        self.assertEqual(command[2:4], ["--env-file", str(env_file)])
+        self.assertIn(str(Path(__file__).resolve().parents[2] / "cloud" / "compose.yaml"), command)
+        self.assertNotIn("local-secret", " ".join(command))
+
+    def test_inspect_compose_fails_closed_without_cloud_env_file(self):
+        with TemporaryDirectory() as folder:
+            missing = Path(folder) / "missing.env"
+            with patch("cloud.ops.release_readiness.subprocess.run") as run:
+                passed, message = inspect_compose("/usr/bin/docker", missing)
+        self.assertFalse(passed)
+        self.assertIn("environment file", message)
+        run.assert_not_called()
+
     def test_compose_json_lines_parse_all_services(self):
         raw = "\n".join(json.dumps({"Service": name, "State": "running", "Health": "healthy"})
                          for name in ("database", "redis", "nextcloud", "cron"))
