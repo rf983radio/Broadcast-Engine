@@ -201,7 +201,7 @@ def verify_operational_acceptance(evidence_dir: Path) -> dict:
         watchdog["available"] is True and watchdog["stale"] is False
         and watchdog["state"] == "healthy" and watchdog["audio_decoded"] is True
         and watchdog["silence_checked"] is True and completed_checks >= 1
-        and decoded_seconds > 0
+        and age is not None and age <= 3600 and decoded_seconds > 0
     )
     watchdog_check = next(item for item in checks if item["name"] == "public_audio_watchdog_health")
     if watchdog_check["ok"] is not watchdog_ok:
