@@ -170,6 +170,18 @@ class DailyOperationsReportTests(unittest.TestCase):
         self.assertIn("news_human_audio_review_missing",
                       [item["reason"] for item in report["failures"]])
 
+    def test_source_review_expiry_must_cover_full_news_slot(self):
+        self.add_news(("n1", "വാർത്ത", "news.mp3", "ml",
+                       "2026-12-23T08:30:00+05:30", 300))
+        self.add_approved_news()
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE news_sources SET review_expires_at=? WHERE source_id='source-n1'",
+                       ("2026-12-23T03:02:00+00:00",))
+        report = audit_schedule(self.db, self.media, "2026-12-23T03:00:00+00:00")
+        self.assertFalse(report["ok"])
+        self.assertIn("news_source_review_expires_before_or_during_scheduled_slot",
+                      [item["reason"] for item in report["failures"]])
+
     def test_reviewed_headline_must_match_public_schedule_title(self):
         self.add_news(("n1", "വാർത്ത പുതിയത്", "news.mp3", "ml",
                        "2026-12-23T08:30:00+05:30", 300))
