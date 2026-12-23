@@ -191,6 +191,21 @@ class ProjectCoordinationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "symlink"):
                 _read_regular_json(link)
 
+    def test_parent_directory_symlink_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            real = root / "real"
+            real.mkdir()
+            (real / "input.json").write_text("{}", encoding="utf-8")
+            link = root / "linked"
+            link.symlink_to(real, target_is_directory=True)
+            with self.assertRaises(OSError):
+                _read_regular_json(link / "input.json")
+
+    def test_non_normalized_input_path_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "normalized"):
+            _read_regular_json(Path("/tmp/../tmp/input.json"))
+
     def test_directory_input_is_rejected(self):
         with tempfile.TemporaryDirectory() as temp:
             with self.assertRaisesRegex(ValueError, "regular file"):

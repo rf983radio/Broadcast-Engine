@@ -61,34 +61,51 @@ def _timestamp(value: Any, label: str) -> datetime:
     return parsed.astimezone(timezone.utc)
 
 
-def _read_regular_json(path: Path) -> dict[str, Any]:
-    if not path.is_absolute():
-        raise ValueError("input path must be absolute")
-    current = Path(path.anchor)
-    for part in path.parts[1:]:
-        current = current / part
-        if current.is_symlink():
-            raise ValueError("input path must not contain symlink components")
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-    fd = os.open(path, flags)
+def _open_regular_input(path: Path) -> int:
+    """Open an absolute file by walking directory descriptors without following symlinks."""
+    if not path.is_absolute() or not path.name or any(part in {".", ".."} for part in path.parts[1:]):
+        raise ValueError("input path must be an absolute normalized file path")
+    directory_flag = getattr(os, "O_DIRECTORY", 0)
+    nofollow_flag = getattr(os, "O_NOFOLLOW", 0)
+    if (not directory_flag or not nofollow_flag or not hasattr(os, "supports_dir_fd")
+            or os.open not in os.supports_dir_fd):
+        raise OSError("race-resistant input opening is unavailable on this platform")
+    parent_fd = os.open(path.anchor, os.O_RDONLY | directory_flag)
     try:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode):
+        for component in path.parts[1:-1]:
+            next_fd = os.open(component, os.O_RDONLY | directory_flag | nofollow_flag, dir_fd=parent_fd)
+            os.close(parent_fd)
+            parent_fd = next_fd
+        return os.open(path.name, os.O_RDONLY | nofollow_flag | getattr(os, "O_NONBLOCK", 0), dir_fd=parent_fd)
+    finally:
+        os.close(parent_fd)
+
+
+def _read_regular_json(path: Path) -> dict[str, Any]:
+    descriptor = _open_regular_input(path)
+    try:
+        before = os.fstat(descriptor)
+        if not stat.S_ISREG(before.st_mode):
             raise ValueError("input must be a regular file")
-        if info.st_size > MAX_REPORT_BYTES:
+        if before.st_size > MAX_REPORT_BYTES:
             raise ValueError("input exceeds the 2 MiB limit")
         chunks = []
         total = 0
         while True:
-            chunk = os.read(fd, min(65536, MAX_REPORT_BYTES + 1 - total))
+            chunk = os.read(descriptor, min(65536, MAX_REPORT_BYTES + 1 - total))
             if not chunk:
                 break
             chunks.append(chunk)
             total += len(chunk)
             if total > MAX_REPORT_BYTES:
                 raise ValueError("input exceeds the 2 MiB limit")
+        after = os.fstat(descriptor)
+        before_state = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns)
+        after_state = (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)
+        if before_state != after_state or total != before.st_size:
+            raise ValueError("input changed while it was being read")
     finally:
-        os.close(fd)
+        os.close(descriptor)
     try:
         value = json.loads(b"".join(chunks).decode("utf-8"), object_pairs_hook=_object_without_duplicates)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -96,7 +113,6 @@ def _read_regular_json(path: Path) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ValueError("input must be a JSON object")
     return value
-
 
 def validate_snapshot(snapshot: dict[str, Any], *, now: datetime | None = None,
                       max_age_hours: int = 24) -> dict[str, Any]:
