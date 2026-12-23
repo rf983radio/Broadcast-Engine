@@ -35,6 +35,12 @@ case "$DEST/" in
     exit 2
     ;;
 esac
+ROOT_DEVICE="$(stat -c '%d' "$ROOT_REAL")"
+DEST_DEVICE="$(stat -c '%d' "$DEST")"
+if [[ "$ROOT_DEVICE" == "$DEST_DEVICE" ]]; then
+  echo "BLOCKED: backup destination must be mounted on a different filesystem from the source checkout." >&2
+  exit 1
+fi
 DEST_INFO="$(stat -c '%u %a' "$DEST")"
 read -r DEST_UID DEST_MODE <<< "$DEST_INFO"
 if [[ "$DEST_UID" != "$(id -u)" ]] || (( (8#$DEST_MODE & 077) != 0 )); then
