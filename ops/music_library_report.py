@@ -12,7 +12,7 @@ import re
 import sqlite3
 import sys
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,15 +21,31 @@ from catalogue_intelligence import audit_catalogue
 from media_rights import audit_rights
 
 LANGUAGES = {"ml", "ta", "hi", "en", "te"}
-LANGUAGE_PATH = re.compile(r"^music/(ml|ta|hi|en|te)/.+", re.IGNORECASE)
 # Ingest profile proposal aligned with the existing Part 4 FFmpeg decode path.
 SUPPORTED_CODECS = {"mp3", "aac", "flac", "vorbis", "opus", "pcm_s16le", "alac"}
 SUPPORTED_SAMPLE_RATES = {44100, 48000}
 LOSSY_CODECS = {"mp3", "aac", "vorbis", "opus"}
 
 
+def _validated_music_path(path: object) -> tuple[PurePosixPath | None, str | None]:
+    """Accept only canonical, relative POSIX paths below music/<language>/<category>/."""
+    if not isinstance(path, str) or not path:
+        return None, "missing_path"
+    if "\\" in path or any(ord(char) < 32 or ord(char) == 127 for char in path):
+        return None, "unsafe_music_path"
+    parts = path.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return None, "unsafe_music_path"
+    candidate = PurePosixPath(path)
+    if candidate.is_absolute() or len(parts) < 4 or parts[0] != "music":
+        return None, "language_directory_mismatch"
+    if parts[1] not in LANGUAGES:
+        return None, "language_directory_mismatch"
+    return candidate, None
+
+
 def validate_track_metadata(track: dict) -> list[dict]:
-    """Return stable findings for required metadata and language/path alignment."""
+    """Return stable findings for required metadata and safe language/path alignment."""
     findings = []
     track_id = str(track.get("id", "unknown"))[:120]
 
@@ -41,19 +57,28 @@ def validate_track_metadata(track: dict) -> list[dict]:
         value = track.get(field)
         if not isinstance(value, str) or not value.strip():
             add("missing_" + field, f"Track {field} is required and must be non-empty.")
+
     language = track.get("language")
-    if not isinstance(language, str) or language.lower() not in LANGUAGES:
-        add("unsupported_language", "Music language must be one of ml, ta, hi, en or te.")
+    if not isinstance(language, str) or language not in LANGUAGES:
+        add("unsupported_language", "Music language must be exactly one of ml, ta, hi, en or te.")
+
     path = track.get("path")
     if isinstance(path, str) and path.strip():
-        if not LANGUAGE_PATH.fullmatch(path.replace("\\", "/")):
+        parsed, path_error = _validated_music_path(path)
+        if path_error == "unsafe_music_path":
+            add("unsafe_music_path",
+                "Music path must be canonical relative POSIX syntax without traversal, empty segments, backslashes or control characters.")
+        elif path_error:
             add("language_directory_mismatch",
-                "Music path must be music/<language-code>/<filename>.")
-        elif isinstance(language, str) and language.lower() in LANGUAGES:
-            path_language = path.replace("\\", "/").split("/")[1].lower()
-            if path_language != language.lower():
+                "Music path must be music/<language-code>/<category>/<filename>.")
+        elif parsed is not None and isinstance(language, str) and language in LANGUAGES:
+            if parsed.parts[1] != language:
                 add("language_path_conflict",
                     "Directory language does not match the catalogue language.")
+            if parsed.parts[2] != track.get("category"):
+                add("category_path_conflict",
+                    "Music category directory does not match the catalogue category.")
+
     duration = track.get("duration_seconds")
     if not isinstance(duration, int) or isinstance(duration, bool) or duration <= 0:
         add("invalid_duration", "Track duration_seconds must be a positive integer.")
@@ -99,7 +124,7 @@ def build_report(database: Path, media_root: Path, rights_registry: Path,
     for track in tracks:
         if not bool(track.get("enabled")):
             continue
-        language = str(track.get("language") or "").lower()
+        language = str(track.get("language") or "")
         if language in language_counts:
             language_counts[language] += 1
         media = media_by_path.get(track.get("path"), {})
