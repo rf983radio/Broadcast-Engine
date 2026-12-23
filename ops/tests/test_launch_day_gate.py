@@ -187,6 +187,24 @@ class LaunchDayGateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "contradict"):
             validate_launch_report(report, now=NOW)
 
+    def test_non_boolean_skipped_flag_is_rejected(self):
+        report = launch_report()
+        report["operational_acceptance"]["skipped"] = "true"
+        with self.assertRaisesRegex(ValueError, "skipped marker must be boolean"):
+            validate_launch_report(report, now=NOW)
+
+    def test_nested_check_requires_nonempty_detail_and_exact_fields(self):
+        report = launch_report()
+        report["public_live_api"]["checks"][0].pop("detail")
+        with self.assertRaisesRegex(ValueError, "invalid check"):
+            validate_launch_report(report, now=NOW)
+
+    def test_nested_summary_rejects_unrecognized_fields(self):
+        report = launch_report()
+        report["public_live_api"]["summary"]["warning"] = 0
+        with self.assertRaisesRegex(ValueError, "summary fields are invalid"):
+            validate_launch_report(report, now=NOW)
+
     def test_contradictory_top_level_summary_fails(self):
         report = launch_report()
         report["summary"]["failed"] = 1
