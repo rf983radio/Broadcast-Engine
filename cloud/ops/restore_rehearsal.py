@@ -240,7 +240,7 @@ def _extract_archive(archive: Path, members: list[tarfile.TarInfo], files_root: 
     for directory in sorted(directories, key=lambda p: len(p.parts)):
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
 
-    with tarfile.open(archive, mode="r:gz") as tar:
+    with _safe_tar(archive) as tar:
         for member in members:
             if member.isdir():
                 continue
