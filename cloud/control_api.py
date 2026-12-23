@@ -156,7 +156,7 @@ def check_nextcloud_status(url: str, timeout: float = 3.0) -> tuple[bool, str]:
         parsed = urlsplit(url)
         if (parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}
                 or parsed.username or parsed.password or parsed.query or parsed.fragment
-                or parsed.port not in (None, 80) or not parsed.path.startswith("/")):
+                or parsed.port not in (None, 80) or parsed.path != "/status.php"):
             return False, "Nextcloud status target is not an allowed loopback HTTP URL."
         connection = http.client.HTTPConnection(parsed.hostname, parsed.port or 80, timeout=timeout)
         try:
