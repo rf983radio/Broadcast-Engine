@@ -18,7 +18,8 @@ import stat
 import tarfile
 import time
 
-EXPECTED_FILES = {"database.sql", "nextcloud-files.tar.gz"}
+REQUIRED_FILES = {"database.sql", "nextcloud-files.tar.gz"}
+OPTIONAL_FILES = {"control-api-audit.jsonl"}
 EXPECTED_ROOTS = {"config", "data", "custom_apps", "themes"}
 MAX_MANIFEST_BYTES = 64 * 1024
 MAX_SQL_BYTES = 32 * 1024**3
@@ -85,11 +86,11 @@ def verify_backup(backup_dir: Path, max_age_hours: float = 26.0) -> dict[str, ob
         digest, separator, name = line.partition("  ")
         if not separator or len(digest) != 64 or any(ch not in "0123456789abcdefABCDEF" for ch in digest):
             raise BackupError("Checksum manifest contains a malformed entry.")
-        if name not in EXPECTED_FILES or name in entries:
+        if name not in REQUIRED_FILES | OPTIONAL_FILES or name in entries:
             raise BackupError("Checksum manifest contains an unexpected or duplicate file.")
         entries[name] = digest.lower()
-    if set(entries) != EXPECTED_FILES:
-        raise BackupError("Checksum manifest must cover exactly database.sql and nextcloud-files.tar.gz.")
+    if not REQUIRED_FILES.issubset(entries) or not set(entries).issubset(REQUIRED_FILES | OPTIONAL_FILES):
+        raise BackupError("Checksum manifest must cover both required backup components and only approved optional files.")
 
     verified: dict[str, Path] = {}
     for name, expected in entries.items():
@@ -97,7 +98,8 @@ def verify_backup(backup_dir: Path, max_age_hours: float = 26.0) -> dict[str, ob
         info = _regular_file(path, name)
         if info.st_size <= 0:
             raise BackupError(f"{name} is empty.")
-        limit = MAX_SQL_BYTES if name == "database.sql" else MAX_ARCHIVE_BYTES
+        limit = (MAX_SQL_BYTES if name == "database.sql" else
+                 16 * 1024 * 1024 if name == "control-api-audit.jsonl" else MAX_ARCHIVE_BYTES)
         if info.st_size > limit:
             raise BackupError(f"{name} exceeds its configured size limit.")
         if _sha256(path) != expected:
@@ -108,6 +110,7 @@ def verify_backup(backup_dir: Path, max_age_hours: float = 26.0) -> dict[str, ob
         "backup_dir": root,
         "database": verified["database.sql"],
         "archive": verified["nextcloud-files.tar.gz"],
+        "audit": verified.get("control-api-audit.jsonl"),
         "manifest_age_hours": round(age_hours, 2),
         "database_bytes": verified["database.sql"].stat().st_size,
         "archive_bytes": verified["nextcloud-files.tar.gz"].stat().st_size,
@@ -228,6 +231,9 @@ def stage_restore(backup_dir: Path, target: Path, max_age_hours: float = 26.0) -
     try:
         shutil.copyfile(backup["database"], destination / "database.sql")
         os.chmod(destination / "database.sql", 0o600)
+        if backup["audit"] is not None:
+            shutil.copyfile(backup["audit"], destination / "control-api-audit.jsonl")
+            os.chmod(destination / "control-api-audit.jsonl", 0o600)
         files_root = destination / "nextcloud-files"
         files_root.mkdir(mode=0o700)
         _extract_archive(backup["archive"], members, files_root)
@@ -235,6 +241,7 @@ def stage_restore(backup_dir: Path, target: Path, max_age_hours: float = 26.0) -
             "result": "STAGED_FOR_ISOLATED_REHEARSAL",
             "database_bytes": backup["database_bytes"],
             "archive_bytes": backup["archive_bytes"],
+            "audit_included": backup["audit"] is not None,
             "extracted_bytes": unpacked_bytes,
             "archive_entries": member_count,
             "manifest_age_hours": backup["manifest_age_hours"],
