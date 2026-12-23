@@ -209,6 +209,69 @@ class LaunchAcceptanceTests(unittest.TestCase):
         )
         self.assertEqual(report["decision"], "NO_GO")
 
+    def test_noncanonical_check_names_fail_closed(self):
+        invalid_names = ("", " leading", "trailing ", "line\\nbreak", "tab\\tname",
+                         "x" * 129, "UpperCase", "name/with/slash")
+        for invalid_name in invalid_names:
+            with self.subTest(name=invalid_name):
+                malformed = operational_report(True)
+                malformed["checks"][0]["name"] = invalid_name
+                report = run_launch_acceptance(
+                    site_root=self.site, media_root=self.media, output_dir=self.output,
+                    site_audit_fn=lambda _root, **_kwargs: site_report(True),
+                    website_probe_fn=lambda _url: site_report(True),
+                    operational_fn=lambda **_kwargs: malformed,
+                )
+                self.assertEqual(report["decision"], "NO_GO")
+                self.assertFalse(report["operational_acceptance"]["ok"])
+
+    def test_noncanonical_website_check_name_blocks_live_work(self):
+        for invalid_name in (" leading", "trailing ", "line\\nbreak", "x" * 129):
+            with self.subTest(name=invalid_name):
+                malformed = site_report(True)
+                malformed["checks"][0]["name"] = invalid_name
+                live_probe = Mock(return_value=site_report(True))
+                operational = Mock(return_value=operational_report(True))
+                report = run_launch_acceptance(
+                    site_root=self.site, media_root=self.media, output_dir=self.output,
+                    site_audit_fn=lambda _root, **_kwargs: malformed,
+                    website_probe_fn=live_probe,
+                    operational_fn=operational,
+                )
+                self.assertEqual(report["decision"], "NO_GO")
+                live_probe.assert_not_called()
+                operational.assert_not_called()
+
+    def test_duplicate_operational_check_names_fail_closed(self):
+        malformed = operational_report(True)
+        malformed["checks"].append(dict(malformed["checks"][0]))
+        malformed["summary"] = {"passed": 2, "failed": 0, "total": 2}
+        report = run_launch_acceptance(
+            site_root=self.site, media_root=self.media, output_dir=self.output,
+            site_audit_fn=lambda _root: site_report(True),
+            website_probe_fn=lambda _url: site_report(True),
+            operational_fn=lambda **_kwargs: malformed,
+        )
+        self.assertEqual(report["decision"], "NO_GO")
+        self.assertFalse(report["operational_acceptance"]["ok"])
+
+    def test_duplicate_website_check_names_fail_closed_before_live_probes(self):
+        malformed = site_report(True)
+        malformed["checks"].append(dict(malformed["checks"][0]))
+        malformed["summary"] = {"passed": 2, "failed": 0, "total": 2}
+        live_probe = Mock(return_value=site_report(True))
+        operational = Mock(return_value=operational_report(True))
+        report = run_launch_acceptance(
+            site_root=self.site, media_root=self.media, output_dir=self.output,
+            site_audit_fn=lambda _root, **_kwargs: malformed,
+            website_probe_fn=live_probe,
+            operational_fn=operational,
+        )
+        self.assertEqual(report["decision"], "NO_GO")
+        self.assertFalse(report["website_deployment"]["ok"])
+        live_probe.assert_not_called()
+        operational.assert_not_called()
+
     def test_inconsistent_check_summary_fails_closed(self):
         malformed = operational_report(True)
         malformed["checks"][0]["ok"] = False
