@@ -46,6 +46,11 @@ class ContentEvidencePreflightTests(unittest.TestCase):
             }]
         }
         (self.evidence / "source-permissions.json").write_text(json.dumps(self.manifest), encoding="utf-8")
+        if hasattr(__import__("os"), "geteuid"):
+            import os
+            for item in self.evidence.iterdir():
+                item.chmod(0o600)
+            self.evidence.chmod(0o700)
 
     def run_check(self):
         return run_preflight(self.db, self.evidence, at=self.now.isoformat())
@@ -115,6 +120,24 @@ class ContentEvidencePreflightTests(unittest.TestCase):
         self.manifest["sources"][0]["reviewed_at"] = "2026-12-20T10:00:00"
         (self.evidence / "source-permissions.json").write_text(json.dumps(self.manifest), encoding="utf-8")
         self.assertIn("timezone_missing", self.run_check()["error"])
+
+    def test_world_accessible_evidence_root_is_rejected(self):
+        import os
+        if not hasattr(os, "geteuid"):
+            self.skipTest("POSIX ownership and mode checks are required")
+        self.evidence.chmod(0o755)
+        report = self.run_check()
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["error"], "evidence_root_permissions_unsafe")
+
+    def test_world_accessible_evidence_file_is_rejected(self):
+        import os
+        if not hasattr(os, "geteuid"):
+            self.skipTest("POSIX ownership and mode checks are required")
+        (self.evidence / "rights.pdf").chmod(0o644)
+        report = self.run_check()
+        self.assertFalse(report["ok"])
+        self.assertIn("evidence_file_permissions_unsafe", [x.get("reason") for x in report["failures"]])
 
     def test_read_only_does_not_modify_database(self):
         before = self.db.stat().st_mtime_ns
