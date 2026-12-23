@@ -85,7 +85,7 @@ Open PRs are not approved releases. Refresh PR state, head SHA, mergeability and
 
 ## Eight-part status snapshot format
 
-Part owners should maintain a private JSON status snapshot matching schema version 1 consumed by `ops/project_coordination.py`. It requires exactly eight unique part reports, timezone-aware timestamps, explicit status, blockers, the approved cross-part dependency map, PR head SHAs/CI state, acceptance state and evidence references.
+Part owners should maintain a private JSON status snapshot matching schema version 1 consumed by `ops/project_coordination.py`. Each part must list its exact approved upstream dependencies: Part 3 depends on Part 2; Part 4 depends on Parts 3 and 5; Parts 5, 6 and 7 depend on Part 2; Part 8 depends on Parts 2–7; Parts 1 and 2 have no declared prerequisites. It requires exactly eight unique part reports, timezone-aware timestamps, explicit status, blockers, the approved cross-part dependency map, PR head SHAs/CI state, acceptance state and evidence references.
 
 Example shape (illustrative metadata only; not actual project status):
 
