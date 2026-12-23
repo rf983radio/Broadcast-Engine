@@ -14,7 +14,10 @@ This checklist is intentionally fail-closed. A green local diagnostic is not pro
 - [ ] Upload, download, rename, delete, sharing and account-permission tests pass with non-sensitive test files.
 - [ ] External HTTPS and certificate checks pass from outside the host network.
 - [ ] Backup is stored on a separate protected filesystem and checksum verification passes.
-- [ ] Backup verification passes, including archive path/type/size safety checks.\n- [ ] Restore staging completes into a new private directory without production writes.\n- [ ] A full application restore rehearsal succeeds on an isolated instance with the matching Nextcloud version; backup creation and staging alone are insufficient.\n- [ ] Measured RTO/RPO, tested backup identifier and restore evidence are recorded.
+- [ ] Backup verification passes, including archive path/type/size safety checks.
+- [ ] Restore staging completes into a new private directory without production writes.
+- [ ] A full application restore rehearsal succeeds on an isolated instance with the matching Nextcloud version; backup creation and staging alone are insufficient.
+- [ ] Measured RTO/RPO, tested backup identifier and restore evidence are recorded.
 - [ ] Firewall, SSH, updates, monitoring, disk alerts and incident contacts are configured.
 - [ ] Privacy notice, retention policy, account recovery and operator procedures are approved.
 
