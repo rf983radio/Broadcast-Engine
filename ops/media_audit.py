@@ -15,11 +15,12 @@ EXTENSIONS = {".mp3", ".ogg", ".opus", ".flac", ".wav", ".m4a", ".aac"}
 
 def inspect_file(path: Path, root: Path, timeout: int = 180) -> dict:
     result = {"path": str(path.relative_to(root)), "ok": False, "duration_seconds": None,
-              "codec": None, "sample_rate": None, "channels": None, "error": None}
+              "codec": None, "sample_rate": None, "channels": None,
+              "bit_rate": None, "error": None}
     try:
         probe = subprocess.run(
             ["ffprobe", "-v", "error", "-select_streams", "a:0",
-             "-show_entries", "stream=codec_name,sample_rate,channels:format=duration",
+             "-show_entries", "stream=codec_name,sample_rate,channels,bit_rate:format=duration,bit_rate",
              "-of", "json", str(path)],
             capture_output=True, text=True, timeout=timeout, check=False
         )
@@ -29,7 +30,8 @@ def inspect_file(path: Path, root: Path, timeout: int = 180) -> dict:
         streams = metadata.get("streams") or []
         if not streams:
             raise ValueError("no audio stream detected")
-        duration = float((metadata.get("format") or {}).get("duration", 0))
+        media_format = metadata.get("format") or {}
+        duration = float(media_format.get("duration", 0))
         if duration <= 0:
             raise ValueError("audio duration is missing or zero")
         decode = subprocess.run(
@@ -40,10 +42,12 @@ def inspect_file(path: Path, root: Path, timeout: int = 180) -> dict:
         if decode.returncode != 0:
             raise ValueError((decode.stderr or "ffmpeg decode failed").strip()[:500])
         stream = streams[0]
+        raw_rate = stream.get("bit_rate") or media_format.get("bit_rate")
+        bit_rate = int(raw_rate) if raw_rate is not None else None
         result.update(ok=True, duration_seconds=round(duration, 3),
                       codec=stream.get("codec_name"),
                       sample_rate=int(stream["sample_rate"]) if stream.get("sample_rate") else None,
-                      channels=stream.get("channels"))
+                      channels=stream.get("channels"), bit_rate=bit_rate)
     except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError, subprocess.TimeoutExpired) as exc:
         result["error"] = str(exc)[:500]
     return result
@@ -62,7 +66,8 @@ def audit_library(media_root: Path, timeout: int = 180) -> dict:
         except ValueError:
             results.append({"path": str(path.relative_to(root)), "ok": False,
                             "duration_seconds": None, "codec": None, "sample_rate": None,
-                            "channels": None, "error": "symlink escapes media root"})
+                            "channels": None, "bit_rate": None,
+                            "error": "symlink escapes media root"})
             continue
         results.append(inspect_file(resolved, root, timeout))
     return {"generated_at": datetime.now(timezone.utc).isoformat(),

@@ -109,8 +109,11 @@ class PublicContentProbeTests(unittest.TestCase):
 
     def test_both_public_feeds_pass_and_use_read_only_get(self):
         now = datetime(2026, 12, 22, tzinfo=timezone.utc)
+        programme = feed("programme")
+        programme["items"][0]["start_at"] = "2026-12-23T09:10:00+05:30"
+        programme["items"][0]["end_at"] = "2026-12-23T09:30:00+05:30"
         opener = FakeOpener([
-            FakeResponse(feed("programme")),
+            FakeResponse(programme),
             FakeResponse(news_feed_for_window(now, now + timedelta(days=7))),
         ])
         report = probe_public_content(
@@ -122,6 +125,38 @@ class PublicContentProbeTests(unittest.TestCase):
         self.assertIn("/api/public/schedule?", opener.requests[0][0].full_url)
         self.assertIn("/api/public/news?", opener.requests[1][0].full_url)
         self.assertTrue(all(item[1] == 10.0 for item in opener.requests))
+
+    def test_public_probe_rejects_programme_overlapping_malayalam_news(self):
+        now = datetime(2026, 12, 22, tzinfo=timezone.utc)
+        programme = feed("programme")
+        programme["items"][0]["start_at"] = "2026-12-23T09:05:00+05:30"
+        programme["items"][0]["end_at"] = "2026-12-23T10:00:00+05:30"
+        news = news_feed_for_window(now, now + timedelta(days=7))
+        overlapping = next(item for item in news["items"]
+                           if item["start_at"] == "2026-12-23T09:00:00+05:30")
+        opener = FakeOpener([FakeResponse(programme), FakeResponse(news)])
+        report = probe_public_content(
+            "https://radio.rf983.in", opener_factory=lambda: opener, now=now,
+        )
+        overlap_check = next(item for item in report["checks"]
+                             if item["name"] == "public_schedule_news_overlap")
+        self.assertFalse(overlap_check["ok"])
+        self.assertIn("overlaps", overlap_check["detail"])
+        self.assertEqual(report["decision"], "NO_GO")
+
+    def test_public_probe_accepts_non_overlapping_programme_and_news(self):
+        now = datetime(2026, 12, 22, tzinfo=timezone.utc)
+        programme = feed("programme")
+        programme["items"][0]["start_at"] = "2026-12-23T09:10:00+05:30"
+        programme["items"][0]["end_at"] = "2026-12-23T09:30:00+05:30"
+        news = news_feed_for_window(now, now + timedelta(days=7))
+        opener = FakeOpener([FakeResponse(programme), FakeResponse(news)])
+        report = probe_public_content(
+            "https://radio.rf983.in", opener_factory=lambda: opener, now=now,
+        )
+        overlap_check = next(item for item in report["checks"]
+                             if item["name"] == "public_schedule_news_overlap")
+        self.assertTrue(overlap_check["ok"], overlap_check["detail"])
 
     def test_empty_feeds_are_valid_and_do_not_invent_content(self):
         empty = {"items": [], "range": feed("programme")["range"]}

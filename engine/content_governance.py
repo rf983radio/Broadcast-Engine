@@ -561,7 +561,8 @@ class ContentGovernanceStore:
                 reasons.append("asset_path_mismatch")
             if track["id"] in duplicate_asset_ids:
                 reasons.append("duplicate_media_sha256")
-            item = {"asset_id": track["id"], "kind": "music", "reason_codes": list(dict.fromkeys(reasons))}
+            item = {"asset_id": track["id"], "kind": "music", "path": track["path"],
+                    "reason_codes": list(dict.fromkeys(reasons))}
             checked.append(item)
             if item["reason_codes"]:
                 failures.append(item)
@@ -580,6 +581,7 @@ class ContentGovernanceStore:
             elif record["asset_id"] in duplicate_asset_ids:
                 reasons.append("duplicate_media_sha256")
             checked_item = {"asset_id": item["id"], "kind": "news",
+                            "path": item["media_path"],
                             "reason_codes": list(dict.fromkeys(reasons))}
             checked.append(checked_item)
             if checked_item["reason_codes"]:

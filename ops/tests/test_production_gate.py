@@ -39,7 +39,7 @@ class ProductionGateTests(unittest.TestCase):
                       "silence_limit_seconds": 3},
             "content_governance": {"ok": True, "checked_at": stamp, "territory": "IN",
                                    "checked": 12, "failures": [],
-                                   "checked_assets": [{"asset_id": str(i), "kind": "music", "reason_codes": []} for i in range(12)]},
+                                   "checked_assets": [{"asset_id": str(i), "kind": "music", "path": f"media/{i}.mp3", "reason_codes": []} for i in range(12)]},
             "part5": {"ok": True, "part5_ready": True, "broadcast_authorized": False,
                       "checked_at": stamp, "territory": "IN",
                       "decision": "PART5_CHECKS_PASSED_REQUIRES_WHOLE_PROJECT_APPROVAL",
@@ -238,13 +238,37 @@ class ProductionGateTests(unittest.TestCase):
         result = self.evaluate()
         self.assertFalse(result["checks"][7]["ok"])
 
+    def test_rights_and_governance_must_check_the_same_media_paths(self):
+        # Same IDs and kinds are insufficient if the two audits saw different files.
+        self.evidence["content_governance"]["checked_assets"][-1]["path"] = "media/replaced.mp3"
+        result = self.evaluate()
+        self.assertFalse(result["checks"][7]["ok"])
+
+    def test_governance_inventory_rejects_missing_or_unsafe_media_paths(self):
+        assets = self.evidence["content_governance"]["checked_assets"]
+        for invalid_path in (None, "", "/media/0.mp3", "../media/0.mp3",
+                             "media/../secret.mp3", "media//0.mp3", "media\\0.mp3"):
+            with self.subTest(path=invalid_path):
+                assets[0]["path"] = invalid_path
+                self.assertFalse(self.evaluate()["checks"][7]["ok"])
+        assets[0]["path"] = "media/0.mp3"
+
+    def test_rights_inventory_rejects_noncanonical_media_paths(self):
+        assets = self.evidence["rights"]["checked_assets"]
+        for invalid_path in ("/media/0.mp3", "../media/0.mp3",
+                             "media/../secret.mp3", "media//0.mp3", "media\\0.mp3"):
+            with self.subTest(path=invalid_path):
+                assets[0]["path"] = invalid_path
+                self.assertFalse(self.evaluate()["checks"][5]["ok"])
+        assets[0]["path"] = "media/0.mp3"
+
     def test_rights_and_governance_normalize_track_music_and_new_news_kinds(self):
         self.evidence["rights"]["checked_assets"] = [
             {"kind": "track" if i < 6 else "new", "id": str(i), "path": f"media/{i}.mp3"}
             for i in range(12)
         ]
         self.evidence["content_governance"]["checked_assets"] = [
-            {"kind": "music" if i < 6 else "news", "asset_id": str(i), "reason_codes": []}
+            {"kind": "music" if i < 6 else "news", "asset_id": str(i), "path": f"media/{i}.mp3", "reason_codes": []}
             for i in range(12)
         ]
         self.assertTrue(self.evaluate()["ok"])

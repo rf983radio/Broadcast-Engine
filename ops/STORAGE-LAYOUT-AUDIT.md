@@ -5,6 +5,7 @@ Run the read-only storage audit on the RF983-controlled Linux host:
 ```sh
 python3 ops/storage_layout_audit.py
 python3 ops/storage_layout_audit.py --json
+python3 ops/storage_layout_audit.py --require-separated-backups --json
 ```
 
 Defaults follow the existing RF983 layout: application data and SQLite
@@ -20,9 +21,7 @@ UID/GID, filesystem device ID and capacity metadata. The SQLite database may
 not exist yet, but its parent must be present; if it exists, it must be a
 regular, non-symlink file. No database contents are read.
 
-When source and backup paths share a filesystem, the report emits a warning:
-a local archive on the same filesystem is not protection against loss of that
-filesystem or host. This check does not create directories, change ownership
+By default, when source and backup paths share a filesystem, the report emits a warning for diagnostics. **Before production activation, the strict command `--require-separated-backups` is mandatory:** it returns a failed readiness result if either state or media backups share the source filesystem. Both backup destinations must be mounted on distinct filesystems from their corresponding source. A separate directory or Docker volume on the same filesystem does not qualify. This still does not prove the backup is physically off-host, encrypted, or restorable. This check does not create directories, change ownership
 or permissions, write test files, verify archive checksums, or prove off-host
 disaster recovery. It is a local storage-layout and capacity gate, not a
 backup-restore certification.

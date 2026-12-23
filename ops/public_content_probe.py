@@ -180,6 +180,28 @@ def _validate_feed(payload: object, expected_kind: str,
     return True, "public feed matches its documented read-only contract"
 
 
+def _validate_cross_feed_intervals(programmes: list[dict], news: list[dict]) -> tuple[bool, str]:
+    """Reject any public programme interval that overlaps a Malayalam bulletin."""
+    try:
+        programme_intervals = []
+        for item in programmes:
+            start, end = _aware_timestamp(item.get("start_at")), _aware_timestamp(item.get("end_at"))
+            if start is None or end is None or end <= start:
+                return False, "public programme feed contains an invalid interval"
+            programme_intervals.append((start.astimezone(timezone.utc), end.astimezone(timezone.utc)))
+        for item in news:
+            start, end = _aware_timestamp(item.get("start_at")), _aware_timestamp(item.get("end_at"))
+            if start is None or end is None or end <= start:
+                return False, "public Malayalam news feed contains an invalid interval"
+            news_start, news_end = start.astimezone(timezone.utc), end.astimezone(timezone.utc)
+            for programme_start, programme_end in programme_intervals:
+                if programme_start < news_end and news_start < programme_end:
+                    return False, "a public programme overlaps a Malayalam news bulletin"
+    except (AttributeError, TypeError, ValueError, OverflowError):
+        return False, "public schedule/news interval comparison failed closed"
+    return True, "public programme and Malayalam news intervals do not overlap"
+
+
 def probe_public_content(
     api_base_url: str,
     *,
@@ -212,6 +234,7 @@ def probe_public_content(
         add("public_content_transport", False, "public content probe could not initialise HTTPS")
         return _report(checks)
 
+    accepted_feeds: dict[str, list[dict]] = {}
     for endpoint, expected_kind in (("/api/public/schedule", "programme"),
                                     ("/api/public/news", "news")):
         request = Request(api_base_url.strip().rstrip("/") + endpoint + "?" + query, headers={
@@ -249,12 +272,22 @@ def probe_public_content(
                     continue
                 valid, detail = _validate_feed(payload, expected_kind, start, end)
                 add(prefix + "_contract", valid, detail)
+                if valid:
+                    accepted_feeds[expected_kind] = payload["items"]
         except HTTPError:
             add(prefix + "_http_status", False, "public content endpoint returned a non-success HTTP response")
         except (URLError, TimeoutError, OSError, ValueError):
             add(prefix + "_reachable", False, "public content endpoint could not be reached over verified HTTPS")
         except Exception:
             add(prefix + "_reachable", False, "public content probe failed unexpectedly")
+    if "programme" in accepted_feeds and "news" in accepted_feeds:
+        valid, detail = _validate_cross_feed_intervals(
+            accepted_feeds["programme"], accepted_feeds["news"]
+        )
+        add("public_schedule_news_overlap", valid, detail)
+    else:
+        add("public_schedule_news_overlap", False,
+            "both public feeds must pass their individual contracts before cross-feed acceptance")
     return _report(checks)
 
 
