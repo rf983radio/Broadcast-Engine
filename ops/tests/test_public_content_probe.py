@@ -106,7 +106,7 @@ class PublicContentProbeTests(unittest.TestCase):
         now = datetime(2026, 12, 22, tzinfo=timezone.utc)
         programme = feed("programme")
         programme["items"][0]["start_at"] = "2026-12-23T09:10:00+05:30"
-        programme["items"][0]["end_at"] = "2026-12-23T10:00:00+05:30"
+        programme["items"][0]["end_at"] = "2026-12-23T09:30:00+05:30"
         news = news_feed_for_window(now, now + timedelta(days=7))
         opener = FakeOpener([FakeResponse(programme), FakeResponse(news)])
         report = probe_public_content(
