@@ -81,6 +81,29 @@ class ProductionGateTests(unittest.TestCase):
         self.evidence["part5"]["territory"] = "US"
         self.assertFalse(self.evaluate()["checks"][8]["ok"])
 
+    def test_part5_rejects_extra_or_malformed_nested_checks(self):
+        checks = self.evidence["part5"]["checks"]
+        checks["unrecognized_check"] = {"ok": True}
+        self.assertFalse(self.evaluate()["checks"][8]["ok"])
+        del checks["unrecognized_check"]
+
+        checks["content_evidence_provenance"] = {"ok": "true"}
+        self.assertFalse(self.evaluate()["checks"][8]["ok"])
+
+    def test_part5_requires_explicit_ready_non_authorizing_decision(self):
+        part5 = self.evidence["part5"]
+        original = dict(part5)
+        for field, invalid in (
+            ("ok", False),
+            ("part5_ready", False),
+            ("broadcast_authorized", True),
+            ("decision", "GO"),
+        ):
+            with self.subTest(field=field):
+                self.evidence["part5"] = {**original, field: invalid}
+                self.assertFalse(self.evaluate()["checks"][8]["ok"])
+        self.evidence["part5"] = original
+
     def test_missing_public_listener_evidence_fails_closed(self):
         self.evidence["host"]["checks"][0]["ok"] = False
         result = self.evaluate()
