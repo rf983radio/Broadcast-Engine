@@ -66,6 +66,7 @@ if [[ -e "$BACKUP" || -L "$BACKUP" ]]; then
 fi
 BACKUP_TMP="$(mktemp -d "$DEST/.rf983-cloud-$STAMP.partial.XXXXXX")"
 chmod 700 "$BACKUP_TMP"
+AUDIT_PATH="${RF983_CLOUD_AUDIT_PATH:-/var/lib/rf983-cloud/audit/events.jsonl}"
 
 maintenance_enabled=0
 cleanup() {
@@ -94,14 +95,32 @@ maintenance_enabled=1
 "${COMPOSE[@]}" exec -T nextcloud php occ maintenance:mode --off >/dev/null
 maintenance_enabled=0
 
+# Preserve the Control API audit trail when the API has been configured and has emitted events.
+# The audit file is optional before API activation; if present, it must be a private regular file.
+CHECKSUM_FILES=(database.sql nextcloud-files.tar.gz)
+if [[ -e "$AUDIT_PATH" || -L "$AUDIT_PATH" ]]; then
+  if [[ ! -f "$AUDIT_PATH" || -L "$AUDIT_PATH" ]]; then
+    echo "BLOCKED: configured Control API audit path is not a regular file." >&2
+    exit 1
+  fi
+  AUDIT_INFO="$(stat -c '%a %s' "$AUDIT_PATH")"
+  read -r AUDIT_MODE AUDIT_SIZE <<< "$AUDIT_INFO"
+  if (( (8#$AUDIT_MODE & 077) != 0 )) || (( AUDIT_SIZE > 16777216 )); then
+    echo "BLOCKED: Control API audit file permissions or size are unsafe." >&2
+    exit 1
+  fi
+  cp -- "$AUDIT_PATH" "$BACKUP_TMP/control-api-audit.jsonl"
+  chmod 600 "$BACKUP_TMP/control-api-audit.jsonl"
+  CHECKSUM_FILES+=(control-api-audit.jsonl)
+fi
 (
   cd "$BACKUP_TMP"
-  sha256sum database.sql nextcloud-files.tar.gz > SHA256SUMS
+  sha256sum "${CHECKSUM_FILES[@]}" > SHA256SUMS
 )
 cat > "$BACKUP_TMP/README.txt" <<EOF
 RF983 CLOUD backup
 Created UTC: $STAMP
-Contents: database.sql and Nextcloud config/data/custom_apps/themes archive.
+Contents: database.sql and Nextcloud config/data/custom_apps/themes archive; optional Control API audit JSONL when present.
 Integrity: verify with sha256sum -c SHA256SUMS.
 This backup is not encrypted by this script. Store only on a separately protected,
 encrypted RF983-controlled destination. Test restoration in an isolated environment.
