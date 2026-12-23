@@ -1,0 +1,34 @@
+{
+  "_notice": "HUMAN INTAKE WORKSHEET ONLY. NOT a Part 5 API payload or database record. Do not upload or schedule this file without mapping it through the actual Part 5 workflow.",
+  "intake_reference": "LOCAL-REFERENCE-ONLY",
+  "publisher_name": "VERIFY FROM ORIGINAL SOURCE",
+  "registered_domain": "EXACT_DOMAIN_ALREADY_REGISTERED_IN_PART5",
+  "canonical_source_url": "https://REPLACE-WITH-VERIFIED-SOURCE-URL",
+  "source_type": "primary_authority_or_secondary_report",
+  "published_at": "YYYY-MM-DDTHH:MM:SS+05:30",
+  "retrieved_at_utc": "YYYY-MM-DDTHH:MM:SSZ",
+  "retrieved_at_ist": "YYYY-MM-DDTHH:MM:SS+05:30",
+  "evidence_storage_reference": "PRIVATE_APPROVED_STORAGE_REFERENCE",
+  "evidence_sha256": "64_HEX_CHARACTERS",
+  "rights_basis": "RECORD_THE_ACTUAL_PART5_REUSE_BASIS",
+  "required_attribution": "VERIFY_ATTRIBUTION_WORDING",
+  "proposed_claims": [
+    {
+      "claim_reference": "C1",
+      "claim_summary": "NEUTRAL_SUMMARY_OF_ONE_FACTUAL_CLAIM",
+      "evidence_location": "PAGE_SECTION_OR_PARAGRAPH_REFERENCE",
+      "verified": false,
+      "checker": "HUMAN_REVIEWER_ID",
+      "checked_at": null,
+      "conflict_or_uncertainty": "RECORD_UNCERTAINTY_OR_NONE"
+    }
+  ],
+  "correction_or_withdrawal_check": {
+    "checked": false,
+    "checked_at": null,
+    "result": "NOT_YET_CHECKED"
+  },
+  "editorial_disposition": "HOLD_PENDING_PART5_REVIEW",
+  "part5_story_id": null,
+  "notes": "Do not place personal data, private contacts, credentials or confidential source details in this worksheet."
+}
