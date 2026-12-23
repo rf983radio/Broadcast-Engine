@@ -274,7 +274,12 @@ class AutomationStore:
         if start.tzinfo is None:
             raise AutomationError("news start_at must include a timezone offset")
         slot_key = self.news_slot_key(start, duration_seconds)
-        item_id = news_id or str(uuid.uuid4())
+        if news_id is not None:
+            if not isinstance(news_id, str) or not news_id.strip() or len(news_id.strip()) > 128:
+                raise AutomationError("news_id must be non-empty text up to 128 characters")
+            item_id = news_id.strip()
+        else:
+            item_id = str(uuid.uuid4())
         with self._connect() as db:
             for existing in db.execute("SELECT id,start_at,duration_seconds FROM news WHERE enabled=1"):
                 try:
