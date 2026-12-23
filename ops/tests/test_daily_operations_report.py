@@ -52,7 +52,7 @@ class DailyOperationsReportTests(unittest.TestCase):
         self.add_news(("n1", "വാർത്ത", "news.mp3", "ml",
                        "2026-12-23T08:30:00+05:30", 300))
         self.add_approved_news()
-        report = audit_schedule(self.db, self.media, "2026-12-22T12:00:00+00:00")
+        report = audit_schedule(self.db, self.media, "2026-12-23T03:00:00+00:00")
         self.assertTrue(report["ok"])
         self.assertEqual(report["enabled_news_items"], 1)
 
