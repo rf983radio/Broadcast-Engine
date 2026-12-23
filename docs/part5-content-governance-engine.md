@@ -125,3 +125,8 @@ SQLite triggers reject ordinary UPDATE and DELETE operations against `governance
 - Governance audit UPDATE and DELETE statements must fail through the normal SQLite connection.
 - A privileged database administrator remains outside the protection boundary of SQLite triggers; independent backup and access controls are still required.
 
+
+## Catalogue and rights input validation
+
+Music metadata validation also checks mood/codec/container text values, a numeric 0–100 energy score, unique language tags, and consistency between the primary `language` and `languages` list. Rights records reject non-string or non-iterable use/territory scopes and non-string or oversized restrictions before they reach SQLite. These are structural checks only: a syntactically valid scope is not proof that the underlying agreement grants it.
+
