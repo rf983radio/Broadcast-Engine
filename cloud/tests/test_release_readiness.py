@@ -47,12 +47,26 @@ class ReleaseReadinessTests(unittest.TestCase):
             for item in root.iterdir():
                 item.chmod(0o600)
             root.chmod(0o700)
+        if os.name != "nt":
+            for item in root.iterdir():
+                item.chmod(0o600)
+            root.chmod(0o700)
 
     def test_backup_requires_manifest(self):
         with TemporaryDirectory() as folder:
             passed, message = check_backup(Path(folder))
         self.assertFalse(passed)
         self.assertIn("checksum", message)
+
+
+    def test_valid_backup_passes_strict_release_gate(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            self._make_backup(root)
+            passed, message = check_backup(root)
+        self.assertTrue(passed, message)
+        self.assertIn("archive safety passed", message)
+        self.assertIn("isolated application restore", message)
 
     def test_backup_rejects_tampered_file(self):
         with TemporaryDirectory() as folder:
