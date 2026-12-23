@@ -99,12 +99,12 @@ class RestoreRehearsalTests(unittest.TestCase):
             base = Path(folder)
             backup = make_backup(base / "backup")
             audit = backup / "control-api-audit.jsonl"
-            audit.write_text('{"event":"api.request","outcome":"allowed"}\\n', encoding="utf-8")
+            audit.write_text('{"event":"api.request","outcome":"allowed"}\n', encoding="utf-8")
             manifest = backup / "SHA256SUMS"
-            manifest.write_text("\\n".join(
+            manifest.write_text("\n".join(
                 f"{hashlib.sha256((backup / name).read_bytes()).hexdigest()}  {name}"
                 for name in ("database.sql", "nextcloud-files.tar.gz", "control-api-audit.jsonl")
-            ) + "\\n", encoding="ascii")
+            ) + "\n", encoding="ascii")
             if os.name != "nt":
                 audit.chmod(0o600)
                 manifest.chmod(0o600)
@@ -112,7 +112,7 @@ class RestoreRehearsalTests(unittest.TestCase):
             report = stage_restore(backup, target)
             self.assertTrue(report["audit_included"])
             self.assertEqual((target / "control-api-audit.jsonl").read_text(encoding="utf-8"),
-                             '{"event":"api.request","outcome":"allowed"}\\n')
+                             '{"event":"api.request","outcome":"allowed"}\n')
 
     def test_rejects_archive_path_traversal(self):
         with tempfile.TemporaryDirectory() as folder:
