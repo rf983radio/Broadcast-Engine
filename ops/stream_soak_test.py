@@ -32,7 +32,7 @@ DEFAULT_MIN_KBIT_S = 16.0
 
 def _validate_https_listener_url(url: str, label: str, *,
                                  expected_host: str | None = None,
-                                 resolver=socket.getaddrinfo) -> str:
+                                 resolver=None) -> str:
     try:
         parsed = urlsplit(url)
         port = parsed.port
@@ -46,6 +46,7 @@ def _validate_https_listener_url(url: str, label: str, *,
     host = parsed.hostname.rstrip(".").lower()
     if expected_host is not None and host != expected_host.rstrip(".").lower():
         raise ValueError(f"{label} must remain on the original public hostname")
+    resolver = resolver or socket.getaddrinfo
     try:
         address = ipaddress.ip_address(host)
     except ValueError:
@@ -68,7 +69,7 @@ def _validate_https_listener_url(url: str, label: str, *,
 class HTTPSOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Reject redirects that downgrade transport or leave the original host."""
 
-    def __init__(self, allowed_host: str, resolver=socket.getaddrinfo):
+    def __init__(self, allowed_host: str, resolver=None):
         super().__init__()
         self.allowed_host = allowed_host
         self.resolver = resolver
