@@ -40,10 +40,12 @@ The console and future MCP tools must use the same RF983 authorization layer. Ne
 1. Use WSL2 and Docker Desktop only if available/approved.
 2. Clone inside the WSL2 Linux filesystem.
 3. Copy `.env.example` to `.env`; generate unique local secrets. Never commit `.env`.
-4. Run `docker compose --env-file cloud/.env -f cloud/compose.yaml config --quiet`.
-5. Start with `docker compose --env-file cloud/.env -f cloud/compose.yaml up -d`.
-6. Open `http://127.0.0.1:8088` and complete Nextcloud setup locally.
-7. Stop with `docker compose --env-file cloud/.env -f cloud/compose.yaml down`. Do not use `down -v` unless intentionally destroying local data.
+4. Set reviewed immutable `tag@sha256:` image references in `.env` for MariaDB, Redis and Nextcloud (the same Nextcloud reference is used for web and cron).
+5. Run `python3 cloud/ops/compose_image_pin_audit.py --env-file cloud/.env`.
+6. Run `docker compose --env-file cloud/.env -f cloud/compose.yaml config --quiet`.
+7. Start with `docker compose --env-file cloud/.env -f cloud/compose.yaml up -d`.
+8. Open `http://127.0.0.1:8088` and complete Nextcloud setup locally.
+9. Stop with `docker compose --env-file cloud/.env -f cloud/compose.yaml down`. Do not use `down -v` unless intentionally destroying local data.
 
 Local services stop when Windows/Docker Desktop stops. This is not production hosting.
 
@@ -79,3 +81,6 @@ The opt-in, read-only RF983 Control API now has its own [security and operations
 It is not enabled by Compose and is not yet connected to the browser console, Nextcloud identity
 or MCP. Keep it loopback-only and review its service account, audit directory and reverse-proxy
 allowlist before any host activation.
+
+
+Production and local Compose use digest-pinned images. The `.env.example` intentionally leaves image references empty; fill them with reviewed upstream tag-plus-SHA-256 manifest references before Compose configuration or startup. See [deployment checklist](DEPLOYMENT.md).
