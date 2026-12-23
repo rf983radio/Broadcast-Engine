@@ -65,19 +65,22 @@ def _gate(
     names: set[str] = set()
     passed = 0
     for item in checks:
-        if not isinstance(item, dict):
+        if not isinstance(item, dict) or set(item) != {"name", "ok", "detail"}:
             raise ValueError(label + " contains an invalid check")
-        name, ok = item.get("name"), item.get("ok")
-        if not isinstance(name, str) or not name or name in names or not isinstance(ok, bool):
+        name, ok, detail = item.get("name"), item.get("ok"), item.get("detail")
+        if (not isinstance(name, str) or not name.strip() or name in names
+                or not isinstance(ok, bool) or not isinstance(detail, str) or not detail.strip()):
             raise ValueError(label + " contains duplicate or invalid check fields")
         names.add(name)
         passed += int(ok)
     expected = {"passed": passed, "failed": len(checks) - passed, "total": len(checks)}
+    if set(summary) != set(expected):
+        raise ValueError(label + " summary fields are invalid")
     for key, value in expected.items():
         actual = summary.get(key)
         if isinstance(actual, bool) or not isinstance(actual, int) or actual != value:
             raise ValueError(label + " summary contradicts its checks")
-    ok = expected["failed"] == 0
+    ok = expected["failed"] == 0 and not skipped
     if report.get("ok") is not ok or report.get("decision") != ("GO" if ok else "NO_GO"):
         raise ValueError(label + " decision contradicts its checks")
     return ok and not skipped
