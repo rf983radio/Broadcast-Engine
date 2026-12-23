@@ -15,7 +15,7 @@ START = "2026-12-26T18:00:00+05:30"
 END = "2026-12-26T20:00:00+05:30"
 
 
-def bulletin(item_id, start, duration=300, language="ml", enabled=True):
+def bulletin(item_id, start, duration=600, language="ml", enabled=True):
     return {"id": item_id, "start_at": start, "duration_seconds": duration,
             "language": language, "enabled": enabled}
 
@@ -80,6 +80,24 @@ class NewsCadenceAuditTests(unittest.TestCase):
         report = self.audit(items)
         self.assertTrue(any(x["code"] == "non_malayalam_news" for x in report["findings"]))
         self.assertTrue(any(x["code"] == "missing_bulletin_slots" for x in report["findings"]))
+
+    def test_bulletin_duration_must_be_exactly_ten_minutes(self):
+        for duration in (599, 601):
+            with self.subTest(duration=duration):
+                items = self.expected()
+                items[0] = bulletin(
+                    "wrong-duration", "2026-12-26T18:00:00+05:30",
+                    duration=duration,
+                )
+                report = self.audit(items)
+                self.assertFalse(report["ok"])
+                mismatch = [
+                    item for item in report["findings"]
+                    if item["code"] == "bulletin_duration_mismatch"
+                ]
+                self.assertEqual(len(mismatch), 1)
+                self.assertEqual(mismatch[0]["expected_duration_seconds"], 600)
+                self.assertEqual(mismatch[0]["duration_seconds"], duration)
 
     def test_overlong_bulletin_fails_closed(self):
         items = self.expected()
