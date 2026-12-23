@@ -63,6 +63,7 @@ class LaunchDaySkipMarkerMatrixTests(unittest.TestCase):
                 report[section_name]["summary"] = {
                     "passed": 0, "failed": 1, "total": 1,
                 }
+                report[section_name]["checks"][0]["ok"] = False
                 for check in report["checks"]:
                     if check["name"] == check_name:
                         check["ok"] = False
