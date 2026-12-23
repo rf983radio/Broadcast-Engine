@@ -154,5 +154,8 @@ Every detailed section in the five-gate report carries its own timezone-aware
 `checked_at` timestamp. The launch-day verifier validates each timestamp
 against the same maximum evidence age and future-clock tolerance as the bundle
 timestamp. A fresh wrapper timestamp cannot make an older website, API, content
-or operational check appear current. Missing, malformed, stale or future-dated
-section timestamps are NO_GO.
+or operational check appear current. Timestamps are captured when each gate
+finishes, not retroactively copied from the final bundle timestamp. Missing,
+malformed, stale or future-dated section timestamps are NO_GO. A passing
+freshness verifier validates the supplied evidence only; it never substitutes
+for running the underlying probes or obtaining the required human sign-offs.
