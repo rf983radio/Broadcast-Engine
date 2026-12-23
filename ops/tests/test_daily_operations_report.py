@@ -26,6 +26,7 @@ class DailyOperationsReportTests(unittest.TestCase):
                 CREATE TABLE content_assets(asset_id TEXT PRIMARY KEY,media_path TEXT);
                 CREATE TABLE news_sources(source_id TEXT PRIMARY KEY,identity_verified INTEGER,enabled INTEGER,reuse_basis TEXT,review_expires_at TEXT);
                 CREATE TABLE news_items(news_id TEXT PRIMARY KEY,headline_ml TEXT,source_published_at TEXT,retrieved_at TEXT,editorial_status TEXT,editor TEXT,editorially_verified_at TEXT,audio_reviewed INTEGER,audio_reviewer TEXT,scheduled_start TEXT,scheduled_end TEXT,expires_at TEXT,asset_id TEXT,source_id TEXT);
+                CREATE TABLE governance_audit(event_id TEXT PRIMARY KEY,event_type TEXT,entity_id TEXT,actor TEXT,occurred_at TEXT,details_json TEXT);
             """)
     def tearDown(self):
         self.temp.cleanup()
@@ -45,6 +46,11 @@ class DailyOperationsReportTests(unittest.TestCase):
                        (news_id, headline, "2026-12-23T02:45:00+00:00", "2026-12-23T02:50:00+00:00",
                         "approved", "editor-one", "2026-12-23T02:55:00+00:00", 1, "audio-reviewer-two",
                         start, end, "2026-12-24T00:00:00+00:00", "asset-" + news_id, "source-" + news_id))
+            db.execute("INSERT OR REPLACE INTO governance_audit VALUES(?,?,?,?,?,?)",
+                       ("event-" + news_id, "news.editorially_approved", news_id, "editor-one",
+                        "2026-12-23T02:58:00+00:00",
+                        json.dumps({"audio_reviewed": True, "audio_reviewer": "audio-reviewer-two",
+                                    "scheduled_start": start, "scheduled_end": end})))
 
     def test_clean_schedule_passes(self):
         self.add_programme(("p1", "Morning", "2026-12-23T08:00:00+05:30",
