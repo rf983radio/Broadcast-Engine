@@ -25,10 +25,14 @@ def _artifact_fingerprint(path: Path) -> dict:
     if not stat.S_ISREG(metadata.st_mode):
         raise ValueError("backup artifact must be a regular file, not a symlink or special file")
     digest = hashlib.sha256()
+    size = 0
     with path.open("rb") as stream:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
-    return {"bytes": metadata.st_size, "sha256": digest.hexdigest()}
+            size += len(chunk)
+    if size != metadata.st_size:
+        raise ValueError("backup artifact changed while its identity was being calculated")
+    return {"bytes": size, "sha256": digest.hexdigest()}
 
 
 def _write_json_report(report: dict, destination: Path) -> Path:
