@@ -138,7 +138,7 @@ class ProductionGateTests(unittest.TestCase):
         self.assertFalse(result["checks"][3]["ok"])
 
     def test_soak_requires_audio_content_type_and_successful_http_status(self):
-        for content_type in ("text/html", "application/json", "audio/", "", None):
+        for content_type in ("text/html", "application/json", "application/octet-stream", "audio/", "", None):
             with self.subTest(content_type=content_type):
                 self.evidence["soak"]["content_type"] = content_type
                 self.assertFalse(self.evaluate()["checks"][2]["ok"])
@@ -247,8 +247,10 @@ class ProductionGateTests(unittest.TestCase):
         self.assertFalse(self.evaluate()["checks"][5]["ok"])
 
     def test_rights_schema_and_findings_must_be_valid(self):
-        self.evidence["rights"]["schema_version"] = 2
-        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+        for invalid_schema in (2, True, 1.0, "1", None):
+            with self.subTest(schema_version=invalid_schema):
+                self.evidence["rights"]["schema_version"] = invalid_schema
+                self.assertFalse(self.evaluate()["checks"][5]["ok"])
         self.evidence["rights"]["schema_version"] = 1
         self.evidence["rights"]["findings"] = [{"severity": "error", "code": "forged_clean_summary"}]
         self.assertFalse(self.evaluate()["checks"][5]["ok"])
