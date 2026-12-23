@@ -135,11 +135,20 @@ def verify_backup(backup_dir: Path, max_age_hours: float = 26.0) -> dict[str, ob
     if not REQUIRED_FILES.issubset(entries) or not set(entries).issubset(REQUIRED_FILES | OPTIONAL_FILES):
         raise BackupError("Checksum manifest must cover both required backup components and only approved optional files.")
 
+    expected_directory_entries = {"SHA256SUMS", *entries}
+    try:
+        with os.scandir(root) as directory:
+            actual_directory_entries = {entry.name for entry in directory}
+    except OSError as exc:
+        raise BackupError("Backup directory entries cannot be inspected safely.") from exc
+    if actual_directory_entries != expected_directory_entries:
+        raise BackupError("Backup directory contains unmanifested or missing entries.")
+
     verified: dict[str, Path] = {}
     for name, expected in entries.items():
         path = root / name
         info = _regular_file(path, name)
-        if info.st_size <= 0:
+        if info.st_size <= 0 and name != "control-api-audit.jsonl":
             raise BackupError(f"{name} is empty.")
         limit = (MAX_SQL_BYTES if name == "database.sql" else
                  16 * 1024 * 1024 if name == "control-api-audit.jsonl" else MAX_ARCHIVE_BYTES)
