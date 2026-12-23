@@ -22,8 +22,9 @@ def _open_source(path: Path) -> int:
     if os.name != "posix" or not all(hasattr(os, name) for name in ("O_NOFOLLOW", "O_DIRECTORY")):
         raise SnapshotError("Secure descriptor-relative audit snapshots require POSIX no-follow support.")
     directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    directory_fd = os.open("/", directory_flags)
+    directory_fd = None
     try:
+        directory_fd = os.open("/", directory_flags)
         for component in path.parts[1:-1]:
             if component in {"", ".", ".."}:
                 raise SnapshotError("Audit source path contains an unsafe component.")
@@ -32,8 +33,11 @@ def _open_source(path: Path) -> int:
             directory_fd = next_fd
         return os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0),
                        dir_fd=directory_fd)
+    except OSError as exc:
+        raise SnapshotError("Audit source path could not be opened without following links.") from exc
     finally:
-        os.close(directory_fd)
+        if directory_fd is not None:
+            os.close(directory_fd)
 
 
 def snapshot_audit(source: Path, destination: Path, max_bytes: int = MAX_AUDIT_BYTES) -> int:
