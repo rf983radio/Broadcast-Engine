@@ -60,9 +60,12 @@ class _ResourceParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.resources: list[str] = []
+        self.has_base_href = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = {key.lower(): value for key, value in attrs}
+        if tag.lower() == "base" and values.get("href") is not None:
+            self.has_base_href = True
         if tag.lower() == "script" and values.get("src"):
             self.resources.append(values["src"] or "")
         elif tag.lower() == "link" and values.get("href"):
@@ -72,10 +75,14 @@ class _ResourceParser(HTMLParser):
                 self.resources.append(values["href"] or "")
         if tag.lower() in {"img", "source"} and values.get("srcset"):
             self.resources.extend(_srcset_urls(values["srcset"] or ""))
-        if tag.lower() in {"img", "audio", "source", "video", "iframe"}:
+        if tag.lower() in {"img", "audio", "source", "video", "iframe", "embed", "track"}:
             for attribute in ("src", "poster"):
                 if values.get(attribute):
                     self.resources.append(values[attribute] or "")
+        elif tag.lower() == "object" and values.get("data"):
+            self.resources.append(values["data"] or "")
+        elif tag.lower() == "input" and (values.get("type") or "").lower() == "image" and values.get("src"):
+            self.resources.append(values["src"] or "")
 
 
 def _safe_root(root: Path) -> Path:
@@ -207,6 +214,13 @@ def audit_site(site_root: Path, *, expected_stream_url: str | None = None, expec
     parser = _ResourceParser()
     parser.feed(index)
     parser.close()
+    add(
+        "website_base_url_policy",
+        not parser.has_base_href,
+        "relative website assets resolve from the document root"
+        if not parser.has_base_href else
+        "HTML base href is not permitted because it changes browser resource resolution",
+    )
 
     resource_errors: list[str] = []
     css_files: set[Path] = set()
