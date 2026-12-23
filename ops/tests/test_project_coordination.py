@@ -206,6 +206,25 @@ class ProjectCoordinationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "normalized"):
             _read_regular_json(Path("/tmp/../tmp/input.json"))
 
+    def test_input_mutation_during_read_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "input.json"
+            path.write_text('{"schema_version":1}', encoding="utf-8")
+            original_read = os.read
+            calls = 0
+
+            def append_during_read(fd, size):
+                nonlocal calls
+                chunk = original_read(fd, size)
+                calls += 1
+                if calls == 1:
+                    with path.open("a", encoding="utf-8") as stream:
+                        stream.write(" ")
+                return chunk
+
+            with patch("project_coordination.os.read", side_effect=append_during_read):
+                with self.assertRaisesRegex(ValueError, "changed while"):
+                    _read_regular_json(path)
     def test_directory_input_is_rejected(self):
         with tempfile.TemporaryDirectory() as temp:
             with self.assertRaisesRegex(ValueError, "regular file"):
