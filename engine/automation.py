@@ -334,9 +334,10 @@ class AutomationStore:
                 # Legacy or manually altered non-compliant bulletins fail closed.
                 continue
             end = start + timedelta(seconds=row["duration_seconds"])
-            # Once a bulletin becomes due it remains pending after its nominal
-            # ten-minute window. Playback occurs at the next item boundary.
-            # A completed/terminally failed bulletin is never selected again.
+            # Once a bulletin becomes due it remains pending beyond its nominal
+            # ten-minute window until completed or terminally failed. Playback
+            # occurs at the next item boundary; delayed polling/restarts must not
+            # silently drop a scheduled bulletin.
             if row["playback_status"] in {"completed", "failed"} or start > now:
                 continue
             retry_at = row["next_attempt_at"]
