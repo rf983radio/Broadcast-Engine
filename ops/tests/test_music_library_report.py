@@ -16,6 +16,7 @@ class MusicLibraryMetadataTests(unittest.TestCase):
             "category": "film",
             "path": "music/ml/film/test.mp3",
             "duration_seconds": 180,
+            "enabled": 1,
         }
         value.update(updates)
         return value
