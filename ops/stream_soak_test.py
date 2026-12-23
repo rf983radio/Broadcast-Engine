@@ -13,6 +13,8 @@ import json
 import math
 import os
 import re
+import socket
+import ipaddress
 import stat
 import sys
 import tempfile
@@ -28,7 +30,9 @@ _AUDIO_APPLICATION_TYPES = {"application/ogg", "application/x-ogg"}
 DEFAULT_MIN_KBIT_S = 16.0
 
 
-def _validate_https_listener_url(url: str, label: str) -> None:
+def _validate_https_listener_url(url: str, label: str, *,
+                                 expected_host: str | None = None,
+                                 resolver=None) -> str:
     try:
         parsed = urlsplit(url)
         port = parsed.port
@@ -39,18 +43,47 @@ def _validate_https_listener_url(url: str, label: str) -> None:
         raise ValueError(
             f"{label} must be credential-free standard HTTPS without query or fragment"
         )
+    host = parsed.hostname.rstrip(".").lower()
+    if expected_host is not None and host != expected_host.rstrip(".").lower():
+        raise ValueError(f"{label} must remain on the original public hostname")
+    resolver = resolver or socket.getaddrinfo
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        if (host == "localhost" or host.endswith((".local", ".internal", ".invalid",
+                                                   ".example", ".test", ".localhost"))):
+            raise ValueError(f"{label} must use a public DNS hostname") from None
+        try:
+            records = resolver(host, port or 443, type=socket.SOCK_STREAM)
+            addresses = {ipaddress.ip_address(record[4][0]) for record in records}
+        except (OSError, IndexError, KeyError, TypeError, ValueError):
+            raise ValueError(f"{label} hostname did not resolve to valid public addresses") from None
+        if not addresses or any(not item.is_global for item in addresses):
+            raise ValueError(f"{label} hostname must resolve only to globally routable addresses")
+    else:
+        if not address.is_global:
+            raise ValueError(f"{label} must not use a private or non-global IP address")
+    return host
 
 
 class HTTPSOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Reject redirects that downgrade transport or introduce URL credentials."""
+    """Reject redirects that downgrade transport or leave the original host."""
+
+    def __init__(self, allowed_host: str, resolver=None):
+        super().__init__()
+        self.allowed_host = allowed_host
+        self.resolver = resolver
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        _validate_https_listener_url(newurl, "stream redirect")
+        _validate_https_listener_url(newurl, "stream redirect",
+                                     expected_host=self.allowed_host,
+                                     resolver=self.resolver)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def _open_https(request, timeout):
-    opener = urllib.request.build_opener(HTTPSOnlyRedirectHandler())
+    host = (urlsplit(request.full_url).hostname or "").rstrip(".").lower()
+    opener = urllib.request.build_opener(HTTPSOnlyRedirectHandler(host))
     return opener.open(request, timeout=timeout)
 
 
@@ -77,7 +110,7 @@ def measure_stream(url: str, duration: float, timeout: float,
                    opener: Callable | None = None,
                    clock: Callable[[], float] = time.monotonic,
                    min_kbit_s: float = DEFAULT_MIN_KBIT_S) -> dict:
-    _validate_https_listener_url(url, "stream URL")
+    allowed_host = _validate_https_listener_url(url, "stream URL")
     if (isinstance(duration, bool) or not isinstance(duration, (int, float))
             or not math.isfinite(duration) or duration <= 0 or duration > 86400):
         raise ValueError("duration must be finite, greater than 0 and no more than 86400 seconds")
@@ -101,7 +134,8 @@ def measure_stream(url: str, duration: float, timeout: float,
         if not 200 <= status < 300:
             raise ValueError(f"stream returned HTTP {status}")
         final_url = response.geturl() if hasattr(response, "geturl") else url
-        _validate_https_listener_url(final_url, "stream response URL")
+        _validate_https_listener_url(final_url, "stream response URL",
+                                     expected_host=allowed_host)
         content_type = _validated_content_type(response.headers)
         while clock() - started < duration:
             chunk = response.read(READ_BYTES)
@@ -124,6 +158,7 @@ def measure_stream(url: str, duration: float, timeout: float,
         "average_kbit_s": round(average_kbit_s, 2),
         "minimum_kbit_s": round(float(min_kbit_s), 2),
         "connections": 1,
+        "public_dns_verified": True,
         "audio_decoded": False,
     }
 
