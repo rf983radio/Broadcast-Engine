@@ -96,5 +96,28 @@ class StorageLayoutAuditTests(unittest.TestCase):
         self.assertEqual(self.data.stat().st_mode, before_mode)
 
 
+    def test_strict_launch_mode_fails_when_state_and_media_backups_share_filesystem(self):
+        report = audit_storage_layout(
+            self.paths, min_free_bytes=0, require_separate_backups=True
+        )
+        self.assertFalse(report["ready"])
+        self.assertEqual(report["failed"], 2)
+        self.assertEqual(report["warnings"], 0)
+        self.assertTrue(report["separate_backup_filesystems_required"])
+        checks = {
+            item["name"]: item for item in report["checks"]
+            if item["name"].endswith("_backup_filesystem_separation")
+        }
+        self.assertEqual(
+            set(checks),
+            {"data_backup_filesystem_separation", "media_backup_filesystem_separation"},
+        )
+        self.assertTrue(all(not item["ok"] for item in checks.values()))
+
+    def test_separate_backup_requirement_must_be_boolean(self):
+        with self.assertRaisesRegex(ValueError, "must be boolean"):
+            audit_storage_layout(self.paths, min_free_bytes=0, require_separate_backups=1)
+
+
 if __name__ == "__main__":
     unittest.main()
