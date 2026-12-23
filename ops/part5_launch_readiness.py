@@ -17,6 +17,7 @@ for directory in (str(ENGINE), str(OPS)):
         sys.path.insert(0, directory)
 
 from content_governance_expiry_report import build_report as build_expiry_report
+from content_evidence_preflight import run_preflight as run_evidence_preflight
 from content_governance_preflight import run_preflight
 from media_rights import audit_rights
 
@@ -42,7 +43,9 @@ def _parse_at(value: str | None) -> tuple[datetime, date]:
 def run_readiness(database: str | Path, media_root: str | Path,
                   rights_registry: str | Path, territory: str = "IN",
                   within_days: int = 14, at: str | None = None,
-                  environ: dict[str, str] | None = None) -> dict:
+                  environ: dict[str, str] | None = None,
+                  evidence_root: str | Path | None = None,
+                  source_permissions_manifest: str = "source-permissions.json") -> dict:
     """Evaluate the three runtime safety switches and all Part 5 catalogue gates.
 
     All underlying audits are read-only. A passing result means only that the
@@ -112,6 +115,22 @@ def run_readiness(database: str | Path, media_root: str | Path,
                      "exception_type": type(exc).__name__}
         checks["part5_catalogue_preflight"] = catalogue
 
+    if evidence_root is None:
+        checks["content_evidence_provenance"] = {
+            "ok": False, "error": "content_evidence_root_required",
+            "detail": "A protected local evidence root and source-permissions manifest are required."
+        }
+    else:
+        try:
+            evidence = run_evidence_preflight(db_path, evidence_root,
+                                              source_permissions_manifest, checked_at.isoformat())
+            checks["content_evidence_provenance"] = evidence
+        except Exception as exc:
+            checks["content_evidence_provenance"] = {
+                "ok": False, "error": "content_evidence_preflight_unavailable",
+                "exception_type": type(exc).__name__
+            }
+
     try:
         expiry = build_expiry_report(db_path, within_days, checked_at.isoformat())
         checks["rights_news_expiry_watch"] = expiry
@@ -149,12 +168,17 @@ def main() -> int:
     parser.add_argument("--database", required=True)
     parser.add_argument("--media-root", required=True)
     parser.add_argument("--rights-registry", required=True)
+    parser.add_argument("--evidence-root", required=True,
+                        help="Private RF983 directory containing hash-verified licence/news/source evidence")
+    parser.add_argument("--source-permissions-manifest", default="source-permissions.json")
     parser.add_argument("--territory", default="IN")
     parser.add_argument("--within-days", type=int, default=14)
     parser.add_argument("--at", help="Timezone-aware ISO timestamp for controlled tests only")
     args = parser.parse_args()
     report = run_readiness(args.database, args.media_root, args.rights_registry,
-                           args.territory, args.within_days, args.at)
+                           args.territory, args.within_days, args.at,
+                           evidence_root=args.evidence_root,
+                           source_permissions_manifest=args.source_permissions_manifest)
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0 if report.get("part5_ready") is True else 1
 

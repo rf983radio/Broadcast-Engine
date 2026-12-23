@@ -18,8 +18,11 @@ The process environment used by the actual Part 4 playout service must include:
 The report verifies that all three runtime gates are enabled and that the
 registry, media-root and territory arguments match the environment expected
 by the playout process. It also runs the station-wide media-rights audit,
-Part 5 content-governance catalogue preflight, and the rights/news expiry
-watch. A missing or failing check blocks the Part 5 result.
+Part 5 content-governance catalogue preflight, rights/news expiry watch, and
+local evidence provenance preflight. The evidence preflight verifies every
+recorded rights/news evidence file against its SHA-256 digest and requires a
+human-reviewed, hash-bound permission document for every enabled news source.
+See [Part 5 evidence provenance](part5-evidence-provenance.md). A missing or failing check blocks the Part 5 result.
 
 ## Run on the RF983-controlled host
 
@@ -28,13 +31,15 @@ python3 ops/part5_launch_readiness.py \
   --database /var/lib/rf983/automation.sqlite3 \
   --media-root /var/lib/rf983/media \
   --rights-registry /etc/rf983/media-rights.json \
+  --evidence-root /var/lib/rf983/content-evidence \\
+  --source-permissions-manifest source-permissions.json \\
   --territory IN \
   --within-days 14
 ```
 
 Exit code 0 means the Part 5 checks passed at the instant of the audit.
 Exit code 1 means a required runtime switch, path/territory match, rights
-audit, content preflight, or expiry check failed. Upcoming expiry warnings
+audit, content preflight, evidence provenance, or expiry check failed. Upcoming expiry warnings
 are shown in the report; already-expired approvals block it. Save the JSON
 output in the private RF983 operations evidence directory.
 
