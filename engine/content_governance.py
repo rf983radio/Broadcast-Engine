@@ -64,6 +64,27 @@ def _is_malayalam_script(value: str) -> bool:
     return bool(letters) and all("\u0d00" <= c <= "\u0d7f" for c in letters)
 
 
+def _validate_metadata(asset_type: str, metadata: dict) -> None:
+    """Validate supplied catalogue metadata without inventing missing values."""
+    if not isinstance(metadata, dict):
+        raise GovernanceError("metadata must be an object")
+    allowed = {"title", "artist", "album", "language", "languages", "genre", "subgenre", "duration_ms", "release_year", "explicit", "clean_edit", "isrc", "mood", "energy", "original_filename", "provenance", "codec", "container", "sample_rate", "channels"}
+    unknown = set(metadata) - allowed
+    if unknown:
+        raise GovernanceError("unsupported metadata fields: " + ",".join(sorted(unknown)))
+    for field in ("title", "artist", "album", "genre", "subgenre", "isrc", "original_filename", "provenance"):
+        if field in metadata:
+            _text(metadata[field], field, 500)
+    languages = metadata.get("languages", [metadata["language"]] if "language" in metadata else None)
+    if languages is not None and (not isinstance(languages, list) or not languages or any(not isinstance(tag, str) or not re.fullmatch(r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*", tag) for tag in languages)):
+        raise GovernanceError("language/languages must contain valid BCP-47-style tags")
+    for field in ("duration_ms", "sample_rate", "channels", "release_year"):
+        if field in metadata and (isinstance(metadata[field], bool) or not isinstance(metadata[field], int) or metadata[field] <= 0):
+            raise GovernanceError(field + " must be a positive integer")
+    for field in ("explicit", "clean_edit"):
+        if field in metadata and not isinstance(metadata[field], bool):
+            raise GovernanceError(field + " must be boolean")
+
 @dataclass(frozen=True)
 class Eligibility:
     eligible: bool
@@ -165,8 +186,7 @@ class ContentGovernanceStore:
                        actor: str, asset_id: str | None = None) -> dict:
         if asset_type not in self.ASSET_TYPES:
             raise GovernanceError("asset_type must be music, news or continuity")
-        if not isinstance(metadata, dict):
-            raise GovernanceError("metadata must be an object")
+        _validate_metadata(asset_type, metadata)
         path, digest = self._media(media_path)
         item_id = _identifier(asset_id, "asset_id")
         now = _now()
@@ -301,15 +321,17 @@ class ContentGovernanceStore:
         if not _is_malayalam_script(headline) or not _is_malayalam_script(script):
             raise GovernanceError("news headline and script must contain Malayalam script only")
         retrieved = _aware(retrieved_at, "retrieved_at")
-        published = _aware(source_published_at, "source_published_at").isoformat() if source_published_at else None
+        if source_published_at is None:
+            raise GovernanceError("source_published_at is required for verified news")
+        published = _aware(source_published_at, "source_published_at").isoformat()
         evidence = _text(evidence_ref, "evidence_ref")
         digest = _text(evidence_sha256, "evidence_sha256", 64).lower()
         if not re.fullmatch(r"[0-9a-f]{64}", digest):
             raise GovernanceError("evidence_sha256 must be a 64-character SHA-256 hex digest")
         url = _text(source_url, "source_url")
         parsed = urlsplit(url)
-        if parsed.scheme != "https" or not parsed.hostname:
-            raise GovernanceError("source_url must be HTTPS")
+        if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.fragment):
+            raise GovernanceError("source_url must be HTTPS without credentials or fragments")
         item_id = _identifier(news_id, "news_id")
         with self._connect() as db:
             asset = db.execute("SELECT asset_type FROM content_assets WHERE asset_id=?", (asset_id,)).fetchone()
@@ -357,6 +379,8 @@ class ContentGovernanceStore:
         if expiry <= start:
             raise GovernanceError("expires_at must be after scheduled_start")
         editor, listener = _text(editor, "editor", 128), _text(audio_reviewer, "audio_reviewer", 128)
+        if editor.casefold() == listener.casefold():
+            raise GovernanceError("editor and audio_reviewer must be different people")
         with self._connect() as db:
             row = db.execute("""SELECT n.*,s.identity_verified,s.reuse_basis,s.review_expires_at,s.enabled
                 FROM news_items n JOIN news_sources s ON s.source_id=n.source_id WHERE n.news_id=?""",
