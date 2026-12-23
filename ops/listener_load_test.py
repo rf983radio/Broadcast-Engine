@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 import json
 import math
 import os
+import stat
+import tempfile
 import sys
 import time
 import urllib.request
@@ -151,6 +153,48 @@ def run_load_test(url: str, listeners: int = 5, timeout: float = 10,
     }
 
 
+
+def write_private_report(path: str | Path, report: dict) -> None:
+    """Atomically write listener evidence without following symlink paths."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    absolute_parent = Path(os.path.abspath(target.parent))
+    for component in (absolute_parent, *absolute_parent.parents):
+        try:
+            mode = component.lstat().st_mode
+        except FileNotFoundError:
+            continue
+        if stat.S_ISLNK(mode):
+            raise ValueError("report directory must not contain symbolic links")
+        if not stat.S_ISDIR(mode):
+            raise ValueError("report parent components must be directories")
+    try:
+        target_mode = target.lstat().st_mode
+    except FileNotFoundError:
+        target_mode = None
+    if target_mode is not None:
+        if stat.S_ISLNK(target_mode):
+            raise ValueError("report target must not be a symbolic link")
+        if not stat.S_ISREG(target_mode):
+            raise ValueError("report target must be a regular file")
+
+    fd, temporary = tempfile.mkstemp(prefix=f".{target.name}.", dir=absolute_parent)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(report, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, target)
+    except Exception:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", default=os.environ.get("STREAM_URL", ""))
@@ -170,9 +214,11 @@ def main() -> int:
     rendered = json.dumps(report, indent=2)
     print(rendered)
     if args.report:
-        target = Path(args.report)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(rendered + "\n", encoding="utf-8")
+        try:
+            write_private_report(args.report, report)
+        except (OSError, ValueError):
+            print("FAIL: could not safely write private listener report", file=sys.stderr)
+            return 2
     return 0 if report["ok"] else 1
 
 
