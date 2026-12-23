@@ -51,7 +51,7 @@ def _safe_file(root: Path, reference: str, limit: int, include_bytes: bool = Fal
     if rel.is_absolute() or any(part in {"", ".", ".."} for part in rel.parts):
         raise ValueError("evidence_reference_unsafe_path")
     candidate = root
-    for part in rel.parts:
+    for index, part in enumerate(rel.parts):
         candidate = candidate / part
         try:
             info = candidate.lstat()
@@ -59,7 +59,7 @@ def _safe_file(root: Path, reference: str, limit: int, include_bytes: bool = Fal
             raise ValueError("evidence_file_missing") from exc
         if stat.S_ISLNK(info.st_mode):
             raise ValueError("evidence_symlink_forbidden")
-        if part != rel.parts[-1]:
+        if index < len(rel.parts) - 1:
             if not stat.S_ISDIR(info.st_mode):
                 raise ValueError("evidence_path_component_not_directory")
             if (hasattr(os, "geteuid") and info.st_uid != os.geteuid()) or info.st_mode & 0o077:
