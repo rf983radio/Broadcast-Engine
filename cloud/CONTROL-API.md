@@ -81,3 +81,16 @@ python3 -m unittest cloud.tests.test_control_api -v
 Tests use mocks and temporary files. They do not establish live Nextcloud authentication,
 actual host inventory, reverse-proxy security, log backup, restore, performance or production
 readiness.
+
+
+## Compose telemetry isolation
+
+The API process does not receive Docker socket access and must not be added to the Docker
+group. A separate root-owned collector writes a sanitized, allowlisted snapshot to
+`/run/rf983-cloud/compose-status.json`. The API reads that root-owned file read-only,
+requires mode 0640 or stricter, validates the schema and rejects snapshots older than
+120 seconds. Install the optional systemd service and timer in `cloud/systemd/` only after
+reviewing paths and group ownership for the actual RF983 host. The timer runs the collector
+as root because Docker control is effectively host-root authority; the API remains a
+separate unprivileged account with read-only group access to the snapshot. Never grant the
+API process membership in the Docker group.
