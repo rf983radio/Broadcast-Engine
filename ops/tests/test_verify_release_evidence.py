@@ -14,15 +14,15 @@ GO_CHECKS = (
     "host_acceptance", "independent_monitor", "continuous_stream_soak",
     "concurrent_listener_smoke", "media_decode_audit",
     "broadcast_rights_clearance", "public_audio_decode",
-    "content_governance_clearance",
+    "content_governance_clearance", "part5_content_evidence_clearance",
 )
 PRODUCER_STEPS = (
     "host_acceptance", "broadcast_rights_clearance",
-    "content_governance_clearance", "monitor", "soak", "listeners", "media", "audio",
+    "content_governance_clearance", "part5_content_evidence_clearance", "monitor", "soak", "listeners", "media", "audio",
 )
 ARTIFACTS = (
     "host", "monitor", "soak", "listeners", "media", "rights",
-    "audio", "content_governance", "decision",
+    "audio", "content_governance", "part5", "decision",
 )
 
 
@@ -76,7 +76,7 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             result = verify_bundle(self._bundle(Path(tmp)))
             self.assertTrue(result["ok"])
-            self.assertEqual(len(result["verified_files"]), 9)
+            self.assertEqual(len(result["verified_files"]), 10)
             self.assertIn("content_governance", result["verified_files"])
 
     def test_detects_modified_report(self):
@@ -151,7 +151,7 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
             directory = self._bundle(Path(tmp))
             decision = json.loads((directory / "decision.json").read_text())
             self._rewrite_decision(directory, decision, gate_code=2)
-            with self.assertRaisesRegex(EvidenceError, "exactly eight"):
+            with self.assertRaisesRegex(EvidenceError, "exactly nine"):
                 verify_bundle(directory)
 
     def test_rejects_go_decision_with_missing_required_check(self):
