@@ -47,10 +47,6 @@ class ReleaseReadinessTests(unittest.TestCase):
             for item in root.iterdir():
                 item.chmod(0o600)
             root.chmod(0o700)
-        if os.name != "nt":
-            for item in root.iterdir():
-                item.chmod(0o600)
-            root.chmod(0o700)
 
     def test_backup_requires_manifest(self):
         with TemporaryDirectory() as folder:
