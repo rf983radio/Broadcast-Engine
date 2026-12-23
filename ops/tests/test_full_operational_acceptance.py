@@ -104,8 +104,12 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
         self.assertFalse(check["ok"])
 
     def test_non_finite_watchdog_evidence_fails_closed(self):
-        invalid = dict(self.watchdog_status)
-        invalid["age_seconds"] = float("nan")
+        invalid = {
+            "available": True, "stale": False, "state": "healthy",
+            "service": "rf983-stream-watchdog", "checks": 4, "age_seconds": float("nan"),
+            "last_probe": {"ok": True, "audio_decoded": True,
+                           "silence_checked": True, "decoded_seconds": 8},
+        }
         result = self.run_gate(watchdog_status_fn=lambda **kwargs: invalid)
         self.assertEqual(result["decision"], "NO_GO")
         self.assertEqual(self.release.call_count, 0)
