@@ -24,3 +24,13 @@ Initial MCP surface should be read-only: sanitized health, aggregate storage use
 
 ## Known gaps
 RF983 identity, SSO, role mapping, API gateway, audit aggregation, upload scanning, malware detection, integrity reconciliation, MFA policy enforcement and MCP are not implemented. Nextcloud controls remain authoritative until a tested adapter exists.
+
+
+## RF983 Control API baseline
+
+The read-only control API in [CONTROL-API.md](CONTROL-API.md) adds separate operator/admin
+bearer roles, loopback-only binding, fixed read routes, sanitized dependency diagnostics and
+a bounded local audit log. It deliberately has no write endpoints or shell/Docker mutation
+surface. The API is not yet integrated with Nextcloud identity, browser sessions, MFA, SSO or
+MCP. Tokens are static service credentials; rotate them through the RF983 host's protected
+secret procedure. The local audit file is not tamper-proof against host root.
