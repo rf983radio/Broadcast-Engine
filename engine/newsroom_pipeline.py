@@ -157,7 +157,9 @@ def validate_bulletin_package(
             raise BulletinError(f"entity_checks[{index}].kind must be name, place, number or date")
         _required_text(entity.get("value"), f"entity_checks[{index}].value", 500)
         sources = entity.get("source_story_ids")
-        if not isinstance(sources, list) or not sources or not set(sources).issubset(set(story_ids)):
+        if (not isinstance(sources, list) or not sources or
+                any(not isinstance(source_id, str) for source_id in sources) or
+                not set(sources).issubset(set(story_ids))):
             raise BulletinError(f"entity_checks[{index}] must map to included source stories")
         _required_text(entity.get("checked_by"), f"entity_checks[{index}].checked_by", 128)
         entity_time = _timestamp(entity.get("checked_at"), f"entity_checks[{index}].checked_at")
@@ -205,7 +207,7 @@ def validate_bulletin_package(
     attributions: list[str] = []
     for story_id in story_ids:
         freshness_class = freshness[story_id]
-        if freshness_class not in FRESHNESS_LIMITS:
+        if not isinstance(freshness_class, str) or freshness_class not in FRESHNESS_LIMITS:
             raise BulletinError(f"unsupported freshness class for story {story_id}")
         eligibility = governance.news_eligibility(
             story_id, territory="IN", at=playout_at.isoformat(),
