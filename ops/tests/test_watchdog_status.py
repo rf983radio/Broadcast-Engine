@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from watchdog_status import read_status
@@ -83,7 +84,40 @@ class WatchdogStatusTests(unittest.TestCase):
         os.link(self.path, hard)
         self.assertFalse(read_status(self.path, now=self.now, max_age_seconds=120)["available"])
 
+    def test_fifo_and_parent_traversal_fail_closed_without_blocking(self):
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("FIFO support is unavailable")
+        fifo = self.path.with_name("watchdog.fifo")
+        os.mkfifo(fifo)
+        self.assertFalse(read_status(fifo, now=self.now, max_age_seconds=120)["available"])
+        traversal = self.path.parent / ".." / self.path.parent.name / self.path.name
+        self.assertFalse(read_status(traversal, now=self.now, max_age_seconds=120)["available"])
+
+    def test_final_component_symlink_swap_is_rejected_at_open(self):
+        if os.name != "posix":
+            self.skipTest("descriptor-relative no-follow open requires POSIX")
+        target = self.path.with_name("trusted.json")
+        target.write_text(json.dumps(self.payload), encoding="utf-8")
+        os.chmod(target, 0o600)
+        original_open = os.open
+        swapped = False
+
+        def swap_before_open(path, flags, *args, **kwargs):
+            nonlocal swapped
+            if path == self.path.name and kwargs.get("dir_fd") is not None and not swapped:
+                self.path.unlink()
+                self.path.symlink_to(target)
+                swapped = True
+            return original_open(path, flags, *args, **kwargs)
+
+        with patch("watchdog_status.os.open", side_effect=swap_before_open):
+            result = read_status(self.path, now=self.now, max_age_seconds=120)
+        self.assertTrue(swapped)
+        self.assertFalse(result["available"])
+
     def test_insecure_mode_fails_closed(self):
+        if os.name != "posix":
+            self.skipTest("POSIX permission bits are unavailable")
         os.chmod(self.path, 0o644)
         self.assertFalse(read_status(self.path, now=self.now, max_age_seconds=120)["available"])
 
