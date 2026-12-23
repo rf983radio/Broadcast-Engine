@@ -148,6 +148,7 @@ def audit_catalogue(database: Path, media_root: Path, *, timeout: int = 180,
                 "codec": raw_result.get("codec"),
                 "sample_rate": raw_result.get("sample_rate"),
                 "channels": raw_result.get("channels"),
+                "bit_rate": raw_result.get("bit_rate"),
                 # Do not copy raw FFmpeg stderr: it may contain absolute host paths.
                 "error": None if raw_result.get("ok") else "media probe or full decode failed",
             }
