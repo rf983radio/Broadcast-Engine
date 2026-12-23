@@ -10,7 +10,7 @@ class ReleaseTests(unittest.TestCase):
  def test_future(self):
   self.assertEqual(classify_release(self.row,datetime.fromisoformat("2026-12-23T04:00:00+00:00"))["state"],"scheduled")
  def test_due_is_not_broadcast(self):
-  x=classify_release(self.row,self.now); self.assertEqual(x["state"],"due_or_pending"); self.assertEqual(x["playout_state"],"not_attempted")
+  x=classify_release(self.row,datetime.fromisoformat("2026-12-23T04:35:00+00:00")); self.assertEqual(x["state"],"due_or_pending"); self.assertEqual(x["playout_state"],"not_attempted")
  def test_expired_unconfirmed(self):
   x=classify_release(self.row,self.now); self.assertEqual(x["state"],"missed_or_unconfirmed")
  def test_completed_requires_timestamp(self):
