@@ -74,6 +74,33 @@ class ReleaseReadinessTests(unittest.TestCase):
             finally:
                 outside.unlink(missing_ok=True)
 
+    def test_backup_rejects_archive_symlink_even_when_checksums_match(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "database.sql").write_bytes(b"sql")
+            archive = root / "nextcloud-files.tar.gz"
+            import io
+            import tarfile
+            with tarfile.open(archive, "w:gz") as tar:
+                for name in ("config", "data", "custom_apps", "themes"):
+                    info = tarfile.TarInfo(name + "/")
+                    info.type = tarfile.DIRTYPE
+                    tar.addfile(info)
+                link = tarfile.TarInfo("data/link")
+                link.type = tarfile.SYMTYPE
+                link.linkname = "../../outside"
+                tar.addfile(link)
+            (root / "SHA256SUMS").write_text("\\n".join(
+                f"{hashlib.sha256((root / name).read_bytes()).hexdigest()}  {name}"
+                for name in ("database.sql", "nextcloud-files.tar.gz")
+            ) + "\\n", encoding="utf-8")
+            for path in root.iterdir():
+                path.chmod(0o600)
+            root.chmod(0o700)
+            passed, message = check_backup(root)
+        self.assertFalse(passed)
+        self.assertIn("archive safety", message)
+
     def test_backup_rejects_empty_manifest(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)
