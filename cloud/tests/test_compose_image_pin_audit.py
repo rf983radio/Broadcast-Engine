@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock
 
-from compose_image_pin_audit import audit_compose_images, is_immutable_image_reference
+from cloud.ops.compose_image_pin_audit import audit_compose_images, is_immutable_image_reference
 
 
 class ComposeImagePinAuditTests(unittest.TestCase):
