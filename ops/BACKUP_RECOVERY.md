@@ -56,8 +56,11 @@ python3 ops/backup_recovery_drill.py \
 python3 ops/backup_recovery_drill.py \
   /var/backups/rf983/rf983-backup-YYYYMMDDTHHMMSSffffffZ.zip \
   --media-bundle /var/backups/rf983/media/rf983-media-YYYYMMDDTHHMMSSffffffZ.tar \
-  --json
+  --json \
+  --output /var/backups/rf983/evidence/recovery-drill-20261226.json
 ```
+
+`--output` writes a private (0600), newline-terminated JSON evidence report using a temporary file and atomic no-overwrite publication. The destination must not already exist, so a previous rehearsal report cannot be silently replaced. The report includes the source archive basenames, byte sizes and SHA-256 digests, plus a check that each source artifact remained byte-identical throughout the drill. It does not expose full filesystem paths. Preserve the report with the corresponding backup artifacts. SHA-256 identity is an integrity identifier, not a digital signature or proof of who created the backup.
 
 With `--media-bundle`, the drill verifies the media TAR manifest and every archived SHA-256 digest, restores the media tree into a fresh temporary directory, then hashes every restored file and checks the file-count and byte totals again. The state JSON and SQLite database are restored and checked in that same isolated rehearsal. The JSON report uses schema version 2 and scope `isolated_state_database_media_restore`; without the option, the original state/database-only schema and behavior remain unchanged.
 
