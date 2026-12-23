@@ -123,7 +123,7 @@ class ControlAPITests(unittest.TestCase):
                 parse_compose_services(raw)
 
     def test_nextcloud_probe_rejects_non_loopback_targets(self):
-        for url in ("https://cloud.example.test/status.php", "http://127.0.0.1:8088/status.php?token=x",
+        for url in ("https://cloud.example.test/status.php", "http://127.0.0.1:8088/internal", "http://127.0.0.1:8088/status.php?token=x",
                     "http://user:pass@127.0.0.1/status.php", "http://127.0.0.1:8088/status.php#x"):
             with self.subTest(url=url):
                 self.assertFalse(check_nextcloud_status(url)[0])
