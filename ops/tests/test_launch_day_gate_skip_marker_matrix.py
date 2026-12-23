@@ -58,6 +58,8 @@ class LaunchDaySkipMarkerMatrixTests(unittest.TestCase):
             with self.subTest(section=section_name):
                 report = _report()
                 report[section_name]["skipped"] = True
+                report[section_name]["ok"] = False
+                report[section_name]["decision"] = "NO_GO"
                 for check in report["checks"]:
                     if check["name"] == check_name:
                         check["ok"] = False
