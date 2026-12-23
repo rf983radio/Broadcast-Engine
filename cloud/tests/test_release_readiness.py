@@ -19,10 +19,10 @@ class ReleaseReadinessTests(unittest.TestCase):
     def test_inspect_compose_passes_explicit_cloud_env_file(self):
         with TemporaryDirectory() as folder:
             env_file = Path(folder) / ".env"
-            env_file.write_text("MYSQL_PASSWORD=local-secret\n", encoding="utf-8")
+            env_file.write_text("MYSQL_PASSWORD=local-secret" + chr(10), encoding="utf-8")
             with patch("cloud.ops.release_readiness.subprocess.run", return_value=SimpleNamespace(
                 returncode=0,
-                stdout="\n".join(json.dumps({
+                stdout=chr(10).join(json.dumps({
                     "Service": name, "State": "running", "Health": "healthy"
                 }) for name in ("database", "redis", "nextcloud", "cron")),
             )) as run:
