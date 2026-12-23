@@ -35,7 +35,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
         result = Mock()
         result.returncode = 0
         result.stdout = (
-            "yes" if "timedatectl" in args
+            "yes" if Path(args[0]).name == "timedatectl"
             else " A..... libmp3lame MP3 (MPEG audio layer 3)"
         )
         result.stderr = ""
@@ -119,7 +119,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
             result = Mock()
             result.returncode = 0
             result.stdout = (
-                "yes" if "timedatectl" in args
+                "yes" if Path(args[0]).name == "timedatectl"
                 else " A..... libmp3lame MP3 (MPEG audio layer 3)"
             )
             result.stderr = ""
@@ -167,7 +167,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
             result = Mock()
             result.returncode = 0
             result.stdout = (
-                "no" if "timedatectl" in args
+                "no" if Path(args[0]).name == "timedatectl"
                 else " A..... libmp3lame MP3 (MPEG audio layer 3)"
             )
             result.stderr = ""
@@ -189,7 +189,7 @@ class SelfHostedPreflightTests(unittest.TestCase):
             calls.append(args)
             result = Mock()
             result.returncode = 0
-            result.stdout = "yes" if "timedatectl" in args else (
+            result.stdout = "yes" if Path(args[0]).name == "timedatectl" else (
                 " A..... libmp3lame MP3 (MPEG audio layer 3)"
             )
             result.stderr = ""
