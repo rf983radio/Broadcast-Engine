@@ -103,8 +103,11 @@ and schedule it through the existing Part 4/5 path. Run the local CLI with
 `python ops/validate_newsroom_bulletin.py --database PATH --media-root PATH
 --package bulletin.json` after preparing the JSON package and audio file. Part 4 scheduling now accepts only 600-second Malayalam bulletins at :00 or
 :30 Asia/Kolkata, and rejects duplicate items in the same half-hour slot.
-Legacy non-compliant rows are excluded from due-item selection. The playout
-runtime also enforces the song boundary: its one-second schedule poll does not
+Legacy non-compliant rows are excluded from due-item selection. Part 5 content
+eligibility is mandatory for every news item even if the optional station-wide
+governance flag is disabled. An ineligible bulletin is suppressed for its due
+window and the scheduler resumes music; it does not hold the station in a retry
+loop. The playout runtime also enforces the song boundary: its one-second schedule poll does not
 interrupt an active music item or an already-running bulletin.
 When that item finishes, the next scheduler decision selects due news ahead of
 the station intro and normal rotation. Due news may interrupt an intro or
