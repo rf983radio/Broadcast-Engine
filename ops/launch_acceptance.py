@@ -206,7 +206,6 @@ def run_launch_acceptance(
                 site_root,
                 expected_stream_url=public_stream_url.strip(),
                 expected_api_base_url=public_api_base_url.strip(),
-                **({"expected_source_revision": expected_website_revision} if site_audit_fn is audit_site else {}),
             ), expected_website_revision)
             website_ok = website["ok"]
         except Exception as exc:
