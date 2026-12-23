@@ -26,6 +26,7 @@ PARTS = {
     "part-7": "Malayalam News Desk",
     "part-8": "Integration, Security, Testing & Launch",
 }
+DEPENDENCIES = {"part-1": (), "part-2": (), "part-3": ("part-2",), "part-4": ("part-3", "part-5"), "part-5": ("part-2",), "part-6": ("part-2",), "part-7": ("part-2",), "part-8": ("part-2", "part-3", "part-4", "part-5", "part-6", "part-7")}
 STATUSES = {"not_started", "in_progress", "blocked", "ready"}
 PR_STATES = {"open", "merged", "closed"}
 CI_STATES = {"not_run", "pending", "success", "failure"}
@@ -132,17 +133,17 @@ def validate_snapshot(snapshot: dict[str, Any], *, now: datetime | None = None,
     all_ready = True
     for index, part in enumerate(parts, start=1):
         _strict_keys(part, {"part_id", "title", "owner", "status", "updated_at",
-                            "summary", "blockers", "pull_requests", "acceptance"},
+                            "summary", "blockers", "dependencies", "pull_requests", "acceptance"},
                      f"part {index}")
         part_id = part["part_id"]
-        if part_id not in PARTS or part_id in seen:
+        if not isinstance(part_id, str) or part_id not in PARTS or part_id in seen:
             raise ValueError("part IDs must contain each of part-1 through part-8 exactly once")
         seen.add(part_id)
         if part["title"] != PARTS[part_id]:
             raise ValueError(f"{part_id} title does not match the master workstream")
         if not isinstance(part["owner"], str) or not part["owner"].strip():
             raise ValueError(f"{part_id} owner must be non-empty")
-        if part["status"] not in STATUSES:
+        if not isinstance(part["status"], str) or part["status"] not in STATUSES:
             raise ValueError(f"{part_id} status is invalid")
         updated = _timestamp(part["updated_at"], f"{part_id}.updated_at")
         if updated > generated:
@@ -155,6 +156,15 @@ def validate_snapshot(snapshot: dict[str, Any], *, now: datetime | None = None,
         if not isinstance(blockers, list) or any(not isinstance(x, str) or not x.strip() for x in blockers):
             raise ValueError(f"{part_id} blockers must be a list of non-empty strings")
 
+        dependencies = part["dependencies"]
+        if (not isinstance(dependencies, list)
+                or any(not isinstance(dep, str) or dep not in PARTS for dep in dependencies)
+                or len(dependencies) != len(set(dependencies))
+                or part_id in dependencies):
+            raise ValueError(f"{part_id} dependencies must be unique valid part IDs without self-dependencies")
+        if set(dependencies) != set(DEPENDENCIES[part_id]):
+            raise ValueError(f"{part_id} dependencies do not match the approved project dependency map")
+
         prs = part["pull_requests"]
         if not isinstance(prs, list):
             raise ValueError(f"{part_id} pull_requests must be a list")
@@ -165,19 +175,21 @@ def validate_snapshot(snapshot: dict[str, Any], *, now: datetime | None = None,
                 raise ValueError(f"{part_id} pull request URL is invalid")
             if not isinstance(pr["head_sha"], str) or not SHA_RE.fullmatch(pr["head_sha"]):
                 raise ValueError(f"{part_id} pull request head_sha must be a full lowercase Git SHA")
-            if pr["state"] not in PR_STATES or pr["ci"] not in CI_STATES:
+            if (not isinstance(pr["state"], str) or pr["state"] not in PR_STATES
+                    or not isinstance(pr["ci"], str) or pr["ci"] not in CI_STATES):
                 raise ValueError(f"{part_id} pull request state or CI status is invalid")
             pr_summaries.append({"state": pr["state"], "ci": pr["ci"]})
 
         acceptance = part["acceptance"]
         _strict_keys(acceptance, {"status", "evidence"}, f"{part_id} acceptance")
-        if acceptance["status"] not in ACCEPTANCE_STATES:
+        if not isinstance(acceptance["status"], str) or acceptance["status"] not in ACCEPTANCE_STATES:
             raise ValueError(f"{part_id} acceptance status is invalid")
         evidence = acceptance["evidence"]
         if not isinstance(evidence, list) or any(not isinstance(x, str) or not x.strip() for x in evidence):
             raise ValueError(f"{part_id} evidence must be a list of non-empty references")
 
-        ready = (part["status"] == "ready" and not blockers
+        dependencies_ready = all(part_status_by_id.get(dependency) == "ready" for dependency in DEPENDENCIES[part_id])
+        ready = (part["status"] == "ready" and not blockers and dependencies_ready
                  and acceptance["status"] == "passed" and bool(evidence)
                  and all(pr["ci"] == "success" and pr["state"] != "closed" for pr in prs))
         if part["status"] == "ready" and not ready:
@@ -189,6 +201,8 @@ def validate_snapshot(snapshot: dict[str, Any], *, now: datetime | None = None,
             "owner": part["owner"],
             "status": part["status"],
             "blocker_count": len(blockers),
+            "dependencies": list(DEPENDENCIES[part_id]),
+            "dependencies_ready": dependencies_ready,
             "pull_request_count": len(prs),
             "acceptance": acceptance["status"],
             "ready_by_report": ready,
