@@ -45,6 +45,18 @@ class ListenerLoadTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "symbolic link"):
                 write_private_report(link, {"ok": True})
 
+    def test_report_rejects_symlinked_parent_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            actual = root / "actual"
+            actual.mkdir()
+            alias = root / "alias"
+            alias.symlink_to(actual, target_is_directory=True)
+            target = alias / "listeners.json"
+            with self.assertRaises(OSError):
+                write_private_report(target, {"ok": True})
+            self.assertFalse((actual / "listeners.json").exists())
+
     def test_report_rejects_non_regular_target(self):
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / "report.json"
