@@ -31,7 +31,7 @@ PR_STATES = {"open", "merged", "closed"}
 CI_STATES = {"not_run", "pending", "success", "failure"}
 ACCEPTANCE_STATES = {"pending", "passed", "failed"}
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
-PR_URL_RE = re.compile(r"^https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[1-9][0-9]*$")
+PR_URL_RE = re.compile(r"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[1-9][0-9]*$")
 
 
 def _object_without_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
