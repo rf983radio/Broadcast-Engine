@@ -214,7 +214,7 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
             decision = json.loads((directory / "decision.json").read_text())
             decision["checks"] = decision["checks"][:-1]
             self._rewrite_decision(directory, decision)
-            with self.assertRaisesRegex(EvidenceError, "nine passing release checks"):
+            with self.assertRaisesRegex(EvidenceError, "exactly nine"):
                 verify_bundle(directory)
 
     def test_rejects_go_decision_with_unknown_or_duplicate_checks(self):
@@ -269,7 +269,7 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
                 if check["name"] == "part5_content_evidence_clearance":
                     check["ok"] = False
             self._rewrite_decision(directory, decision)
-            with self.assertRaisesRegex(EvidenceError, "exactly nine"):
+            with self.assertRaisesRegex(EvidenceError, "nine passing release checks"):
                 verify_bundle(directory)
 
     def test_rejects_go_when_part5_producer_failed(self):
