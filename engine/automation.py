@@ -247,6 +247,18 @@ class AutomationStore:
             _append_audit_event(db, audit_event, item_id)
         return item_id
 
+    @staticmethod
+    def news_slot_key(start: datetime, duration_seconds: int) -> str:
+        """Validate a Part 7 bulletin slot and return its canonical Asia/Kolkata key."""
+        if start.tzinfo is None:
+            raise AutomationError("news start_at must include a timezone offset")
+        if isinstance(duration_seconds, bool) or not isinstance(duration_seconds, int) or duration_seconds != 600:
+            raise AutomationError("RF983 Malayalam bulletins must be exactly 600 seconds")
+        local = start.astimezone(ZoneInfo("Asia/Kolkata"))
+        if local.minute not in (0, 30) or local.second or local.microsecond:
+            raise AutomationError("RF983 news must start at :00 or :30 Asia/Kolkata")
+        return local.replace(second=0, microsecond=0).isoformat()
+
     def add_news(self, title: str, relative_path: str, start_at: str,
                  duration_seconds: int, language: str = NEWS_LANGUAGE,
                  news_id: str | None = None,
@@ -261,10 +273,19 @@ class AutomationStore:
             raise AutomationError("news start_at must be an ISO timestamp") from exc
         if start.tzinfo is None:
             raise AutomationError("news start_at must include a timezone offset")
-        if isinstance(duration_seconds, bool) or not isinstance(duration_seconds, int) or duration_seconds <= 0:
-            raise AutomationError("news duration must be a positive integer")
+        slot_key = self.news_slot_key(start, duration_seconds)
         item_id = news_id or str(uuid.uuid4())
         with self._connect() as db:
+            for existing in db.execute("SELECT id,start_at,duration_seconds FROM news WHERE enabled=1"):
+                try:
+                    existing_key = self.news_slot_key(
+                        datetime.fromisoformat(existing["start_at"]),
+                        int(existing["duration_seconds"]),
+                    )
+                except (AutomationError, TypeError, ValueError):
+                    continue
+                if existing_key == slot_key:
+                    raise AutomationError("a Malayalam bulletin is already scheduled for this 30-minute slot")
             db.execute("""INSERT INTO news(id,title,media_path,language,start_at,duration_seconds)
                           VALUES(?,?,?,?,?,?)""",
                        (item_id, title, str(media.relative_to(self.media_root)), NEWS_LANGUAGE,
@@ -288,6 +309,11 @@ class AutomationStore:
                     playlist_id=row["playlist_id"]))
         for row in news:
             start = datetime.fromisoformat(row["start_at"])
+            try:
+                self.news_slot_key(start, row["duration_seconds"])
+            except (AutomationError, TypeError, ValueError):
+                # Legacy or manually altered non-compliant bulletins fail closed.
+                continue
             end = start + timedelta(seconds=row["duration_seconds"])
             if start <= now < end:
                 result.append(ScheduledItem(row["id"], "news", row["title"],
