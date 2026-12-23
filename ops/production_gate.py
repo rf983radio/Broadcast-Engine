@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 MAX_REPORT_BYTES = 2 * 1024 * 1024
-_REQUIRED_EVIDENCE = ("host", "monitor", "soak", "listeners", "media", "rights", "audio", "content_governance")
+_REQUIRED_EVIDENCE = ("host", "monitor", "soak", "listeners", "media", "rights", "audio", "content_governance", "part5")
 
 
 def _load(path: str | Path) -> dict[str, Any]:
@@ -129,7 +129,7 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
                       required_territory: str = "IN") -> dict:
     """Return a redacted go/no-go report; no source payloads or URLs are copied."""
     if not isinstance(evidence, dict) or any(key not in evidence for key in _REQUIRED_EVIDENCE):
-        raise ValueError("all eight evidence reports (host, monitor, soak, listeners, media, rights, audio, content governance) are required")
+        raise ValueError("all nine evidence reports (host, monitor, soak, listeners, media, rights, audio, content governance, Part 5 provenance) are required")
     for key in _REQUIRED_EVIDENCE:
         if not isinstance(evidence[key], dict):
             raise ValueError(f"{key} evidence must be a JSON object")
@@ -328,6 +328,39 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
     except (TypeError, ValueError, OverflowError):
         add("content_governance_clearance", False, "content governance evidence or summary is invalid")
 
+    part5 = evidence["part5"]
+    try:
+        _fresh(part5.get("checked_at"), "Part 5 evidence provenance", current, max_age)
+        part5_checks = part5.get("checks")
+        required_part5_checks = {
+            "runtime_media_rights_gate", "runtime_content_governance_gate",
+            "runtime_media_probe_gate", "runtime_registry_path", "runtime_media_root",
+            "runtime_territory", "station_media_rights_audit",
+            "part5_catalogue_preflight", "content_evidence_provenance",
+            "rights_news_expiry_watch",
+        }
+        part5_ok = (
+            part5.get("ok") is True
+            and part5.get("part5_ready") is True
+            and part5.get("broadcast_authorized") is False
+            and part5.get("decision") == "PART5_CHECKS_PASSED_REQUIRES_WHOLE_PROJECT_APPROVAL"
+            and part5.get("territory") == required_territory
+            and isinstance(part5_checks, dict)
+            and set(part5_checks) == required_part5_checks
+            and all(isinstance(item, dict) and item.get("ok") is True
+                    for item in part5_checks.values())
+            and part5_checks["content_evidence_provenance"].get("ok") is True
+        )
+        add(
+            "part5_content_evidence_clearance",
+            part5_ok,
+            "fresh Part 5 rights, catalogue, source-permission and evidence-provenance checks passed"
+            if part5_ok else
+            "Part 5 evidence is stale, incomplete, for the wrong territory, authorizes broadcast, or contains a failed provenance/governance check",
+        )
+    except (TypeError, ValueError, OverflowError):
+        add("part5_content_evidence_clearance", False, "Part 5 evidence-provenance report is invalid")
+
     ok = all(item["ok"] for item in results)
     return {
         "schema_version": 3,
@@ -359,6 +392,7 @@ def main() -> int:
     parser.add_argument("--rights-territory", default="IN", help="required broadcast territory (ISO 3166-1 alpha-2)")
     parser.add_argument("--audio-report", required=True, help="fresh report from ops/audio_stream_probe.py")
     parser.add_argument("--content-governance-report", required=True, help="fresh full-catalogue report from ops/content_governance_preflight.py")
+    parser.add_argument("--part5-report", required=True, help="fresh complete Part 5 readiness and source-evidence provenance report")
     parser.add_argument("--min-audio-seconds", type=float, default=20)
     parser.add_argument("--max-silence-seconds", type=float,
                         default=float(os.environ.get("RF983_WATCHDOG_MAX_SILENCE_SECONDS", "3")))
@@ -377,6 +411,7 @@ def main() -> int:
             "rights": _load(args.rights_report),
             "audio": _load(args.audio_report),
             "content_governance": _load(args.content_governance_report),
+            "part5": _load(args.part5_report),
         }
         result = evaluate_evidence(evidence, max_age_hours=args.max_age_hours,
                                    min_soak_seconds=args.min_soak_seconds,
