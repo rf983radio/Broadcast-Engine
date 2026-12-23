@@ -494,11 +494,14 @@ class EngineApiTests(unittest.TestCase):
             "end_time": "11:00", "timezone": "Asia/Kolkata",
             "effective_from": "2026-12-01", "effective_until": "2027-01-31"
         })[0], 201)
-        self.assertEqual(self.request("/api/v2/news", "POST", {
+        news_status, first_news = self.request("/api/v2/news", "POST", {
+            "news_id": "part5-news-001",
             "title": "Unified Bulletin A", "path": "fixture.mp3",
             "start_at": "2026-12-27T10:00:00+05:30", "duration_seconds": 600,
             "language": "ml"
-        })[0], 201)
+        })
+        self.assertEqual(news_status, 201)
+        self.assertEqual(first_news["id"], "part5-news-001")
         self.assertEqual(self.request("/api/v2/news", "POST", {
             "title": "Unified Bulletin B", "path": "fixture.mp3",
             "start_at": "2026-12-27T10:30:00+05:30", "duration_seconds": 600,
