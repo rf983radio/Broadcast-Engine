@@ -29,7 +29,7 @@ Copy rf983.env.example to /etc/rf983/rf983.env, keep RF983_PRODUCTION_APPROVED=0
 - RF983_MEDIA_BACKUP_DIR=/var/backups/rf983/media
 - RF983_PLAYOUT_STATUS_FILE=/var/lib/rf983/playout-status.json
 - RF983_FAILOVER_PLAYLIST_ID (optional): existing continuity playlist ID used only when the active/default playlist has no tracks.
-- RF983_INTRO_MEDIA_PATH (optional): relative path inside the media root for the RF983 station intro. When configured, it is scheduled only at :15 and :45 Asia/Kolkata. Malayalam news starts at :00 and :30 for 10 minutes and always wins; an intro delayed by an active bulletin plays after the bulletin. Missed intro slots coalesce to the latest eligible :15/:45 slot, and successfully completed slots are persisted to prevent restart duplicates.
+- RF983_INTRO_MEDIA_PATH (optional): relative path inside the media root for the RF983 station intro. When configured, it is scheduled at :00, :15, :30 and :45 Asia/Kolkata. Malayalam news at :00 and :30 has priority; the coincident intro plays immediately after the 10-minute bulletin. Missed intro slots coalesce to the latest quarter-hour boundary, and successfully completed slots are persisted to prevent restart duplicates.
 - RF983_RUNTIME_STATUS_FILE=/var/lib/rf983/runtime-status.json
 - RF983_PUBLIC_STREAM_URL=https://YOUR-RF983-HOST/stream
 - RF983_PUBLIC_API_BASE_URL=https://YOUR-RF983-HOST
