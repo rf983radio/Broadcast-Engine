@@ -85,6 +85,25 @@ def _validate_metadata(asset_type: str, metadata: dict) -> None:
         if field in metadata and not isinstance(metadata[field], bool):
             raise GovernanceError(field + " must be boolean")
 
+def _normalise_source_url(value: str) -> str:
+    """Canonicalise URL identity for duplicate detection without fetching it."""
+    parsed = urlsplit(value)
+    if parsed.scheme.lower() != "https" or not parsed.hostname:
+        raise GovernanceError("source_url must be HTTPS")
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise GovernanceError("source_url has an invalid port") from exc
+    host = parsed.hostname.encode("idna").decode("ascii").lower()
+    if port in (None, 443):
+        authority = host
+    else:
+        authority = f"{host}:{port}"
+    path = parsed.path or "/"
+    if path != "/":
+        path = path.rstrip("/") or "/"
+    return f"https://{authority}{path}?{parsed.query}"
+
 @dataclass(frozen=True)
 class Eligibility:
     eligible: bool
@@ -191,6 +210,13 @@ class ContentGovernanceStore:
         item_id = _identifier(asset_id, "asset_id")
         now = _now()
         with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            duplicate = db.execute(
+                "SELECT asset_id FROM content_assets WHERE sha256=? ORDER BY asset_id LIMIT 1",
+                (digest,),
+            ).fetchone()
+            if duplicate:
+                raise GovernanceError("duplicate_media_sha256:" + duplicate["asset_id"])
             db.execute("""INSERT INTO content_assets
                 (asset_id,asset_type,media_path,sha256,metadata_json,state,created_at,updated_at)
                 VALUES(?,?,?,?,?,'quarantined',?,?)""",
@@ -344,15 +370,14 @@ class ContentGovernanceStore:
             candidate_host = parsed.hostname.lower()
             if candidate_host != source_host and not candidate_host.endswith("." + source_host):
                 raise GovernanceError("source_url host does not match the registered source domain")
-            duplicate = db.execute(
-                "SELECT news_id FROM news_items WHERE source_url=? LIMIT 1", (url,)
-            ).fetchone()
-            if not duplicate:
-                normalized = _normalise_headline(headline)
-                for existing in db.execute("SELECT news_id,headline_ml FROM news_items"):
-                    if _normalise_headline(existing["headline_ml"]) == normalized:
-                        duplicate = existing
-                        break
+            canonical_url = _normalise_source_url(url)
+            duplicate = None
+            normalized = _normalise_headline(headline)
+            for existing in db.execute("SELECT news_id,source_url,headline_ml FROM news_items"):
+                if (_normalise_source_url(existing["source_url"]) == canonical_url or
+                        _normalise_headline(existing["headline_ml"]) == normalized):
+                    duplicate = existing
+                    break
             if duplicate and (not correction_of or duplicate["news_id"] != correction_of):
                 raise GovernanceError("possible_duplicate:" + duplicate["news_id"])
             if correction_of and not db.execute(
@@ -470,6 +495,16 @@ class ContentGovernanceStore:
                         {"asset_id": None, "reason_codes": ["content_governance_schema_unavailable"]}]}
                 tracks = db.execute("SELECT id,path FROM tracks WHERE enabled=1 ORDER BY id").fetchall()
                 news = db.execute("SELECT id,media_path FROM news WHERE enabled=1 ORDER BY id").fetchall()
+                registered_assets = db.execute(
+                    "SELECT asset_id,sha256 FROM content_assets ORDER BY asset_id"
+                ).fetchall()
+                digest_counts: dict[str, int] = {}
+                for registered in registered_assets:
+                    digest_counts[registered["sha256"]] = digest_counts.get(registered["sha256"], 0) + 1
+                duplicate_asset_ids = {
+                    registered["asset_id"] for registered in registered_assets
+                    if digest_counts[registered["sha256"]] > 1
+                }
         except (sqlite3.Error, OSError):
             return {"ok": False, "checked": 0, "failures": [
                 {"asset_id": None, "reason_codes": ["automation_catalogue_unavailable"]}]}
@@ -485,6 +520,8 @@ class ContentGovernanceStore:
                 reasons.append("asset_not_registered")
             elif asset["media_path"] != track["path"]:
                 reasons.append("asset_path_mismatch")
+            if track["id"] in duplicate_asset_ids:
+                reasons.append("duplicate_media_sha256")
             item = {"asset_id": track["id"], "kind": "music", "reason_codes": list(dict.fromkeys(reasons))}
             checked.append(item)
             if item["reason_codes"]:
@@ -501,6 +538,13 @@ class ContentGovernanceStore:
                 reasons.append("news_editorial_record_missing")
             elif record["media_path"] != item["media_path"]:
                 reasons.append("asset_path_mismatch")
+            else:
+                with self._connect() as db:
+                    news_asset = db.execute(
+                        "SELECT asset_id FROM news_items WHERE news_id=?", (item["id"],)
+                    ).fetchone()
+                if news_asset and news_asset["asset_id"] in duplicate_asset_ids:
+                    reasons.append("duplicate_media_sha256")
             checked_item = {"asset_id": item["id"], "kind": "news",
                             "reason_codes": list(dict.fromkeys(reasons))}
             checked.append(checked_item)
