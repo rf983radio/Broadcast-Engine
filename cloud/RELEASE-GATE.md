@@ -30,7 +30,8 @@ python3 cloud/ops/preflight.py
 python3 cloud/ops/release_readiness.py \
   --local-url http://127.0.0.1:8088/status.php \
   --public-url https://cloud.YOUR-REAL-DOMAIN \
-  --backup-dir /absolute/path/to/latest/backup
+  --backup-dir /absolute/path/to/latest/backup \\
+  --restore-evidence /absolute/path/to/private/restore-evidence.json
 ```
 
 The diagnostic checks Docker Compose service states, local Nextcloud HTTP, public HTTPS, certificate trust/expiry, backup manifest checksums and a fresh isolated application-restore evidence report. It does not test authentication, WebDAV workflows, storage performance, firewall policy or backup encryption.
