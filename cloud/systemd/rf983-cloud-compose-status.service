@@ -7,7 +7,6 @@ Requires=docker.service
 Type=oneshot
 User=root
 Group=rf983-cloud-api
-EnvironmentFile=/etc/rf983-cloud/cloud.env
 Environment=RF983_CLOUD_ENV_FILE=/etc/rf983-cloud/cloud.env
 Environment=RF983_CLOUD_COMPOSE_STATUS_FILE=/run/rf983-cloud/compose-status.json
 ExecStartPre=/usr/bin/install -d -o root -g rf983-cloud-api -m 0750 /run/rf983-cloud
