@@ -91,6 +91,28 @@ class SelfHostedPreflightTests(unittest.TestCase):
         self.env["RF983_ICECAST_SOURCE_URL"] = "icecast://source:secret@radio.local:8000/live"
         self.assertTrue(self.preflight()["ready"])
 
+    def test_icecast_service_uses_resolved_systemctl_binary(self):
+        calls = []
+
+        def custom_which(name):
+            return f"/opt/rf983/bin/{name}"
+
+        def recording_run(args, **kwargs):
+            calls.append(args)
+            return self.run(args, **kwargs)
+
+        report = run_preflight(
+            self.env, which=custom_which, run=recording_run,
+            python_version=(3, 12), is_dir=lambda path: True,
+            access=lambda path, mode: True,
+            disk_usage=lambda path: type("Usage", (), {"free": 2 * 1024 ** 3})(),
+        )
+        self.assertTrue(report["ready"])
+        self.assertIn(
+            ["/opt/rf983/bin/systemctl", "is-active", "--quiet", "icecast2"],
+            calls,
+        )
+
     def test_missing_icecast_service_fails(self):
         def stopped(args, **kwargs):
             result = Mock()
