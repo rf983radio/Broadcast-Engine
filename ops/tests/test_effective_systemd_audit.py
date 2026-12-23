@@ -141,5 +141,39 @@ class EffectiveSystemdAuditTests(unittest.TestCase):
                       [item["name"] for item in report["checks"] if not item["ok"]])
 
 
+
+    def test_watchdog_unit_template_contains_every_required_sandbox_setting(self):
+        unit_path = Path(__file__).resolve().parents[1] / "rf983-watchdog.service"
+        source = unit_path.read_text(encoding="utf-8")
+        configured = {}
+        for line in source.splitlines():
+            if not line or line.lstrip().startswith(("#", ";")) or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            configured[key.strip()] = value.strip()
+        expected = {
+            "PrivateDevices": "true",
+            "ProtectKernelTunables": "true",
+            "ProtectKernelModules": "true",
+            "ProtectKernelLogs": "true",
+            "ProtectControlGroups": "true",
+            "ProtectClock": "true",
+            "ProtectProc": "invisible",
+            "ProcSubset": "pid",
+            "RestrictSUIDSGID": "true",
+            "RestrictRealtime": "true",
+            "RestrictNamespaces": "true",
+            "LockPersonality": "true",
+            "MemoryDenyWriteExecute": "true",
+            "SystemCallArchitectures": "native",
+            "CapabilityBoundingSet": "",
+            "AmbientCapabilities": "",
+            "RestrictAddressFamilies": "AF_UNIX AF_INET AF_INET6",
+        }
+        for key, value in expected.items():
+            with self.subTest(property=key):
+                self.assertEqual(configured.get(key), value)
+
+
 if __name__ == "__main__":
     unittest.main()
