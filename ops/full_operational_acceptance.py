@@ -229,10 +229,18 @@ def run_operational_acceptance(
         }
         if any(not path.is_absolute() for path in configured_paths.values()):
             raise ValueError("launch storage and backup paths must all be absolute")
+        readiness_environment = dict(environment)
+        readiness_environment.update({
+            "RF983_DATA_DIR": str(data_dir),
+            "RF983_MEDIA_ROOT": str(media_root),
+            "RF983_AUTOMATION_DB": str(database_path),
+            "RF983_BACKUP_DIR": str(state_backup_dir),
+            "RF983_MEDIA_BACKUP_DIR": str(media_backup_dir),
+        })
         readiness = readiness_fn(
             env_file=environment.get("RF983_ENV_FILE", "/etc/rf983/rf983.env"),
             require_running=True,
-            process_env=environment,
+            process_env=readiness_environment,
             icecast_config=environment.get("RF983_ICECAST_CONFIG", "/etc/icecast2/icecast.xml"),
             audit_storage=True,
             storage_paths={
