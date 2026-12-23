@@ -31,12 +31,17 @@ def _timestamp(value: str, field: str) -> datetime:
 
 def _root(path: str | Path) -> Path:
     raw = Path(path).expanduser()
-    if raw.is_symlink():
+    if any(part.is_symlink() for part in (raw, *raw.parents)):
         raise ValueError("evidence_root_symlink")
-    resolved = raw.resolve(strict=True)
-    if not resolved.is_dir():
+    try:
+        info = raw.lstat()
+    except OSError as exc:
+        raise ValueError("evidence_root_unavailable") from exc
+    if not stat.S_ISDIR(info.st_mode):
         raise ValueError("evidence_root_not_directory")
-    return resolved
+    if (hasattr(os, "geteuid") and info.st_uid != os.geteuid()) or info.st_mode & 0o077:
+        raise ValueError("evidence_root_permissions_unsafe")
+    return raw.resolve(strict=True)
 
 
 def _safe_file(root: Path, reference: str, limit: int, include_bytes: bool = False):
@@ -54,6 +59,15 @@ def _safe_file(root: Path, reference: str, limit: int, include_bytes: bool = Fal
             raise ValueError("evidence_file_missing") from exc
         if stat.S_ISLNK(info.st_mode):
             raise ValueError("evidence_symlink_forbidden")
+        if part != rel.parts[-1]:
+            if not stat.S_ISDIR(info.st_mode):
+                raise ValueError("evidence_path_component_not_directory")
+            if (hasattr(os, "geteuid") and info.st_uid != os.geteuid()) or info.st_mode & 0o077:
+                raise ValueError("evidence_directory_permissions_unsafe")
+        elif not stat.S_ISREG(info.st_mode):
+            raise ValueError("evidence_not_regular_file")
+        elif (hasattr(os, "geteuid") and info.st_uid != os.geteuid()) or info.st_mode & 0o077 or info.st_nlink != 1:
+            raise ValueError("evidence_file_permissions_unsafe")
     flags = os.O_RDONLY
     if hasattr(os, "O_NOFOLLOW"):
         flags |= os.O_NOFOLLOW
@@ -65,6 +79,9 @@ def _safe_file(root: Path, reference: str, limit: int, include_bytes: bool = Fal
         before = os.fstat(fd)
         if not stat.S_ISREG(before.st_mode):
             raise ValueError("evidence_not_regular_file")
+        if ((hasattr(os, "geteuid") and before.st_uid != os.geteuid())
+                or before.st_mode & 0o077 or before.st_nlink != 1):
+            raise ValueError("evidence_file_permissions_unsafe")
         if before.st_size <= 0 or before.st_size > limit:
             raise ValueError("evidence_size_out_of_bounds")
         digest = hashlib.sha256()
