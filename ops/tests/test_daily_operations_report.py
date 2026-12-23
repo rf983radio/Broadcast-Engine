@@ -23,6 +23,9 @@ class DailyOperationsReportTests(unittest.TestCase):
             db.executescript("""
                 CREATE TABLE programmes(id TEXT,title TEXT,start_at TEXT,end_at TEXT,timezone TEXT,enabled INTEGER);
                 CREATE TABLE news(id TEXT,title TEXT,media_path TEXT,language TEXT,start_at TEXT,duration_seconds INTEGER,enabled INTEGER);
+                CREATE TABLE content_assets(asset_id TEXT PRIMARY KEY,media_path TEXT);
+                CREATE TABLE news_sources(source_id TEXT PRIMARY KEY,identity_verified INTEGER,enabled INTEGER,reuse_basis TEXT,review_expires_at TEXT);
+                CREATE TABLE news_items(news_id TEXT PRIMARY KEY,headline_ml TEXT,source_published_at TEXT,retrieved_at TEXT,editorial_status TEXT,editor TEXT,editorially_verified_at TEXT,audio_reviewed INTEGER,audio_reviewer TEXT,scheduled_start TEXT,scheduled_end TEXT,expires_at TEXT,asset_id TEXT,source_id TEXT);
             """)
     def tearDown(self):
         self.temp.cleanup()
@@ -33,11 +36,22 @@ class DailyOperationsReportTests(unittest.TestCase):
         with sqlite3.connect(self.db) as db:
             db.execute("INSERT INTO news VALUES(?,?,?,?,?,?,1)", row)
 
+    def add_approved_news(self, news_id="n1", start="2026-12-23T08:30:00+05:30", end="2026-12-23T08:35:00+05:30", headline="വാർത്ത", media_path="news.mp3"):
+        with sqlite3.connect(self.db) as db:
+            db.execute("INSERT OR REPLACE INTO content_assets VALUES(?,?)", ("asset-" + news_id, media_path))
+            db.execute("INSERT OR REPLACE INTO news_sources VALUES(?,1,1,?,?)",
+                       ("source-" + news_id, "documented permission basis", "2027-01-01T00:00:00+00:00"))
+            db.execute("INSERT OR REPLACE INTO news_items VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                       (news_id, headline, "2026-12-23T02:45:00+00:00", "2026-12-23T02:50:00+00:00",
+                        "approved", "editor-one", "2026-12-23T02:55:00+00:00", 1, "audio-reviewer-two",
+                        start, end, "2026-12-24T00:00:00+00:00", "asset-" + news_id, "source-" + news_id))
+
     def test_clean_schedule_passes(self):
         self.add_programme(("p1", "Morning", "2026-12-23T08:00:00+05:30",
                             "2026-12-23T09:00:00+05:30", "Asia/Kolkata"))
         self.add_news(("n1", "വാർത്ത", "news.mp3", "ml",
                        "2026-12-23T08:30:00+05:30", 300))
+        self.add_approved_news()
         report = audit_schedule(self.db, self.media, "2026-12-22T12:00:00+00:00")
         self.assertTrue(report["ok"])
         self.assertEqual(report["enabled_news_items"], 1)
@@ -118,6 +132,52 @@ class DailyOperationsReportTests(unittest.TestCase):
         with sqlite3.connect(self.db) as db:
             db.execute("DROP TABLE news")
         self.assertFalse(audit_schedule(self.db, self.media)["ok"])
+
+    def test_operational_news_start_must_match_approved_window(self):
+        self.add_news(("n1", "വാർത്ത", "news.mp3", "ml",
+                       "2026-12-23T09:00:00+05:30", 300))
+        self.add_approved_news()
+        report = audit_schedule(self.db, self.media, "2026-12-23T03:00:00+00:00")
+        self.assertFalse(report["ok"])
+        self.assertIn("operational_news_start_differs_from_approved_window",
+                      [item["reason"] for item in report["failures"]])
+
+    def test_operational_news_duration_must_match_approved_window(self):
+        self.add_news(("n1", "വാർത്ത", "news.mp3", "ml",
+                       "2026-12-23T08:30:00+05:30", 600))
+        self.add_approved_news()
+        report = audit_schedule(self.db, self.media, "2026-12-23T03:00:00+00:00")
+        self.assertFalse(report["ok"])
+        self.assertIn("operational_news_duration_differs_from_approved_window",
+                      [item["reason"] for item in report["failures"]])
+
+    def test_missing_governance_approval_blocks_enabled_news(self):
+        self.add_news(("n1", "വാർത്ത", "news.mp3", "ml",
+                       "2026-12-23T08:30:00+05:30", 300))
+        report = audit_schedule(self.db, self.media, "2026-12-23T03:00:00+00:00")
+        self.assertFalse(report["ok"])
+        self.assertIn("news_governance_approval_missing",
+                      [item["reason"] for item in report["failures"]])
+
+    def test_unreviewed_audio_blocks_enabled_news(self):
+        self.add_news(("n1", "വാർത്ത", "news.mp3", "ml",
+                       "2026-12-23T08:30:00+05:30", 300))
+        self.add_approved_news()
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE news_items SET audio_reviewed=0 WHERE news_id='n1'")
+        report = audit_schedule(self.db, self.media, "2026-12-23T03:00:00+00:00")
+        self.assertFalse(report["ok"])
+        self.assertIn("news_human_audio_review_missing",
+                      [item["reason"] for item in report["failures"]])
+
+    def test_reviewed_headline_must_match_public_schedule_title(self):
+        self.add_news(("n1", "വാർത്ത പുതിയത്", "news.mp3", "ml",
+                       "2026-12-23T08:30:00+05:30", 300))
+        self.add_approved_news()
+        report = audit_schedule(self.db, self.media, "2026-12-23T03:00:00+00:00")
+        self.assertFalse(report["ok"])
+        self.assertIn("operational_news_headline_differs_from_reviewed_headline",
+                      [item["reason"] for item in report["failures"]])
 
     def test_read_only_audit_does_not_change_database(self):
         before = self.db.stat().st_mtime_ns
