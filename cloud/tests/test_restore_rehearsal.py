@@ -198,6 +198,14 @@ class RestoreRehearsalTests(unittest.TestCase):
                     stage_restore(backup, target)
             self.assertFalse(target.exists())
 
+
+    def test_rejects_corrupt_gzip_archive_without_traceback(self):
+        with tempfile.TemporaryDirectory() as folder:
+            archive = Path(folder) / "corrupt.tar.gz"
+            archive.write_bytes(b"not-a-gzip-stream")
+            with self.assertRaisesRegex(BackupError, "damaged"):
+                inspect_archive(archive)
+
     def test_rejects_archive_missing_required_data_roots(self):
         with tempfile.TemporaryDirectory() as folder:
             archive = Path(folder) / "incomplete.tar.gz"
