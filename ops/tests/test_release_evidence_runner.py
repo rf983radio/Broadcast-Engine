@@ -293,7 +293,7 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                 result = run_release_checks(stream_url="https://radio.rf983.in/stream", media_root=media,
                     output_dir=output, audio_seconds=3600, env=_release_env(root))
             self.assertTrue(result["ok"]); self.assertEqual(call.call_count, 10)
-            self.assertEqual(len(result["steps"]), 8)
+            self.assertEqual(len(result["steps"]), 9)
             self.assertTrue(Path(result["decision_report"]).is_file())
             manifest = json.loads(Path(result["integrity_manifest"]).read_text())
             self.assertEqual(manifest["decision"], "GO")
