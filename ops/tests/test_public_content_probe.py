@@ -65,6 +65,48 @@ def news_feed_for_window(start, end):
 
 
 class PublicContentProbeTests(unittest.TestCase):
+    def test_duplicate_json_keys_in_public_feeds_fail_closed(self):
+        now = datetime(2026, 12, 22, tzinfo=timezone.utc)
+        duplicate_documents = (
+            b'{"items": [], "items": [], "range": {"from": "2026-12-22T00:00:00+00:00", "to": "2026-12-29T00:00:00+00:00"}}',
+            b'{"items": [{"id":"one","id":"two"}], "range": {"from":"2026-12-22T00:00:00+00:00","to":"2026-12-29T00:00:00+00:00"}}',
+            b'{"items": [{"id":"one","kind":"news","title":"Bulletin","start_at":"2026-12-22T00:00:00+05:30","end_at":"2026-12-22T00:10:00+05:30","timezone":"Asia/Kolkata","language":"ml","language":"en"}], "range":{"from":"2026-12-22T00:00:00+00:00","to":"2026-12-29T00:00:00+00:00"}}',
+        )
+        for document in duplicate_documents:
+            with self.subTest(document=document):
+                opener = FakeOpener([
+                    FakeResponse(document),
+                    FakeResponse(news_feed_for_window(now, now + timedelta(days=7))),
+                ])
+                report = probe_public_content(
+                    "https://radio.rf983.in", opener_factory=lambda: opener, now=now,
+                )
+                schedule_json = next(
+                    item for item in report["checks"]
+                    if item["name"] == "public_schedule_json"
+                )
+                self.assertFalse(schedule_json["ok"])
+                self.assertIn("duplicate", schedule_json["detail"])
+                self.assertFalse(report["ok"])
+
+    def test_duplicate_news_json_key_fails_closed_without_echoing_feed(self):
+        now = datetime(2026, 12, 22, tzinfo=timezone.utc)
+        duplicate_news = b'{"items": [], "range": {"from":"2026-12-22T00:00:00+00:00","to":"2026-12-29T00:00:00+00:00"}, "range":{"from":"2026-12-22T00:00:00+00:00","to":"2026-12-29T00:00:00+00:00"}}'
+        opener = FakeOpener([
+            FakeResponse(feed("programme")),
+            FakeResponse(duplicate_news),
+        ])
+        report = probe_public_content(
+            "https://radio.rf983.in", opener_factory=lambda: opener, now=now,
+        )
+        news_json = next(
+            item for item in report["checks"]
+            if item["name"] == "public_malayalam_news_json"
+        )
+        self.assertFalse(news_json["ok"])
+        self.assertNotIn("2026-12-22", str(report))
+        self.assertFalse(report["ok"])
+
     def test_both_public_feeds_pass_and_use_read_only_get(self):
         now = datetime(2026, 12, 22, tzinfo=timezone.utc)
         opener = FakeOpener([
