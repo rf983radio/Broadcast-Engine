@@ -2,6 +2,7 @@ import json
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -45,9 +46,9 @@ class AudioToolchainSmokeTests(unittest.TestCase):
         self.assertIn("ffprobe", self.commands[1][0])
 
     def test_missing_ffmpeg_fails_closed(self):
-        report = run_smoke(ffmpeg=None, ffprobe="ffprobe", run=self.run_ok,
-                           temp_directory=lambda **options: self.temp,
-                           )
+        with patch("audio_toolchain_smoke.shutil.which", return_value=None):
+            report = run_smoke(ffmpeg=None, ffprobe="ffprobe", run=self.run_ok,
+                               temp_directory=lambda **options: self.temp)
         self.assertFalse(report["ok"])
         self.assertIn("ffmpeg_available", {item["name"] for item in report["checks"]})
 
@@ -64,7 +65,8 @@ class AudioToolchainSmokeTests(unittest.TestCase):
             return Mock(returncode=0, stdout="", stderr="")
         report = self.smoke(runner=empty)
         self.assertFalse(report["ok"])
-        self.assertEqual(len(report["commands"]) if "commands" in report else 1, 1)
+        self.assertEqual(report["checks"][-1]["name"], "mp3_encode_roundtrip")
+        self.assertFalse(report["checks"][-1]["ok"])
 
     def test_probe_rejects_wrong_codec(self):
         def wrong_codec(args, **kwargs):
