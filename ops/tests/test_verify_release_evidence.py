@@ -167,7 +167,7 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
             directory = self._bundle(Path(tmp))
             decision = json.loads((directory / "decision.json").read_text())
             self._rewrite_decision(directory, decision, gate_code=2)
-            with self.assertRaisesRegex(EvidenceError, "exactly nine"):
+            with self.assertRaisesRegex(EvidenceError, "GO decision"):
                 verify_bundle(directory)
 
     def test_rejects_go_decision_with_missing_required_check(self):
