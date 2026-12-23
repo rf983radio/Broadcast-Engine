@@ -148,8 +148,10 @@ class MediaValidationTests(unittest.TestCase):
             inspect_media(self.media, full_decode=True, decode_timeout=7201)
         with self.assertRaises(ValueError):
             inspect_media(self.media, expected_duration_seconds=0)
-        with self.assertRaises(ValueError):
-            inspect_media(self.media, duration_tolerance_seconds=0)
+        self.assertTrue(inspect_media(
+            self.media, duration_tolerance_seconds=0,
+            expected_duration_seconds=123.456,
+        )["ok"])
 
 
 if __name__ == "__main__":
