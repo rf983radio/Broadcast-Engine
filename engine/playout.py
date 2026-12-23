@@ -185,29 +185,61 @@ def write_encoder_chunk(encoder, chunk: bytes, *, stall_timeout: float = 30.0,
 
 
 class ProcessLock:
-    """Linux advisory lock: refuse a second publisher on the same host."""
+    """Secure Linux advisory lock: refuse a second publisher on the same host.
+
+    The lock must live in an RF983-owned, non-group/world-writable directory.
+    Open the final component without following symlinks, then verify and
+    privatize the inode before acquiring the lock.
+    """
     def __init__(self, path: Path):
         self.path = path
         self.handle = None
 
     def __enter__(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.handle = self.path.open("a+")
+        if self.path.parent.is_symlink():
+            raise RuntimeError("RF983 playout lock directory must not be a symlink")
+        parent = self.path.parent.stat()
+        if (not self.path.parent.is_dir()
+                or parent.st_uid != os.geteuid()
+                or parent.st_mode & 0o022):
+            raise RuntimeError(
+                "RF983 playout lock directory must be operator-owned and not group/world-writable"
+            )
+
+        flags = os.O_CREAT | os.O_RDWR | os.O_CLOEXEC | os.O_NOFOLLOW
+        fd = os.open(self.path, flags, 0o600)
         try:
-            fcntl.flock(self.handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            self.handle.close()
-            raise RuntimeError("another RF983 playout process already holds the lock")
-        self.handle.seek(0)
-        self.handle.truncate()
-        self.handle.write(str(os.getpid()))
-        self.handle.flush()
-        return self
+            info = os.fstat(fd)
+            if (not __import__("stat").S_ISREG(info.st_mode)
+                    or info.st_uid != os.geteuid()
+                    or info.st_nlink != 1):
+                raise RuntimeError(
+                    "RF983 playout lock must be a singly-linked regular file owned by the operator"
+                )
+            os.fchmod(fd, 0o600)
+            handle = os.fdopen(fd, "a+", encoding="ascii")
+            fd = -1
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                handle.close()
+                raise RuntimeError("another RF983 playout process already holds the lock")
+            handle.seek(0)
+            handle.truncate()
+            handle.write(str(os.getpid()))
+            handle.flush()
+            self.handle = handle
+            return self
+        finally:
+            if fd >= 0:
+                os.close(fd)
 
     def __exit__(self, *_exc):
         if self.handle:
             fcntl.flock(self.handle.fileno(), fcntl.LOCK_UN)
             self.handle.close()
+            self.handle = None
 
 
 def _watchdog_sleep(seconds: float, watchdog: SystemdWatchdog) -> None:
