@@ -24,7 +24,7 @@ def _section():
         "decision": "GO",
         "summary": {"passed": 1, "failed": 0, "total": 1},
         "checked_at": (NOW - timedelta(minutes=5)).isoformat(),
-        "checks": [{"name": "matrix_check", "ok": True}],
+        "checks": [{"name": "matrix_check", "ok": True, "detail": "matrix fixture passed"}],
     }
 
 
@@ -58,6 +58,8 @@ class LaunchDaySkipMarkerMatrixTests(unittest.TestCase):
             with self.subTest(section=section_name):
                 report = _report()
                 report[section_name]["skipped"] = True
+                report[section_name]["ok"] = False
+                report[section_name]["decision"] = "NO_GO"
                 for check in report["checks"]:
                     if check["name"] == check_name:
                         check["ok"] = False
