@@ -39,6 +39,18 @@ class ProductionGateTests(unittest.TestCase):
             "content_governance": {"ok": True, "checked_at": stamp, "territory": "IN",
                                    "checked": 12, "failures": [],
                                    "checked_assets": [{"asset_id": str(i), "reason_codes": []} for i in range(12)]},
+            "part5": {"ok": True, "part5_ready": True, "broadcast_authorized": False,
+                      "checked_at": stamp, "territory": "IN",
+                      "decision": "PART5_CHECKS_PASSED_REQUIRES_WHOLE_PROJECT_APPROVAL",
+                      "checks": {
+                          name: {"ok": True} for name in (
+                              "runtime_media_rights_gate", "runtime_content_governance_gate",
+                              "runtime_media_probe_gate", "runtime_registry_path", "runtime_media_root",
+                              "runtime_territory", "station_media_rights_audit",
+                              "part5_catalogue_preflight", "content_evidence_provenance",
+                              "rights_news_expiry_watch",
+                          )
+                      }},
         }
 
     def evaluate(self, **kwargs):
@@ -48,8 +60,26 @@ class ProductionGateTests(unittest.TestCase):
         result = self.evaluate()
         self.assertEqual(result["decision"], "GO")
         self.assertTrue(result["ok"])
-        self.assertEqual(len(result["checks"]), 8)
+        self.assertEqual(len(result["checks"]), 9)
         self.assertEqual(result["checks"][6]["name"], "public_audio_decode")
+        self.assertEqual(result["checks"][8]["name"], "part5_content_evidence_clearance")
+
+    def test_part5_provenance_must_be_fresh_and_never_authorize_broadcast(self):
+        self.evidence["part5"]["checked_at"] = "2026-12-18T12:00:00+00:00"
+        self.assertFalse(self.evaluate()["checks"][8]["ok"])
+        self.evidence["part5"]["checked_at"] = self.now.isoformat()
+        self.evidence["part5"]["broadcast_authorized"] = True
+        self.assertFalse(self.evaluate()["checks"][8]["ok"])
+        self.evidence["part5"]["broadcast_authorized"] = False
+        self.evidence["part5"]["checks"]["content_evidence_provenance"]["ok"] = False
+        self.assertFalse(self.evaluate()["checks"][8]["ok"])
+
+    def test_part5_provenance_requires_exact_complete_checks_and_territory(self):
+        self.evidence["part5"]["checks"].pop("content_evidence_provenance")
+        self.assertFalse(self.evaluate()["checks"][8]["ok"])
+        self.evidence["part5"]["checks"]["content_evidence_provenance"] = {"ok": True}
+        self.evidence["part5"]["territory"] = "US"
+        self.assertFalse(self.evaluate()["checks"][8]["ok"])
 
     def test_missing_public_listener_evidence_fails_closed(self):
         self.evidence["host"]["checks"][0]["ok"] = False
@@ -131,7 +161,7 @@ class ProductionGateTests(unittest.TestCase):
     def test_missing_content_governance_evidence_fails_closed(self):
         missing = dict(self.evidence)
         del missing["content_governance"]
-        with self.assertRaisesRegex(ValueError, "all eight evidence reports"):
+        with self.assertRaisesRegex(ValueError, "all nine evidence reports"):
             evaluate_evidence(missing, now=self.now)
 
     def test_content_governance_requires_fresh_complete_matching_catalogue(self):
