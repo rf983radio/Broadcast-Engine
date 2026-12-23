@@ -92,7 +92,10 @@ def validate_launch_report(
         raise ValueError("maximum evidence age must be between 60 and 86400 seconds")
     if isinstance(future_skew_seconds, bool) or not isinstance(future_skew_seconds, int) or not 0 <= future_skew_seconds <= 300:
         raise ValueError("future clock tolerance must be between 0 and 300 seconds")
-    if not isinstance(report, dict) or report.get("schema_version") != 2:
+    if not isinstance(report, dict):
+        raise ValueError("launch acceptance report schema is unsupported")
+    schema_version = report.get("schema_version")
+    if isinstance(schema_version, bool) or not isinstance(schema_version, int) or schema_version != 2:
         raise ValueError("launch acceptance report schema is unsupported")
     generated = _timestamp(report.get("generated_at"))
     current = now or datetime.now(timezone.utc)
