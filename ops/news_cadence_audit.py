@@ -189,12 +189,16 @@ def run_audit(database: str | Path, start_at: str, end_at: str,
               station_timezone: str = STATION_TIMEZONE) -> dict:
     """Read enabled news rows read-only and reject a replaced or changing database."""
     path = Path(database).expanduser().absolute()
-    before = _database_fingerprint(path)
-    if before is None:
-        return {
-            "ok": False, "decision": "NO_GO",
-            "error": "automation_database_unavailable_or_not_regular",
-        }
+    try:
+        initial_info = path.lstat()
+    except OSError:
+        return {"ok": False, "decision": "NO_GO", "error": "automation_database_unavailable"}
+    if not stat.S_ISREG(initial_info.st_mode):
+        return {"ok": False, "decision": "NO_GO", "error": "automation_database_must_be_regular_file"}
+    before = (
+        initial_info.st_dev, initial_info.st_ino, initial_info.st_size,
+        initial_info.st_mtime_ns, initial_info.st_ctime_ns,
+    )
 
     uri = "file:" + quote(str(path), safe="/") + "?mode=ro"
     schema_valid = False
