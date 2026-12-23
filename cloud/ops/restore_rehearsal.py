@@ -161,6 +161,11 @@ def inspect_archive(archive: Path) -> tuple[list[tarfile.TarInfo], int, int]:
                 raw_name = member.name
                 if not raw_name or "\\" in raw_name:
                     raise BackupError("Nextcloud archive contains an invalid path.")
+                raw_parts = raw_name.rstrip("/").split("/")
+                if any(part in ("", ".", "..") or ":" in part or
+                       any(ord(char) < 32 or ord(char) == 127 for char in part)
+                       for part in raw_parts):
+                    raise BackupError("Nextcloud archive contains an invalid path component.")
                 path = PurePosixPath(raw_name)
                 if path.is_absolute() or any(part in ("", ".", "..") for part in path.parts):
                     raise BackupError("Nextcloud archive contains an absolute or traversing path.")
