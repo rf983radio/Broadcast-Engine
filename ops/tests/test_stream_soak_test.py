@@ -93,6 +93,17 @@ class StreamSoakTests(unittest.TestCase):
                 opener=lambda request, timeout: FakeResponse("application/json"),
                 clock=Clock(), min_kbit_s=0.01,
             )
+ 
+    def test_malformed_audio_media_types_are_rejected(self):
+        for media_type in ("audio/", "audio /mpeg", "/mpeg", "audio/mpeg junk",
+                           "audio/mpeg\\ntext", "audio\\\\/mpeg"):
+            with self.subTest(media_type=media_type):
+                with self.assertRaisesRegex(ValueError, "Content-Type"):
+                    measure_stream(
+                        "https://stream.example/live", 1, 5,
+                        opener=lambda request, timeout: FakeResponse(media_type),
+                        clock=Clock(), min_kbit_s=0.01,
+                    )
 
     def test_redirect_result_must_remain_credential_free_standard_https(self):
         targets = (
