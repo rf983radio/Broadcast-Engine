@@ -10,7 +10,6 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 IST = ZoneInfo("Asia/Kolkata")
-UTC = ZoneInfo("UTC")
 
 
 class NewsSlotAuditError(ValueError):
@@ -53,7 +52,6 @@ def audit_news_rows(rows: list[dict], start: datetime, end: datetime) -> dict:
     off_cadence = []
     disabled = []
     invalid = []
-    normalized = []
 
     for row in rows:
         try:
@@ -72,7 +70,6 @@ def audit_news_rows(rows: list[dict], start: datetime, end: datetime) -> dict:
                 "language": language,
                 "enabled": bool(row["enabled"]),
             }
-            normalized.append(item)
             if not item["enabled"]:
                 disabled.append(item)
                 continue
@@ -113,7 +110,7 @@ def audit_news_rows(rows: list[dict], start: datetime, end: datetime) -> dict:
         "timezone": "Asia/Kolkata",
         "slot_interval_minutes": 30,
         "window_start_ist": slots[0].isoformat(),
-        "window_end_exclusive_ist": slots[-1].isoformat(),
+        "window_end_exclusive_ist": end.astimezone(IST).isoformat(),
         "expected_slot_count": len(slots),
         "audited_enabled_bulletins": sum(len(v) for v in grouped.values()) + len(off_cadence),
         "audit_pass": passed,
