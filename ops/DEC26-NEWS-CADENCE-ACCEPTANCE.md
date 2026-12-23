@@ -15,9 +15,9 @@ python3 ops/news_cadence_audit.py \
   --to 2026-12-27T00:00:00+05:30
 ```
 
-The interval is half-open: the `--from` instant is included and `--to` is excluded. Both boundaries must align to :00 or :30 in `Asia/Kolkata`. The audit requires exactly one enabled Malayalam bulletin at every expected slot. Missing slots, duplicate slots, off-grid bulletins, non-Malayalam records, invalid timestamps/durations, or bulletins longer than 30 minutes produce NO-GO.
+The interval is half-open: the `--from` instant is included and `--to` is excluded. Both boundaries must align to :00 or :30 in `Asia/Kolkata`. The audit requires exactly one enabled Malayalam bulletin at every expected slot. Missing slots, duplicate slots, duplicate or invalid bulletin IDs, invalid enabled flags, off-grid bulletins, non-Malayalam records, invalid timestamps/durations, or bulletins longer than 30 minutes produce NO-GO.
 
-The database is opened in SQLite read-only mode. The tool does not initialise tables, write evidence, edit schedules, or touch playout. Its JSON output contains schedule IDs and timing metadata, not media paths.
+The database is opened in SQLite read-only mode. Its file identity, size and change timestamps are checked before and after the read; if the database is replaced or changes during the audit, the result is NO-GO. A missing, symlinked or non-regular database is rejected. The tool does not initialise tables, write evidence, edit schedules, or touch playout. Its JSON output contains schedule IDs and timing metadata, not media paths.
 
 ## Example for launch night
 
