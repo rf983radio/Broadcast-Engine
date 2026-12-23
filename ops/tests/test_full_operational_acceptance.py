@@ -96,6 +96,26 @@ class FullOperationalAcceptanceTests(unittest.TestCase):
         self.assertFalse(json.loads(evidence.read_text())["ok"])
 
 
+    def test_clock_audit_malformed_success_fails_closed(self):
+        result = self.run_gate(clock_sync_fn=lambda: {"schema_version": 1, "ok": True, "checks": []})
+        self.assertEqual(result["decision"], "NO_GO")
+        self.assertEqual(self.release.call_count, 0)
+        check = next(x for x in result["checks"] if x["name"] == "host_clock_synchronization")
+        self.assertFalse(check["ok"])
+
+    def test_non_finite_watchdog_evidence_fails_closed(self):
+        invalid = dict(self.watchdog_status)
+        invalid["age_seconds"] = float("nan")
+        result = self.run_gate(watchdog_status_fn=lambda **kwargs: invalid)
+        self.assertEqual(result["decision"], "NO_GO")
+        self.assertEqual(self.release.call_count, 0)
+        check = next(x for x in result["checks"] if x["name"] == "public_audio_watchdog_health")
+        self.assertFalse(check["ok"])
+        evidence = Path(result["evidence_directory"]) / "public-audio-watchdog.json"
+        safe = json.loads(evidence.read_text())
+        self.assertIsNone(safe["age_seconds"])
+        self.assertEqual(safe["completed_checks"], 4)
+
     def test_clock_audit_exception_fails_closed_without_leaking_details(self):
         def broken():
             raise RuntimeError("private host details")
