@@ -17,26 +17,20 @@ class OperationalAcceptanceEvidenceTests(unittest.TestCase):
             payload = {"name": name, "ok": True}
             if name == "runtime_rights_acceptance":
                 payload = {"schema_version": 1, "ok": True, "checks": []}
+            elif name == "host_clock_sync":
+                payload = {
+                    "schema_version": 1, "ok": True,
+                    "checks": [{"name": "system_clock_synchronized", "ok": True}],
+                }
+            elif name == "public_audio_watchdog":
+                payload = {
+                    "available": True, "stale": False, "state": "healthy",
+                    "age_seconds": 12, "completed_checks": 4,
+                    "audio_decoded": True, "silence_checked": True, "decoded_seconds": 8,
+                }
             path.write_text(json.dumps(payload), encoding="utf-8")
             if os.name == "posix":
                 path.chmod(0o600)
-            raw = path.read_bytes()
-            manifest.append({"name": name, "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()})
-        clock = self.root / "host-clock-sync.json"
-        clock.write_text(json.dumps({
-            "schema_version": 1, "ok": True,
-            "checks": [{"name": "system_clock_synchronized", "ok": True}],
-        }), encoding="utf-8")
-        watchdog = self.root / "public-audio-watchdog.json"
-        watchdog.write_text(json.dumps({
-            "available": True, "stale": False, "state": "healthy",
-            "age_seconds": 12, "completed_checks": 4,
-            "audio_decoded": True, "silence_checked": True, "decoded_seconds": 8,
-        }), encoding="utf-8")
-        if os.name == "posix":
-            clock.chmod(0o600)
-            watchdog.chmod(0o600)
-        for name, path in (("host_clock_sync", clock), ("public_audio_watchdog", watchdog)):
             raw = path.read_bytes()
             manifest.append({"name": name, "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()})
         self.report = {
