@@ -109,8 +109,7 @@ if [[ -e "$AUDIT_PATH" || -L "$AUDIT_PATH" ]]; then
     echo "BLOCKED: Control API audit file permissions or size are unsafe." >&2
     exit 1
   fi
-  cp -- "$AUDIT_PATH" "$BACKUP_TMP/control-api-audit.jsonl"
-  chmod 600 "$BACKUP_TMP/control-api-audit.jsonl"
+  python3 "$ROOT/cloud/ops/snapshot_audit.py" "$AUDIT_PATH" "$BACKUP_TMP/control-api-audit.jsonl"
   CHECKSUM_FILES+=(control-api-audit.jsonl)
 fi
 (
