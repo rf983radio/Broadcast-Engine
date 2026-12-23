@@ -43,6 +43,16 @@ python3 ops/content_governance_preflight.py \
 
 Do not set the production flag to 1 until the catalogue has been populated and each enabled item has been individually reviewed and approved. The example defaults to 0; that is intentionally not a production-ready setting.
 
+## Verify the installed audio toolchain
+
+Before configuring the publisher, run the isolated FFmpeg round-trip check on the target host:
+
+```sh
+python3 ops/audio_toolchain_smoke.py --json
+```
+
+This generates a one-second synthetic tone in a temporary directory, encodes it with the installed `libmp3lame` encoder, and independently probes the resulting MP3 with `ffprobe`. The temporary file is removed automatically. A failure means the host toolchain is not ready; do not treat the presence of an encoder name in FFmpeg's capability list as proof that MP3 output works. This is a local toolchain check only: it does not contact Icecast, verify a public listener, or replace the actual-media decode and public-stream evidence below.
+
 ## Collect evidence on the target host
 
 Run each underlying check against the same deployment and media snapshot. Keep the original reports private because they may contain internal paths or operational details.
