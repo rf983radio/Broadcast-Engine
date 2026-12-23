@@ -19,5 +19,5 @@ ProtectHome=true
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
-ReadWritePaths=/run/rf983-cloud
+ReadWritePaths=-/run/rf983-cloud
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
