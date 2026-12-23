@@ -39,6 +39,12 @@ from watchdog_status import read_status as read_watchdog_status
 STATE_NAME = re.compile(r"^rf983-backup-\d{8}T\d{12}Z\.zip$")
 MEDIA_NAME = re.compile(r"^rf983-media-\d{8}T\d{12}Z\.tar$")
 MAX_API_BYTES = 1024 * 1024
+CLOCK_EVIDENCE_MAX_AGE_SECONDS = 30
+CLOCK_EVIDENCE_MAX_FUTURE_SKEW_SECONDS = 5
+CLOCK_CHECKS_BY_SOURCE = {
+    "timedatectl": {"system_clock_synchronized"},
+    "chrony": {"chrony_leap_status", "chrony_clock_offset"},
+}
 
 
 def _reject_symlink_components(path: Path, label: str) -> None:
@@ -183,17 +189,40 @@ def run_operational_acceptance(
     try:
         clock_report = clock_sync_fn()
         clock_checks = clock_report.get("checks") if isinstance(clock_report, dict) else None
+        source = clock_report.get("source") if isinstance(clock_report, dict) else None
+        generated_at = clock_report.get("generated_at") if isinstance(clock_report, dict) else None
         if (
             not isinstance(clock_report, dict)
             or clock_report.get("schema_version") != 1
             or not isinstance(clock_report.get("ok"), bool)
+            or source not in CLOCK_CHECKS_BY_SOURCE
+            or not isinstance(generated_at, str)
             or not isinstance(clock_checks, list)
             or not clock_checks
-            or any(not isinstance(item, dict) or not isinstance(item.get("ok"), bool)
-                   for item in clock_checks)
+            or any(
+                not isinstance(item, dict)
+                or not isinstance(item.get("name"), str)
+                or not item["name"]
+                or not isinstance(item.get("ok"), bool)
+                for item in clock_checks
+            )
+            or {item["name"] for item in clock_checks} != CLOCK_CHECKS_BY_SOURCE[source]
+            or len({item["name"] for item in clock_checks}) != len(clock_checks)
             or clock_report["ok"] is not all(item["ok"] for item in clock_checks)
         ):
             raise ValueError("clock synchronization audit returned an invalid report")
+        try:
+            clock_timestamp = datetime.fromisoformat(generated_at.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("clock synchronization evidence timestamp is invalid") from exc
+        if clock_timestamp.tzinfo is None or clock_timestamp.utcoffset() is None:
+            raise ValueError("clock synchronization evidence timestamp must include a timezone")
+        clock_age = (datetime.now(timezone.utc) - clock_timestamp.astimezone(timezone.utc)).total_seconds()
+        if (
+            clock_age < -CLOCK_EVIDENCE_MAX_FUTURE_SKEW_SECONDS
+            or clock_age > CLOCK_EVIDENCE_MAX_AGE_SECONDS
+        ):
+            raise ValueError("clock synchronization evidence is stale or future-dated")
     except Exception as exc:
         clock_report = {
             "schema_version": 1, "ok": False,
@@ -205,6 +234,8 @@ def run_operational_acceptance(
     clock_ok = (
         clock_report.get("schema_version") == 1
         and clock_report.get("ok") is True
+        and clock_report.get("source") in CLOCK_CHECKS_BY_SOURCE
+        and isinstance(clock_report.get("generated_at"), str)
         and isinstance(clock_report.get("checks"), list)
         and bool(clock_report["checks"])
         and all(isinstance(item, dict) and item.get("ok") is True
