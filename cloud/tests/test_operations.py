@@ -53,6 +53,63 @@ MYSQL_ROOT_PASSWORD=unique-root-secret
             errors = validate(env, run_compose=False)
         self.assertEqual(errors, [])
 
+
+    def test_env_file_symlink_is_blocked(self):
+        if os.name == "nt":
+            self.skipTest("POSIX symlink permissions differ on Windows")
+        with tempfile.TemporaryDirectory() as folder:
+            target = self.write_env(folder, """MYSQL_DATABASE=rf983_cloud
+MYSQL_USER=rf983_cloud
+MYSQL_PASSWORD=unique-user-secret
+MYSQL_ROOT_PASSWORD=unique-root-secret
+""")
+            link = Path(folder) / "linked.env"
+            link.symlink_to(target)
+            errors = validate(link, run_compose=False)
+        self.assertTrue(any("regular file" in item for item in errors))
+
+    def test_env_file_hard_link_is_blocked(self):
+        if os.name == "nt":
+            self.skipTest("POSIX hard-link semantics differ on Windows")
+        with tempfile.TemporaryDirectory() as folder:
+            env = self.write_env(folder, """MYSQL_DATABASE=rf983_cloud
+MYSQL_USER=rf983_cloud
+MYSQL_PASSWORD=unique-user-secret
+MYSQL_ROOT_PASSWORD=unique-root-secret
+""")
+            linked = Path(folder) / "linked.env"
+            os.link(env, linked)
+            errors = validate(env, run_compose=False)
+        self.assertTrue(any("hard links" in item for item in errors))
+
+    def test_production_images_require_sha256_digests(self):
+        from cloud.ops.preflight import validate_production_images
+        document = {"services": {
+            "database": {"image": "mariadb:11.4"},
+            "redis": {"image": "redis@sha256:" + "a" * 64},
+            "nextcloud": {"image": "nextcloud:apache"},
+        }}
+        errors = validate_production_images(__import__("json").dumps(document))
+        self.assertEqual(len(errors), 2)
+        self.assertTrue(all("immutable image@sha256" in item for item in errors))
+
+    def test_production_image_validator_rejects_invalid_inventory(self):
+        from cloud.ops.preflight import validate_production_images
+        for raw in ("not-json", "{}", '{"services":{}}',
+                    '{"services":{"db":{"image":"mariadb@sha256:xyz"}}}'):
+            with self.subTest(raw=raw):
+                self.assertTrue(validate_production_images(raw))
+
+    def test_production_mode_cannot_skip_compose_validation(self):
+        with tempfile.TemporaryDirectory() as folder:
+            env = self.write_env(folder, """MYSQL_DATABASE=rf983_cloud
+MYSQL_USER=rf983_cloud
+MYSQL_PASSWORD=unique-user-secret
+MYSQL_ROOT_PASSWORD=unique-root-secret
+""")
+            errors = validate(env, run_compose=False, production=True)
+        self.assertTrue(any("requires Docker Compose" in item for item in errors))
+
     def test_backup_script_has_maintenance_and_checksum_guards(self):
         script = (CLOUD / "ops" / "backup.sh").read_text(encoding="utf-8")
         self.assertIn("maintenance:mode --on", script)
