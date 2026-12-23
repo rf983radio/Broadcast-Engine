@@ -14,6 +14,8 @@ python3 cloud/ops/preflight.py
 
 The full preflight checks required values, rejects obvious placeholders, rejects reused database/root passwords, checks Unix env-file permissions and asks Docker Compose to validate the configuration quietly. It does not contact or certify a production host.
 
+The point-in-time release-readiness diagnostic also loads the same `cloud/.env` explicitly when inspecting Compose service state. It refuses to run that status command if the environment file is missing or is a symlink, and never includes secret values in its command arguments or status output.
+
 On Windows, run the full stack from WSL2. Keep the repository and Docker Compose working directory in WSL2. The permission check is skipped on native Windows because POSIX mode bits do not represent Windows ACLs; protect the env file with Windows account ACLs.
 
 ## Start and inspect
