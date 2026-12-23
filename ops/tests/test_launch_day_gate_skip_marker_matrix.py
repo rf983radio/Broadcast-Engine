@@ -36,7 +36,10 @@ def _report():
         "decision": "GO",
         "ok": True,
         "summary": {"passed": 5, "failed": 0, "total": 5},
-        "checks": [{"name": name, "ok": True} for name in names],
+        "checks": [
+            {"name": name, "ok": True, "detail": "matrix fixture passed"}
+            for name in names
+        ],
         **{name: _section() for name in GATES},
     }
 
