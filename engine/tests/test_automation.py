@@ -214,6 +214,7 @@ class AutomationTests(unittest.TestCase):
         self.assertIsNone(self.store.intro_decision(during_news, "a.mp3"))
         after_news = datetime(2026, 12, 20, 9, 40, tzinfo=ZoneInfo("Asia/Kolkata"))
         self.store.record_news_completion(news_id, after_news)
+        self.assertEqual([item for item in self.store.due_items(after_news) if item.kind == "news"], [])
         delayed_intro = self.store.intro_decision(after_news, "a.mp3")
         self.assertEqual(delayed_intro.item_id, "2026-12-20T09:30:00+05:30")
 
