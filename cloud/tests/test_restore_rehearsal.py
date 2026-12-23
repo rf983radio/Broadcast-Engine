@@ -256,10 +256,10 @@ class RestoreRehearsalTests(unittest.TestCase):
             if os.name != "nt":
                 audit.chmod(0o600)
             manifest = backup / "SHA256SUMS"
-            manifest.write_text("\\n".join(
+            manifest.write_text("\n".join(
                 f"{hashlib.sha256((backup / name).read_bytes()).hexdigest()}  {name}"
                 for name in ("database.sql", "nextcloud-files.tar.gz", "control-api-audit.jsonl")
-            ) + "\\n", encoding="ascii")
+            ) + "\n", encoding="ascii")
             if os.name != "nt":
                 manifest.chmod(0o600)
             verified = verify_backup(backup)
