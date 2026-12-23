@@ -12,7 +12,9 @@ from datetime import datetime, timezone
 import json
 import math
 import os
+import stat
 import sys
+import tempfile
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -25,6 +27,7 @@ DEFAULT_READ_BYTES = 4096
 MAX_READ_BYTES = 1024 * 1024
 MAX_TIMEOUT_SECONDS = 60
 MAX_REDIRECTS = 3
+_AUDIO_APPLICATION_TYPES = {"application/ogg", "application/x-ogg", "application/octet-stream"}
 
 
 def _validate_https_stream_url(url: str) -> tuple[str, str, int]:
@@ -49,6 +52,17 @@ def _validate_https_stream_url(url: str) -> tuple[str, str, int]:
             "stream URL must use HTTPS on port 443 without credentials, query or fragment"
         )
     return parsed.scheme, parsed.hostname.lower().rstrip("."), port
+
+
+def _validated_audio_content_type(headers) -> str:
+    """Reject successful HTTP responses that are not recognisable audio streams."""
+    raw = headers.get("Content-Type", "")
+    if not isinstance(raw, str):
+        raise ValueError("listener response has no valid Content-Type")
+    media_type = raw.split(";", 1)[0].strip().lower()
+    if not (media_type.startswith("audio/") or media_type in _AUDIO_APPLICATION_TYPES):
+        raise ValueError("listener response Content-Type is not an accepted audio media type")
+    return media_type
 
 
 class _SameOriginHTTPSRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -77,7 +91,7 @@ def probe_listener(url: str, timeout: float, read_bytes: int,
                    clock: Callable[[], float] = time.monotonic) -> dict:
     started = clock()
     request = urllib.request.Request(
-        url, headers={"User-Agent": "RF983-Listener-Probe/1.0", "Icy-MetaData": "0"}
+        url, headers={"User-Agent": "RF983-Listener-Probe/1.1", "Icy-MetaData": "0"}
     )
     if opener is None:
         safe_opener = urllib.request.build_opener(
@@ -93,7 +107,7 @@ def probe_listener(url: str, timeout: float, read_bytes: int,
             status = response.getcode()
         if not 200 <= status < 300:
             raise ValueError(f"HTTP {status}")
-        content_type = response.headers.get("Content-Type", "unknown")
+        content_type = _validated_audio_content_type(response.headers)
         payload = response.read(read_bytes)
         if not payload:
             raise ValueError("empty stream response")
@@ -151,28 +165,82 @@ def run_load_test(url: str, listeners: int = 5, timeout: float = 10,
     }
 
 
+def write_private_report(path: str | Path, report: dict) -> None:
+    """Atomically write a private report without following symlink targets."""
+    target = Path(path)
+    if not target.is_absolute():
+        raise ValueError("report path must be absolute")
+    if not isinstance(report, dict):
+        raise ValueError("report must be a JSON object")
+
+    # Check every existing component before and after creating the parent.
+    for component in (target, *target.parents):
+        if component.is_symlink():
+            raise ValueError("report path must not contain symbolic links")
+    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    for component in (target, *target.parents):
+        if component.is_symlink():
+            raise ValueError("report path must not contain symbolic links")
+
+    if target.exists():
+        info = target.lstat()
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError("report target must be a regular file")
+        if info.st_nlink != 1:
+            raise ValueError("report target must not have hard links")
+
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f".{target.name}.", suffix=".tmp", dir=target.parent
+    )
+    temporary = Path(temporary_name)
+    try:
+        if os.name == "posix":
+            os.fchmod(descriptor, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump(report, handle, ensure_ascii=False, indent=2)
+            handle.write("\\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, target)
+        if os.name == "posix":
+            os.chmod(target, 0o600)
+            directory_fd = os.open(target.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+    except Exception:
+        try:
+            temporary.unlink()
+        except OSError:
+            pass
+        raise
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--url", default=os.environ.get("STREAM_URL", ""))
+    parser.add_argument("--url", default=os.environ.get(
+        "RF983_PUBLIC_STREAM_URL", os.environ.get("STREAM_URL", "")
+    ))
     parser.add_argument("--listeners", type=int, default=5)
     parser.add_argument("--timeout", type=float, default=10)
     parser.add_argument("--read-bytes", type=int, default=DEFAULT_READ_BYTES)
-    parser.add_argument("--report", help="optional JSON report path")
+    parser.add_argument("--report", help="optional private JSON report path")
     args = parser.parse_args()
     if not args.url:
-        print("FAIL: provide --url or set STREAM_URL", file=sys.stderr)
+        print("FAIL: provide --url or set RF983_PUBLIC_STREAM_URL", file=sys.stderr)
         return 2
     try:
         report = run_load_test(args.url, args.listeners, args.timeout, args.read_bytes)
+        if args.report:
+            write_private_report(args.report, report)
     except ValueError as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
         return 2
-    rendered = json.dumps(report, indent=2)
-    print(rendered)
-    if args.report:
-        target = Path(args.report)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(rendered + "\n", encoding="utf-8")
+    except OSError as exc:
+        print(f"FAIL: report or stream I/O failed ({type(exc).__name__})", file=sys.stderr)
+        return 1
+    print(json.dumps(report, indent=2))
     return 0 if report["ok"] else 1
 
 
