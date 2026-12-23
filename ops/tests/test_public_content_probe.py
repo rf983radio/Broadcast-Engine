@@ -97,6 +97,26 @@ class PublicContentProbeTests(unittest.TestCase):
         self.assertFalse(valid)
         self.assertIn("missing", detail)
 
+    def test_public_news_rejects_two_bulletins_for_the_same_half_hour_slot(self):
+        start = datetime(2026, 12, 22, tzinfo=timezone.utc)
+        end = start + timedelta(days=7)
+        payload = news_feed_for_window(start, end)
+        duplicate = dict(payload["items"][0])
+        duplicate["id"] = "different-id-same-slot"
+        payload["items"].append(duplicate)
+        valid, detail = _validate_feed(payload, "news", start, end)
+        self.assertFalse(valid)
+        self.assertIn("more than one", detail)
+
+    def test_expected_news_slots_reject_naive_or_reversed_windows(self):
+        with self.assertRaisesRegex(ValueError, "timezone-aware"):
+            _expected_news_slots(datetime(2026, 12, 22), datetime(2026, 12, 23))
+        with self.assertRaisesRegex(ValueError, "after"):
+            _expected_news_slots(
+                datetime(2026, 12, 23, tzinfo=timezone.utc),
+                datetime(2026, 12, 22, tzinfo=timezone.utc),
+            )
+
     def test_public_news_requires_exact_ten_minute_bulletins(self):
         payload = feed("news")
         payload["items"][0]["end_at"] = "2026-12-23T09:11:00+05:30"
