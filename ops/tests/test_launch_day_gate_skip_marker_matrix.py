@@ -1,5 +1,6 @@
 """Matrix coverage for malformed and skipped detailed launch evidence markers."""
 import sys
+import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -40,21 +41,17 @@ def _report():
     }
 
 
-class LaunchDaySkipMarkerMatrixTests:
+class LaunchDaySkipMarkerMatrixTests(unittest.TestCase):
     def test_invalid_skip_marker_types_are_rejected_for_every_gate(self):
         for section_name in GATES:
             for value in ("false", 0, 1, None, [], {}):
                 with self.subTest(section=section_name, value=value):
                     report = _report()
                     report[section_name]["skipped"] = value
-                    try:
+                    with self.assertRaisesRegex(
+                        ValueError, "skipped marker must be boolean"
+                    ):
                         validate_launch_report(report, now=NOW)
-                    except ValueError as exc:
-                        assert "skipped marker must be boolean" in str(exc)
-                    else:
-                        raise AssertionError(
-                            f"{section_name} accepted malformed skipped={value!r}"
-                        )
 
     def test_skipped_gate_is_no_go_for_every_detailed_gate(self):
         for section_name, check_name in GATES.items():
@@ -68,8 +65,8 @@ class LaunchDaySkipMarkerMatrixTests:
                 report["decision"] = "NO_GO"
                 report["summary"] = {"passed": 4, "failed": 1, "total": 5}
                 result = validate_launch_report(report, now=NOW)
-                assert result["decision"] == "NO_GO"
-                assert result["ok"] is False
+                self.assertEqual(result["decision"], "NO_GO")
+                self.assertFalse(result["ok"])
 
     def test_explicit_false_skip_marker_preserves_valid_go(self):
         for section_name in GATES:
@@ -77,21 +74,5 @@ class LaunchDaySkipMarkerMatrixTests:
                 report = _report()
                 report[section_name]["skipped"] = False
                 result = validate_launch_report(report, now=NOW)
-                assert result["decision"] == "GO"
-                assert result["ok"] is True
-
-
-# unittest discovers only TestCase subclasses; keep the suite portable.
-try:
-    import unittest
-    LaunchDaySkipMarkerMatrixTests = type(
-        "LaunchDaySkipMarkerMatrixTests",
-        (unittest.TestCase,),
-        {
-            name: value
-            for name, value in LaunchDaySkipMarkerMatrixTests.__dict__.items()
-            if name.startswith("test_")
-        },
-    )
-except ImportError:  # pragma: no cover - Python always ships unittest
-    pass
+                self.assertEqual(result["decision"], "GO")
+                self.assertTrue(result["ok"])
