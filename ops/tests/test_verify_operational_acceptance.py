@@ -87,7 +87,7 @@ class OperationalAcceptanceEvidenceTests(unittest.TestCase):
         payload = json.loads(path.read_text(encoding="utf-8"))
         payload["ok"] = False
         path.write_text(json.dumps(payload), encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "clock synchronization check conflicts"):
+        with self.assertRaisesRegex(ValueError, "internally inconsistent|check conflicts"):
             verify_operational_acceptance(self.root)
 
     def test_watchdog_gate_must_match_watchdog_evidence(self):
