@@ -212,13 +212,9 @@ class ContentEvidencePreflightTests(unittest.TestCase):
 
         original_open = os.open
         swapped = False
-        root_inode = self.evidence.stat().st_ino
-
         def replace_directory_then_open(path, flags, *args, **kwargs):
             nonlocal swapped
-            parent_fd = kwargs.get("dir_fd")
-            if (path == "nested" and not swapped and parent_fd is not None
-                    and os.fstat(parent_fd).st_ino == root_inode):
+            if path == "nested" and not swapped:
                 nested.rename(self.evidence / "nested-original")
                 nested.symlink_to(outside, target_is_directory=True)
                 swapped = True
