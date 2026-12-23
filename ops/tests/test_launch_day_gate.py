@@ -59,6 +59,14 @@ class LaunchDayGateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "stale"):
             validate_launch_report(launch_report(old), now=NOW)
 
+    def test_schema_version_must_be_an_integer(self):
+        for value in (2.0, "2", True, None):
+            with self.subTest(value=value):
+                report = launch_report()
+                report["schema_version"] = value
+                with self.assertRaisesRegex(ValueError, "schema is unsupported"):
+                    validate_launch_report(report, now=NOW)
+
     def test_each_detailed_gate_must_have_fresh_evidence(self):
         for section_name in (
             "website_deployment", "public_website_live", "public_live_api",
