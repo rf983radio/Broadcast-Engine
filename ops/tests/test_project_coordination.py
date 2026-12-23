@@ -188,7 +188,7 @@ class ProjectCoordinationTests(unittest.TestCase):
             target.write_text("{}", encoding="utf-8")
             link = root / "link.json"
             link.symlink_to(target)
-            with self.assertRaisesRegex(ValueError, "symlink"):
+            with self.assertRaises(OSError):
                 _read_regular_json(link)
 
     def test_parent_directory_symlink_is_rejected(self):
