@@ -72,18 +72,31 @@ def _validate_metadata(asset_type: str, metadata: dict) -> None:
     unknown = set(metadata) - allowed
     if unknown:
         raise GovernanceError("unsupported metadata fields: " + ",".join(sorted(unknown)))
-    for field in ("title", "artist", "album", "genre", "subgenre", "isrc", "original_filename", "provenance"):
+    for field in ("title", "artist", "album", "genre", "subgenre", "isrc", "mood",
+                  "original_filename", "provenance", "codec", "container"):
         if field in metadata:
             _text(metadata[field], field, 500)
     languages = metadata.get("languages", [metadata["language"]] if "language" in metadata else None)
-    if languages is not None and (not isinstance(languages, list) or not languages or any(not isinstance(tag, str) or not re.fullmatch(r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*", tag) for tag in languages)):
+    if languages is not None and (not isinstance(languages, list) or not languages or any(
+            not isinstance(tag, str) or not re.fullmatch(
+                r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*", tag) for tag in languages)):
         raise GovernanceError("language/languages must contain valid BCP-47-style tags")
+    if "language" in metadata and "languages" in metadata and metadata["language"].casefold() not in {
+            tag.casefold() for tag in metadata["languages"]}:
+        raise GovernanceError("language must be included in languages when both are supplied")
+    if languages is not None and len({tag.casefold() for tag in languages}) != len(languages):
+        raise GovernanceError("languages must not contain duplicate tags")
     for field in ("duration_ms", "sample_rate", "channels", "release_year"):
         if field in metadata and (isinstance(metadata[field], bool) or not isinstance(metadata[field], int) or metadata[field] <= 0):
             raise GovernanceError(field + " must be a positive integer")
     for field in ("explicit", "clean_edit"):
         if field in metadata and not isinstance(metadata[field], bool):
             raise GovernanceError(field + " must be boolean")
+    if "energy" in metadata and (
+            isinstance(metadata["energy"], bool) or
+            not isinstance(metadata["energy"], (int, float)) or
+            not 0 <= metadata["energy"] <= 100):
+        raise GovernanceError("energy must be a number between 0 and 100")
 
 def _normalise_source_url(value: str) -> str:
     """Canonicalise URL identity for duplicate detection without fetching it."""
@@ -241,11 +254,22 @@ class ContentGovernanceStore:
         digest = _text(evidence_sha256, "evidence_sha256", 64).lower()
         if not re.fullmatch(r"[0-9a-f]{64}", digest):
             raise GovernanceError("evidence_sha256 must be a 64-character SHA-256 hex digest")
-        uses, places = sorted(set(permitted_uses)), sorted({p.upper() for p in territories})
+        try:
+            raw_uses, raw_territories = list(permitted_uses), list(territories)
+        except TypeError as exc:
+            raise GovernanceError("permitted_uses and territories must be iterable values") from exc
+        if any(not isinstance(value, str) for value in raw_uses):
+            raise GovernanceError("permitted_uses must contain strings")
+        if any(not isinstance(value, str) for value in raw_territories):
+            raise GovernanceError("territories must contain ISO country-code strings")
+        uses = sorted(set(raw_uses))
+        places = sorted({value.upper() for value in raw_territories})
         if not uses or not set(uses).issubset(self.RIGHTS_USES):
             raise GovernanceError("permitted_uses contains an unsupported or missing use")
-        if not places or any(not re.fullmatch(r"[A-Z]{2}", p) for p in places):
+        if not places or any(not re.fullmatch(r"[A-Z]{2}", place) for place in places):
             raise GovernanceError("territories must contain ISO 3166-1 alpha-2 codes")
+        if not isinstance(restrictions, str) or len(restrictions) > 2000:
+            raise GovernanceError("restrictions must be a string up to 2000 characters")
         start, end = _aware(valid_from, "valid_from"), _aware(valid_until, "valid_until")
         if end <= start:
             raise GovernanceError("valid_until must be after valid_from")
