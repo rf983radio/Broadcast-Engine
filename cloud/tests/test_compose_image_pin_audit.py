@@ -62,7 +62,9 @@ class ComposeImagePinAuditTests(unittest.TestCase):
     def test_blocks_any_mutable_service_image_without_echoing_stderr(self):
         runner = Mock(return_value=Mock(
             returncode=0,
-            stdout="mariadb:11.4@sha256:" + "a" * 64 + "\nnextcloud:apache\n",
+            stdout="mariadb:11.4\nredis:7.4-alpine@sha256:" + "b" * 64 + "\n"
+                   "nextcloud:apache@sha256:" + "c" * 64 + "\n"
+                   "nextcloud:apache@sha256:" + "c" * 64 + "\n",
             stderr="MYSQL_PASSWORD=do-not-print-this",
         ))
         report = audit_compose_images("cloud/.env", "cloud/compose.yaml", run=runner)
