@@ -346,6 +346,29 @@ class AutomationTests(unittest.TestCase):
         after = self.store.due_items(datetime(2026, 12, 20, 10, 26, tzinfo=timezone.utc))
         self.assertNotIn(news_id, {item.id for item in after})
 
+    def test_overdue_news_slots_remain_ordered_until_each_is_completed(self):
+        first_id = self.store.add_news(
+            "Morning bulletin", "news.mp3", "2026-12-20T10:00:00+00:00", 600
+        )
+        second_id = self.store.add_news(
+            "Next bulletin", "news.mp3", "2026-12-20T10:30:00+00:00", 600
+        )
+        delayed = self.store.due_items(
+            datetime(2026, 12, 20, 10, 45, tzinfo=timezone.utc)
+        )
+        news_ids = [item.id for item in delayed if item.kind == "news"]
+        self.assertEqual(news_ids, [first_id, second_id])
+        self.store.record_news_completion(
+            first_id, datetime(2026, 12, 20, 10, 46, tzinfo=timezone.utc)
+        )
+        remaining = self.store.due_items(
+            datetime(2026, 12, 20, 10, 47, tzinfo=timezone.utc)
+        )
+        self.assertEqual(
+            [item.id for item in remaining if item.kind == "news"],
+            [second_id],
+        )
+
     def test_news_failure_uses_bounded_retry_then_terminal_failure(self):
         news_id = self.store.add_news(
             "Bulletin", "news.mp3", "2026-12-20T10:00:00+00:00", 600
