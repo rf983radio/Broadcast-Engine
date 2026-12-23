@@ -59,6 +59,32 @@ class LaunchDayGateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "stale"):
             validate_launch_report(launch_report(old), now=NOW)
 
+    def test_top_level_checks_reject_unknown_or_missing_fields(self):
+        for mutation in ("extra", "missing_detail", "empty_detail", "wrong_type"):
+            with self.subTest(mutation=mutation):
+                report = launch_report()
+                if mutation == "extra":
+                    report["checks"][0]["unexpected"] = True
+                elif mutation == "missing_detail":
+                    report["checks"][0].pop("detail")
+                elif mutation == "empty_detail":
+                    report["checks"][0]["detail"] = " "
+                else:
+                    report["checks"][0]["ok"] = 1
+                with self.assertRaisesRegex(ValueError, "check is malformed"):
+                    validate_launch_report(report, now=NOW)
+
+    def test_top_level_summary_rejects_unknown_or_missing_fields(self):
+        for mutation in ("extra", "missing"):
+            with self.subTest(mutation=mutation):
+                report = launch_report()
+                if mutation == "extra":
+                    report["summary"]["unexpected"] = 0
+                else:
+                    report["summary"].pop("failed")
+                with self.assertRaisesRegex(ValueError, "summary fields are invalid"):
+                    validate_launch_report(report, now=NOW)
+
     def test_schema_version_must_be_an_integer(self):
         for value in (2.0, "2", True, None):
             with self.subTest(value=value):
