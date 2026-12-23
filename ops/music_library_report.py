@@ -109,6 +109,10 @@ def build_report(database: Path, media_root: Path, rights_registry: Path,
         bit_rate = media.get("bit_rate")
         if codec:
             format_counts[codec] = format_counts.get(codec, 0) + 1
+        if not media.get("ok"):
+            findings.append({"severity": "error", "code": "track_media_not_decodable",
+                             "track_id": str(track["id"]),
+                             "detail": "Enabled music track has no successful full-decode inventory result."})
         if media.get("ok"):
             if codec not in SUPPORTED_CODECS:
                 findings.append({"severity": "error", "code": "unsupported_codec",
