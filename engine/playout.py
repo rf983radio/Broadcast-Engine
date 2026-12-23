@@ -28,6 +28,7 @@ from media_validation import inspect_media
 SAMPLE_RATE = 44100
 CHANNELS = 2
 CHUNK_BYTES = 64 * 1024
+PCM_FRAME_BYTES = CHANNELS * 2  # signed 16-bit samples, interleaved stereo
 RUNNING = True
 
 
@@ -71,12 +72,18 @@ class DecoderStallError(RuntimeError):
     """Raised when a decoder stops producing PCM before the stall deadline."""
 
 
+class DecoderPCMAlignmentError(RuntimeError):
+    """Raised when a decoder ends with an incomplete interleaved PCM frame."""
+
+
 def read_decoder_chunk(decoder, *, stall_timeout: float = 30.0,
                        poll_interval: float = 1.0, on_wait=None) -> bytes:
-    """Read one PCM chunk without allowing a silent decoder to block forever.
+    """Return only complete stereo PCM frames from the decoder pipe.
 
-    The wait is interruptible in short intervals so the systemd watchdog can
-    continue receiving heartbeats while FFmpeg is legitimately working.
+    Raw pipe reads may return arbitrary byte counts. Buffer up to the next
+    four-byte (two-channel, signed 16-bit) frame boundary and never forward a
+    partial frame to the persistent FFmpeg encoder. An incomplete tail at EOF
+    is a media-decoder failure, not a publisher failure.
     """
     import math
 
@@ -89,6 +96,7 @@ def read_decoder_chunk(decoder, *, stall_timeout: float = 30.0,
     output = getattr(decoder, "stdout", None)
     if output is None:
         raise RuntimeError("media decoder has no stdout pipe")
+    pending = bytearray(getattr(decoder, "_rf983_pcm_pending", b""))
     deadline = time.monotonic() + stall_timeout
     while True:
         if on_wait is not None:
@@ -100,10 +108,29 @@ def read_decoder_chunk(decoder, *, stall_timeout: float = 30.0,
             readable, _, _ = select.select([output], [], [], min(poll_interval, remaining))
         except InterruptedError:
             continue
-        if readable:
-            return output.read(CHUNK_BYTES)
-        if decoder.poll() is not None:
+        if not readable:
+            if decoder.poll() is not None:
+                if pending:
+                    raise DecoderPCMAlignmentError(
+                        "media decoder exited with an incomplete stereo PCM frame"
+                    )
+                return b""
+            continue
+        chunk = output.read(CHUNK_BYTES)
+        if not chunk:
+            if pending:
+                raise DecoderPCMAlignmentError(
+                    "media decoder ended with an incomplete stereo PCM frame"
+                )
             return b""
+        pending.extend(chunk)
+        usable = len(pending) - (len(pending) % PCM_FRAME_BYTES)
+        if usable:
+            result = bytes(pending[:usable])
+            del pending[:usable]
+            decoder._rf983_pcm_pending = pending
+            return result
+        decoder._rf983_pcm_pending = pending
 
 
 class EncoderStallError(RuntimeError):
@@ -125,6 +152,8 @@ def write_encoder_chunk(encoder, chunk: bytes, *, stall_timeout: float = 30.0,
     if (not math.isfinite(poll_interval) or poll_interval <= 0
             or poll_interval > 10):
         raise ValueError("poll_interval must be greater than zero and at most 10 seconds")
+    if len(chunk) % PCM_FRAME_BYTES:
+        raise ValueError("encoder input must contain complete stereo PCM frames")
     stream = getattr(encoder, "stdin", None)
     if stream is None:
         raise BrokenPipeError("persistent encoder stdin is unavailable")
@@ -429,6 +458,7 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
             decoder_output_bytes = 0
             preempted = False
             decoder_stalled = False
+            decoder_pcm_invalid = False
             last_schedule_check = time.monotonic()
             artist = ""
             language = "ml" if decision.kind == "news" else None
@@ -492,6 +522,10 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                         decoder_stalled = True
                         _terminate(decoder)
                         break
+                    except DecoderPCMAlignmentError:
+                        decoder_pcm_invalid = True
+                        _terminate(decoder)
+                        break
                     if not chunk:
                         break
                     decoder_output_bytes += len(chunk)
@@ -540,7 +574,8 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                     # Put it into the existing rotation cooldown, but do not
                     # record operator/news preemptions as completed plays.
                     store.record_play(decision.item_id)
-                    reason = ("media_decoder_stalled" if decoder_stalled else
+                    reason = ("media_pcm_frame_alignment_failed" if decoder_pcm_invalid else
+                              "media_decoder_stalled" if decoder_stalled else
                               "media_decode_failed" if code != 0 else "media_no_audio_output")
                     if status:
                         status.update("recovering", **current, error=reason,
@@ -554,6 +589,12 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                                       error="media_decoder_stalled",
                                       restart_count=restart_count)
                     print(f"Media decoder stalled for item {decision.item_id}; skipping", file=sys.stderr)
+                elif decoder_pcm_invalid:
+                    if status:
+                        status.update("recovering", **current,
+                                      error="media_pcm_frame_alignment_failed",
+                                      restart_count=restart_count)
+                    print(f"Media decoder emitted an incomplete PCM frame for item {decision.item_id}; skipping", file=sys.stderr)
                 elif code != 0:
                     if status:
                         status.update("recovering", **current,
