@@ -71,6 +71,8 @@ def probe_stream(
     max_silence_seconds: float = 3.0,
 ) -> dict:
     """Decode one HTTP(S) stream sample; never include the URL in the report."""
+    if not isinstance(url, str) or not url.strip():
+        raise ValueError("public stream URL must be a non-empty HTTPS URL")
     parsed = urlsplit(url)
     if parsed.scheme != "https" or not parsed.hostname:
         raise ValueError("public stream URL must be an absolute HTTPS URL")
@@ -84,10 +86,12 @@ def probe_stream(
         raise ValueError("stream URL contains an invalid port") from exc
     if port not in (None, 443):
         raise ValueError("public stream URL must use standard HTTPS port 443")
-    if not 1 <= duration <= 86400:
-        raise ValueError("duration must be between 1 and 86400 seconds")
-    if timeout <= duration or timeout > 90000:
-        raise ValueError("timeout must be greater than duration and no more than 90000 seconds")
+    if (isinstance(duration, bool) or not isinstance(duration, (int, float))
+            or not math.isfinite(duration) or not 1 <= duration <= 86400):
+        raise ValueError("duration must be finite and between 1 and 86400 seconds")
+    if (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
+            or not math.isfinite(timeout) or timeout <= duration or timeout > 90000):
+        raise ValueError("timeout must be finite, greater than duration and no more than 90000 seconds")
     if (isinstance(max_silence_seconds, bool)
             or not isinstance(max_silence_seconds, (int, float))
             or not math.isfinite(max_silence_seconds)
