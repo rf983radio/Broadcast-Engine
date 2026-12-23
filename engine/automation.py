@@ -197,7 +197,8 @@ class AutomationStore:
             )} if ids else set()
             if existing != set(ids):
                 raise AutomationError("playlist references an unknown track")
-            db.execute("INSERT INTO playlists VALUES(?,?,?)",                       (item_id, name, datetime.now(timezone.utc).isoformat()))
+            db.execute("INSERT INTO playlists VALUES(?,?,?)",
+                       (item_id, name, datetime.now(timezone.utc).isoformat()))
             db.executemany("INSERT INTO playlist_tracks VALUES(?,?,?)",
                            [(item_id, track_id, pos) for pos, track_id in enumerate(ids)])
             _append_audit_event(db, audit_event, item_id)
@@ -391,7 +392,8 @@ class AutomationStore:
                       failover_playlist_id: str | None = None) -> PlayDecision | None:
         due = self.due_items(at)
         if due and due[0].kind == "news":
-            item = due[0]            return PlayDecision(item.id, "news", item.title, item.media_path or "",
+            item = due[0]
+            return PlayDecision(item.id, "news", item.title, item.media_path or "",
                                 "scheduled Malayalam news", item.id)
         if due and due[0].kind == "programme" and due[0].playlist_id:
             playlist_id = due[0].playlist_id

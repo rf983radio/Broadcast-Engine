@@ -227,7 +227,8 @@ def run_audit(database: str | Path, start_at: str, end_at: str,
         return {"ok": False, "decision": "NO_GO", "error": "automation_database_read_failed"}
 
     after = _database_fingerprint(path)
-    if after is None or after != before:        return {
+    if after is None or after != before:
+        return {
             "ok": False, "decision": "NO_GO",
             "error": "automation_database_changed_during_audit",
         }
