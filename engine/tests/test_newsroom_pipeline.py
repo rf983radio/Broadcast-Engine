@@ -94,6 +94,7 @@ class BulletinPipelineTests(unittest.TestCase):
     def test_rejects_unapproved_or_missing_story(self):
         package = self.package()
         package["story_ids"] = ["missing-story"]
+        package["freshness_classes"] = {"missing-story": "standard"}
         with patch("newsroom_pipeline.probe_audio") as probe:
             probe.return_value.duration_seconds = 600.0
             with self.assertRaisesRegex(BulletinError, "not Part 5 eligible"):
