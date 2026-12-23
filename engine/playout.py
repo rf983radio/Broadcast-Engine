@@ -381,6 +381,7 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
     encoder = None
     restart_count = 0
     current = {}
+    suppressed_news_ids: set[str] = set()
     restart_policy = RestartPolicy(initial_seconds=retry_seconds, maximum_seconds=60.0)
     watchdog = SystemdWatchdog(interval=10.0)
     if status:
@@ -418,10 +419,14 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                     continue
             watchdog.ping()
             decision_at = __import__("datetime").datetime.now().astimezone()
+            due_for_decision = store.due_items(decision_at)
+            active_news_ids = {item.id for item in due_for_decision if item.kind == "news"}
+            suppressed_news_ids.intersection_update(active_news_ids)
             decision = store.next_decision(
                 playlist_id, decision_at,
                 fallback_path=fallback_path, cooldown_tracks=cooldown_tracks,
                 failover_playlist_id=failover_playlist_id,
+                exclude_news_ids=suppressed_news_ids,
             )
             # News is absolute priority; intro takes the next slot before music.
             if decision is None or decision.kind != "news":
@@ -455,7 +460,11 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                     print("Playout blocked by media-rights policy; no media will be broadcast until the registry passes.", file=sys.stderr)
                     _watchdog_sleep(max(retry_seconds, 5.0), watchdog)
                     continue
-            require_content_governance = os.environ.get("RF983_REQUIRE_CONTENT_GOVERNANCE", "").strip().lower() in {"1", "true", "yes", "on"}
+            require_content_governance = (
+                decision.kind == "news"
+                or os.environ.get("RF983_REQUIRE_CONTENT_GOVERNANCE", "").strip().lower()
+                in {"1", "true", "yes", "on"}
+            )
             if require_content_governance:
                 content_check = validate_content_governance_for_playout(
                     store.database,
@@ -464,6 +473,18 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                     os.environ.get("RF983_MEDIA_RIGHTS_TERRITORY", "IN").strip().upper(),
                 )
                 if not content_check["ok"]:
+                    if decision.kind == "news":
+                        # Suppress this ineligible bulletin for the remainder of its due window,
+                        # then resume the normal music path.
+                        suppressed_news_ids.add(decision.item_id)
+                        if status:
+                            status.update("idle", item_id=decision.item_id,
+                                          title=decision.title, kind=decision.kind,
+                                          error=content_check["reason"],
+                                          content_policy_reasons=content_check["reason_codes"],
+                                          restart_count=restart_count)
+                        print("Skipping ineligible Malayalam bulletin; continuing normal music rotation.", file=sys.stderr)
+                        continue
                     if status:
                         status.update("recovering", item_id=decision.item_id,
                                       title=decision.title, kind=decision.kind,
