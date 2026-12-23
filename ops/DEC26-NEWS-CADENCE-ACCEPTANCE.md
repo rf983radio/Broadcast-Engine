@@ -36,3 +36,18 @@ If either boundary or the timezone is missing, the Part 5 report is NO-GO. The a
 For a 6 PM to midnight rehearsal, expected bulletin starts are 18:00, 18:30, 19:00, 19:30, 20:00, 20:30, 21:00, 21:30, 22:00, 22:30, 23:00 and 23:30 IST. Each has a planned 10-minute duration. The exclusive midnight boundary is not an additional slot. Change the window only to the exact operating period being reviewed.
 
 A GO result proves only that the stored schedule has the required cadence and duration metadata. It does not prove that audio is approved, decodes correctly, is in Malayalam when spoken, or reaches listeners. Continue to require content-governance and rights clearance, audio-decode verification, public listener checks and the full launch acceptance runbook. Missing or stale evidence remains NO-GO.
+
+## Public API cadence acceptance
+
+The launch acceptance probe also validates the listener-facing `/api/public/news`
+feed over its complete rolling seven-day window. In addition to the Malayalam
+language marker, every bulletin must declare `Asia/Kolkata`, begin exactly on
+a local :00 or :30 boundary, and last exactly 600 seconds. The probe calculates
+every expected half-hour slot from the requested window and fails closed if
+even one published bulletin is missing. This independently checks the public
+feed rather than assuming the internal SQLite schedule is what listeners see.
+
+The public API check validates schedule metadata only. It does not establish
+that the bulletin audio is intelligible Malayalam, editorially approved,
+rights-cleared, or successfully decoded; those independent controls remain
+mandatory.
