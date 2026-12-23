@@ -68,8 +68,8 @@ class StreamSoakTests(unittest.TestCase):
         self.assertFalse(report["audio_decoded"])
         self.assertEqual(report["minimum_kbit_s"], 0.01)
 
-    def test_ogg_and_octet_stream_types_are_accepted(self):
-        for media_type in ("application/ogg", "application/octet-stream", "audio/aac"):
+    def test_ogg_and_audio_types_are_accepted(self):
+        for media_type in ("application/ogg", "application/x-ogg", "audio/aac"):
             with self.subTest(media_type=media_type):
                 report = measure_stream(
                     "https://stream.example/live", 1, 5,
@@ -77,6 +77,14 @@ class StreamSoakTests(unittest.TestCase):
                     clock=Clock(), min_kbit_s=0.01,
                 )
                 self.assertTrue(report["ok"])
+
+    def test_generic_binary_content_type_is_not_audio_evidence(self):
+        with self.assertRaisesRegex(ValueError, "Content-Type"):
+            measure_stream(
+                "https://stream.example/live", 1, 5,
+                opener=lambda request, timeout: FakeResponse("application/octet-stream"),
+                clock=Clock(), min_kbit_s=0.01,
+            )
 
     def test_html_response_is_rejected_even_when_bytes_are_delivered(self):
         with self.assertRaisesRegex(ValueError, "Content-Type"):
