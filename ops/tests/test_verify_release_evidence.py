@@ -80,6 +80,44 @@ class VerifyReleaseEvidenceTests(unittest.TestCase):
                 item["sha256"] = hashlib.sha256(raw).hexdigest()
         manifest_path.write_text(json.dumps(manifest))
 
+    def test_schema_versions_must_be_exact_integers(self):
+        for value in (1.0, "1", True, None):
+            with self.subTest(manifest_schema=value), tempfile.TemporaryDirectory() as tmp:
+                directory = self._bundle(Path(tmp))
+                manifest_path = directory / "integrity-manifest.json"
+                manifest = json.loads(manifest_path.read_text())
+                manifest["schema_version"] = value
+                manifest_path.write_text(json.dumps(manifest))
+                with self.assertRaisesRegex(EvidenceError, "manifest schema"):
+                    verify_bundle(directory)
+
+        for value in (3.0, "3", True, None):
+            with self.subTest(decision_schema=value), tempfile.TemporaryDirectory() as tmp:
+                directory = self._bundle(Path(tmp))
+                decision = json.loads((directory / "decision.json").read_text())
+                decision["schema_version"] = value
+                self._rewrite_decision(directory, decision)
+                with self.assertRaisesRegex(EvidenceError, "schema 3"):
+                    verify_bundle(directory)
+
+    def test_exit_codes_must_be_shell_range_integers(self):
+        for value in (-1, 256, True, 1.0, "1"):
+            with self.subTest(gate_exit_code=value), tempfile.TemporaryDirectory() as tmp:
+                directory = self._bundle(Path(tmp))
+                decision = json.loads((directory / "decision.json").read_text())
+                self._rewrite_decision(directory, decision, gate_code=value)
+                with self.assertRaisesRegex(EvidenceError, "gate exit code"):
+                    verify_bundle(directory)
+
+            with self.subTest(producer_exit_code=value), tempfile.TemporaryDirectory() as tmp:
+                directory = self._bundle(Path(tmp))
+                decision = json.loads((directory / "decision.json").read_text())
+                self._rewrite_decision(
+                    directory, decision, step_overrides={"audio": value}
+                )
+                with self.assertRaisesRegex(EvidenceError, "producer exit code"):
+                    verify_bundle(directory)
+
     def test_verifies_exact_runner_bundle_including_part5_content_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:
             result = verify_bundle(self._bundle(Path(tmp)))
