@@ -426,6 +426,9 @@ class AutomationStore:
         if when.tzinfo is None:
             raise AutomationError("news completion timestamp must be timezone-aware")
         with self._connect() as db:
+            # Serialize completion against concurrent failure callbacks. Without
+            # an immediate write lock, a stale failure read can overwrite success.
+            db.execute("BEGIN IMMEDIATE")
             db.execute("""
                 INSERT INTO news_play_state
                     (news_id,status,attempts,next_attempt_at,completed_at,last_error)
@@ -447,6 +450,9 @@ class AutomationStore:
         if when.tzinfo is None:
             raise AutomationError("news failure timestamp must be timezone-aware")
         with self._connect() as db:
+            # Lock before reading attempts/status so concurrent callbacks cannot
+            # lose increments or overwrite a completion with a stale retry.
+            db.execute("BEGIN IMMEDIATE")
             if db.execute("SELECT 1 FROM news WHERE id=?", (news_id,)).fetchone() is None:
                 raise AutomationError("news item not found")
             row = db.execute(
