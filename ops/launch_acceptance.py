@@ -181,6 +181,7 @@ def run_launch_acceptance(
             }
             website_ok = False
 
+    website["checked_at"] = datetime.now(timezone.utc).isoformat()
     checks.append({
         "name": "deployed_website",
         "ok": website_ok,
@@ -229,6 +230,7 @@ def run_launch_acceptance(
             "scope": "point-in-time public HTTPS reachability and HTML response",
         }
 
+    live_website["checked_at"] = datetime.now(timezone.utc).isoformat()
     checks.append({
         "name": "public_website_live_reachability",
         "ok": live_website["ok"],
@@ -275,6 +277,7 @@ def run_launch_acceptance(
             "scope": "point-in-time read-only HTTPS /api/live contract probe",
         }
 
+    public_api["checked_at"] = datetime.now(timezone.utc).isoformat()
     checks.append({
         "name": "public_live_api_contract",
         "ok": public_api["ok"],
@@ -323,6 +326,7 @@ def run_launch_acceptance(
             "scope": "point-in-time read-only HTTPS public schedule and Malayalam-news contract probes",
         }
 
+    public_content["checked_at"] = datetime.now(timezone.utc).isoformat()
     checks.append({
         "name": "public_schedule_and_malayalam_news",
         "ok": public_content["ok"],
@@ -369,6 +373,7 @@ def run_launch_acceptance(
             "artifacts": [],
         }
 
+    operational["checked_at"] = datetime.now(timezone.utc).isoformat()
     checks.append({
         "name": "full_operational_acceptance",
         "ok": operational.get("ok") is True,
