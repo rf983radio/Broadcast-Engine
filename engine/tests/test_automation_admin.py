@@ -30,7 +30,7 @@ class AutomationAdminTests(unittest.TestCase):
             "2026-12-20T11:00:00+05:30", "Asia/Kolkata", self.playlist_id
         )
         self.news_id = self.store.add_news(
-            "Bulletin", "bulletin.mp3", "2026-12-20T10:00:00+05:30", 300
+            "Bulletin", "bulletin.mp3", "2026-12-20T10:00:00+05:30", 600
         )
 
     def tearDown(self):
@@ -51,7 +51,7 @@ class AutomationAdminTests(unittest.TestCase):
                 "2026-12-21T10:00:00+05:30", "Asia/Kolkata", self.playlist_id,
                 audit_event=("create", "programme", {})),
             lambda: self.store.add_news("Extra bulletin", "bulletin.mp3",
-                "2026-12-21T10:00:00+05:30", 120,
+                "2026-12-21T10:00:00+05:30", 600,
                 audit_event=("create", "news", {})),
         ]
         for operation in operations:
