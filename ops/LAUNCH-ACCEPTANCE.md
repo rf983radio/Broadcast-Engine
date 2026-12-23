@@ -14,8 +14,17 @@ loaded. Set `RF983_PUBLIC_STREAM_URL` to the actual public listener URL,
 `RF983_PUBLIC_WEBSITE_URL` to the deployed public website URL. The API URL must
 match the deployed website's `apiBaseUrl` exactly. The launch
 runner and endpoint audit share `RF983_PUBLIC_STREAM_URL`; if the legacy
-`STREAM_URL` alias is also present, it must match exactly. Do not put source
-credentials or operator tokens in browser configuration.
+`STREAM_URL` alias is also present, it must match exactly.
+
+Set `RF983_EXPECTED_WEBSITE_SOURCE_REVISION` to the full Git commit SHA of
+the approved `rf983radio/RF983-Radio` release that was used to create the
+deployed website's `website-release-manifest.json`. The launch runner compares
+that expected revision with the source revision inside the verified deployed
+manifest. A missing, malformed or different revision is NO_GO before public
+website, API, content or operational probes can proceed. Do not use the
+Broadcast-Engine commit here; this value identifies the website repository
+release. Do not put source credentials or operator tokens in browser
+configuration.
 
 ```sh
 sudo -u rf983 -H bash -lc '
@@ -25,6 +34,7 @@ sudo -u rf983 -H bash -lc '
   test -n "${RF983_PUBLIC_STREAM_URL:-}" || { echo "RF983_PUBLIC_STREAM_URL is required" >&2; exit 2; }
   test -n "${RF983_PUBLIC_API_BASE_URL:-}" || { echo "RF983_PUBLIC_API_BASE_URL is required" >&2; exit 2; }
   test -n "${RF983_PUBLIC_WEBSITE_URL:-}" || { echo "RF983_PUBLIC_WEBSITE_URL is required" >&2; exit 2; }
+  test -n "${RF983_EXPECTED_WEBSITE_SOURCE_REVISION:-}" || { echo "RF983_EXPECTED_WEBSITE_SOURCE_REVISION is required" >&2; exit 2; }
   python3 /opt/rf983/Broadcast-Engine/ops/launch_acceptance.py \
     --site-root /var/www/rf983 \
     --media-root /var/lib/rf983/media \
