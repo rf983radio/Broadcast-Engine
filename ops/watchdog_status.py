@@ -40,8 +40,42 @@ def _safe_failure() -> dict:
 
 
 
+def _read_snapshot_portable(target: Path) -> dict:
+    """Conservative local-development fallback where dir_fd/O_NOFOLLOW is absent."""
+    for component in (target, *target.parents):
+        if component.is_symlink() or (
+            hasattr(component, "is_junction") and component.is_junction()
+        ):
+            raise ValueError("watchdog status path must not contain links")
+    before_path = target.stat(follow_symlinks=False)
+    if not stat.S_ISREG(before_path.st_mode) or before_path.st_nlink != 1:
+        raise ValueError("watchdog status must be a single-link regular file")
+    if before_path.st_size <= 0 or before_path.st_size > MAX_STATUS_BYTES:
+        raise ValueError("watchdog status size is outside policy")
+    with target.open("rb") as handle:
+        before_fd = os.fstat(handle.fileno())
+        if (before_fd.st_dev, before_fd.st_ino) != (before_path.st_dev, before_path.st_ino):
+            raise ValueError("watchdog status changed before opening")
+        raw = handle.read(MAX_STATUS_BYTES + 1)
+        after_fd = os.fstat(handle.fileno())
+    after_path = target.stat(follow_symlinks=False)
+    identity = lambda item: (
+        item.st_dev, item.st_ino, item.st_size, item.st_mtime_ns,
+        item.st_ctime_ns, item.st_nlink,
+    )
+    if (len(raw) > MAX_STATUS_BYTES or len(raw) != before_path.st_size
+            or identity(before_path) != identity(before_fd)
+            or identity(before_fd) != identity(after_fd)
+            or identity(after_fd) != identity(after_path)):
+        raise ValueError("watchdog status changed while being read")
+    payload = json.loads(raw.decode("utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError("watchdog status root must be an object")
+    return payload
+
+
 def _read_snapshot(target: Path) -> dict:
-    """Read one private regular-file snapshot through no-follow directory handles.
+    """Read a private snapshot without following links where the platform allows.
 
     Opening each path component relative to the already-open parent prevents a
     concurrent symlink swap from redirecting the evidence read. The final file
@@ -50,7 +84,7 @@ def _read_snapshot(target: Path) -> dict:
     if not target.is_absolute() or not target.name or ".." in target.parts:
         raise ValueError("watchdog status path is invalid")
     if os.name != "posix" or not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY"):
-        raise OSError("safe no-follow status reads are unavailable on this platform")
+        return _read_snapshot_portable(target)
 
     directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     file_flags = os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0)
