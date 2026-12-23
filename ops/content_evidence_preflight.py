@@ -12,7 +12,7 @@ import sqlite3
 import stat
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 MAX_EVIDENCE_BYTES = 50 * 1024 * 1024
 MAX_MANIFEST_BYTES = 1024 * 1024
@@ -218,7 +218,7 @@ def run_preflight(database: str | Path, evidence_root: str | Path,
                 if not columns.issubset(actual):
                     raise ValueError("governance_schema_unavailable:" + table)
             rights = db.execute("SELECT rights_id,asset_id,evidence_ref,evidence_sha256,status FROM content_rights ORDER BY rights_id").fetchall()
-            news = db.execute("SELECT news_id,evidence_ref,evidence_sha256 FROM news_items ORDER BY news_id").fetchall()
+            news = db.execute("SELECT news_id,source_id,source_url,evidence_ref,evidence_sha256 FROM news_items ORDER BY news_id").fetchall()
             sources = db.execute("SELECT source_id,publisher,canonical_domain,official_url,reuse_basis,reviewer,identity_verified,reviewed_at,review_expires_at,enabled FROM news_sources WHERE enabled=1 ORDER BY source_id").fetchall()
         finally:
             db.close()
@@ -239,8 +239,19 @@ def run_preflight(database: str | Path, evidence_root: str | Path,
                     raise ValueError("source_permission_" + field + "_missing")
             if item["canonical_domain"] != item["canonical_domain"].strip().lower().rstrip("."):
                 raise ValueError("source_permission_canonical_domain_not_normalized")
-            if not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?", item["canonical_domain"]):
+            domain_label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+            if not re.fullmatch(domain_label + r"(?:\." + domain_label + r")+", item["canonical_domain"]):
                 raise ValueError("source_permission_canonical_domain_invalid")
+            try:
+                official = urlsplit(item["official_url"])
+                official_host = official.hostname.lower().rstrip(".") if official.hostname else ""
+                official_port = official.port
+            except ValueError as exc:
+                raise ValueError("source_permission_official_url_invalid") from exc
+            if (official.scheme != "https" or official_host != item["canonical_domain"]
+                    or official.username is not None or official.password is not None
+                    or official.query or official.fragment or official_port not in (None, 443)):
+                raise ValueError("source_permission_official_url_invalid")
             reviewed_at = _timestamp(item["reviewed_at"], "source_reviewed_at")
             valid_until = _timestamp(item["valid_until"], "source_permission_valid_until")
             if reviewed_at > checked_at or valid_until <= checked_at or valid_until <= reviewed_at:
@@ -251,6 +262,30 @@ def run_preflight(database: str | Path, evidence_root: str | Path,
             missing = sorted(enabled_ids - set(manifest_sources))
             extra = sorted(set(manifest_sources) - enabled_ids)
             raise ValueError("source_permission_manifest_coverage_mismatch:missing=" + ",".join(missing) + ";extra=" + ",".join(extra))
+        for news_row in news:
+            source_item = manifest_sources.get(news_row["source_id"])
+            if source_item is None:
+                results.append({
+                    "entity": "news:" + news_row["news_id"], "ok": False,
+                    "reason": "news_source_not_enabled_or_permission_reviewed",
+                })
+                continue
+            try:
+                news_url = urlsplit(news_row["source_url"])
+                news_host = news_url.hostname.lower().rstrip(".") if news_url.hostname else ""
+                news_port = news_url.port
+            except (AttributeError, TypeError, ValueError):
+                news_host, news_port, news_url = "", None, None
+            source_domain = source_item["canonical_domain"]
+            if (news_url is None or news_url.scheme != "https"
+                    or not (news_host == source_domain or news_host.endswith("." + source_domain))
+                    or news_url.username is not None or news_url.password is not None
+                    or news_port not in (None, 443)):
+                results.append({
+                    "entity": "news:" + news_row["news_id"], "ok": False,
+                    "reason": "news_source_url_outside_reviewed_domain",
+                })
+
         for row in sources:
             item = manifest_sources[row["source_id"]]
             if row["identity_verified"] != 1:
