@@ -16,7 +16,7 @@ from listener_load_test import (
 class FakeResponse:
     status = 200
 
-    def __init__(self, content_type="audio/mpeg; charset=binary", payload=b"stream-bytes"):
+    def __init__(self, content_type="audio/mpeg", payload=b"stream-bytes"):
         self.headers = {"Content-Type": content_type}
         self.payload = payload
 
@@ -76,7 +76,7 @@ class ListenerLoadTests(unittest.TestCase):
         self.assertEqual(report["successful_listeners"], 0)
 
     def test_malformed_audio_content_types_are_not_accepted(self):
-        for media_type in ("audio/", "audio /mpeg", "audio/mpeg junk", "/mpeg", "audio\\n/mpeg"):
+        for media_type in ("audio/", "audio /mpeg", "audio/mpeg junk", "/mpeg", "audio\\n/mpeg", "audio/mpeg; charset=utf-8", " Audio/mpeg", "Audio/MPEG", "application/ogg; charset=utf-8"):
             with self.subTest(media_type=media_type):
                 report = run_load_test(
                     "https://stream.example/live", listeners=1,
@@ -100,7 +100,7 @@ class ListenerLoadTests(unittest.TestCase):
         self.assertFalse(report["ok"])
 
     def test_audio_application_types_are_accepted(self):
-        for media_type in ("application/ogg", "application/x-ogg", "application/octet-stream", "audio/aac"):
+        for media_type in ("application/ogg", "application/x-ogg", "audio/aac"):
             with self.subTest(media_type=media_type):
                 report = run_load_test(
                     "https://stream.example/live", listeners=1,
@@ -108,6 +108,17 @@ class ListenerLoadTests(unittest.TestCase):
                     clock=lambda: 1.0,
                 )
                 self.assertTrue(report["ok"])
+
+
+    def test_generic_binary_content_type_is_not_accepted_as_audio(self):
+        report = run_load_test(
+            "https://stream.example/live", listeners=1,
+            opener=lambda *_args, **_kwargs: FakeResponse("application/octet-stream"),
+            clock=lambda: 1.0,
+        )
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["successful_listeners"], 0)
+        self.assertEqual(report["failed_listeners"], 1)
 
     def test_listener_count_is_bounded(self):
         with self.assertRaises(ValueError):
