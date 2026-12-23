@@ -18,8 +18,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Callable
-from urllib.error import HTTPError
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 MAX_LISTENERS = 100
 DEFAULT_READ_BYTES = 4096
@@ -64,7 +63,7 @@ class _SameOriginHTTPSRedirectHandler(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         try:
             destination = urlsplit(newurl)
-            destination_url = urllib.parse.urljoin(req.full_url, newurl)
+            destination_url = urljoin(req.full_url, newurl)
             origin = _validate_https_stream_url(destination_url)
         except (TypeError, ValueError):
             return None
