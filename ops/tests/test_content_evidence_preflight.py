@@ -144,6 +144,57 @@ class ContentEvidencePreflightTests(unittest.TestCase):
         self.run_check()
         self.assertEqual(before, self.db.stat().st_mtime_ns)
 
+    def test_symlinked_parent_directory_is_rejected(self):
+        nested = self.evidence / "nested"
+        nested.mkdir(mode=0o700)
+        (nested / "rights.pdf").write_bytes(self.rights_bytes)
+        (nested / "rights.pdf").chmod(0o600)
+        linked = self.evidence / "linked"
+        linked.symlink_to(nested, target_is_directory=True)
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE content_rights SET evidence_ref='linked/rights.pdf'")
+        self.assertIn("evidence_symlink_forbidden",
+                      [item.get("reason") for item in self.run_check()["failures"]])
+
+    def test_hardlinked_evidence_is_rejected(self):
+        outside = self.root / "outside.pdf"
+        outside.write_bytes(self.rights_bytes)
+        outside.chmod(0o600)
+        target = self.evidence / "rights.pdf"
+        target.unlink()
+        target.hardlink_to(outside)
+        self.assertIn("evidence_hardlink_forbidden",
+                      [item.get("reason") for item in self.run_check()["failures"]])
+
+    def test_evidence_append_during_hash_is_rejected(self):
+        import os
+        from unittest.mock import patch
+        target = self.evidence / "rights.pdf"
+        target_inode = target.stat().st_ino
+        original_read = os.read
+        appended = False
+
+        def append_then_read(descriptor, size):
+            nonlocal appended
+            if os.fstat(descriptor).st_ino == target_inode and not appended:
+                with target.open("ab") as handle:
+                    handle.write(b"-concurrent-change")
+                appended = True
+            return original_read(descriptor, size)
+
+        with patch("content_evidence_preflight.os.read", side_effect=append_then_read):
+            report = self.run_check()
+        self.assertTrue(appended)
+        self.assertIn("evidence_changed_during_hash",
+                      [item.get("reason") for item in report["failures"]])
+
+    def test_evidence_root_symlink_component_is_rejected(self):
+        linked_parent = self.root / "linked-parent"
+        linked_parent.symlink_to(self.root, target_is_directory=True)
+        report = run_preflight(self.db, linked_parent / "evidence", at=self.now.isoformat())
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["error"], "evidence_path_component_unsafe")
+
 
 if __name__ == "__main__":
     unittest.main()
