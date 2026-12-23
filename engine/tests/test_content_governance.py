@@ -18,6 +18,8 @@ class ContentGovernanceTests(unittest.TestCase):
         (self.media / "song.mp3").write_bytes(b"synthetic-audio-fixture")
         (self.media / "news.mp3").write_bytes(b"synthetic-news-fixture")
         (self.media / "pending.mp3").write_bytes(b"synthetic-pending-fixture")
+        (self.media / "rejected.mp3").write_bytes(b"synthetic-rejected-fixture")
+        (self.media / "expired.mp3").write_bytes(b"synthetic-expired-fixture")
         self.store = ContentGovernanceStore(root / "state.sqlite3", self.media)
         self.now = datetime.now(timezone.utc).replace(microsecond=0)
         self.start = (self.now - timedelta(minutes=2)).isoformat()
@@ -320,6 +322,22 @@ class ContentGovernanceTests(unittest.TestCase):
                 self.store.add_rights(self.song["asset_id"], "Holder", "evidence/ref",
                     self.evidence_hash, case["uses"], case["territories"], self.start,
                     self.end, "reviewer", restrictions=case["restrictions"])
+
+    def test_rejected_and_expired_rights_never_allow_playout(self):
+        rejected = self.store.register_asset("music", "rejected.mp3", {}, "operator")
+        self.store.add_rights(rejected["asset_id"], "Holder", "evidence/rejected",
+            self.evidence_hash, ["linear_radio"], ["IN"], self.start, self.end,
+            "reviewer", status="rejected")
+        self.assertFalse(self.store.eligibility(rejected["asset_id"], "IN", "linear_radio").eligible)
+        expired = self.store.register_asset("music", "expired.mp3", {}, "operator")
+        expired_start = (self.now - timedelta(days=3)).isoformat()
+        expired_end = (self.now - timedelta(days=1)).isoformat()
+        self.store.add_rights(expired["asset_id"], "Holder", "evidence/expired",
+            self.evidence_hash, ["linear_radio"], ["IN"], expired_start, expired_end,
+            "reviewer", status="approved")
+        result = self.store.eligibility(expired["asset_id"], "IN", "linear_radio")
+        self.assertFalse(result.eligible)
+        self.assertIn("no_current_matching_rights", result.reason_codes)
 
 if __name__ == "__main__":
     unittest.main()
