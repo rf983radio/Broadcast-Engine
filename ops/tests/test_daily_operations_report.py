@@ -176,6 +176,28 @@ class DailyOperationsReportTests(unittest.TestCase):
         self.assertIn("news_human_audio_review_missing",
                       [item["reason"] for item in report["failures"]])
 
+    def test_missing_human_approval_audit_event_blocks_news(self):
+        self.add_news(("n1", "വാർത്ത", "news.mp3", "ml",
+                       "2026-12-23T08:30:00+05:30", 300))
+        self.add_approved_news()
+        with sqlite3.connect(self.db) as db:
+            db.execute("DELETE FROM governance_audit WHERE entity_id='n1'")
+        report = audit_schedule(self.db, self.media, "2026-12-23T03:00:00+00:00")
+        self.assertFalse(report["ok"])
+        self.assertIn("news_approval_audit_evidence_missing",
+                      [item["reason"] for item in report["failures"]])
+
+    def test_approval_audit_actor_must_match_editor(self):
+        self.add_news(("n1", "വാർത്ത", "news.mp3", "ml",
+                       "2026-12-23T08:30:00+05:30", 300))
+        self.add_approved_news()
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE governance_audit SET actor='other-editor' WHERE entity_id='n1'")
+        report = audit_schedule(self.db, self.media, "2026-12-23T03:00:00+00:00")
+        self.assertFalse(report["ok"])
+        self.assertIn("news_approval_audit_actor_mismatch",
+                      [item["reason"] for item in report["failures"]])
+
     def test_source_review_expiry_must_cover_full_news_slot(self):
         self.add_news(("n1", "വാർത്ത", "news.mp3", "ml",
                        "2026-12-23T08:30:00+05:30", 300))
