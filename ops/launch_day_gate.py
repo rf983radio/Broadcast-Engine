@@ -52,6 +52,9 @@ def _gate(
         raise ValueError(label + " evidence is dated too far in the future")
     if evidence_age > max_age_seconds:
         raise ValueError(label + " evidence is stale")
+    skipped = report.get("skipped", False)
+    if not isinstance(skipped, bool):
+        raise ValueError(label + " skipped marker must be boolean")
     checks = report.get("checks")
     summary = report.get("summary")
     if not isinstance(checks, list) or not checks or not isinstance(summary, dict):
@@ -74,7 +77,7 @@ def _gate(
     ok = expected["failed"] == 0
     if report.get("ok") is not ok or report.get("decision") != ("GO" if ok else "NO_GO"):
         raise ValueError(label + " decision contradicts its checks")
-    return ok
+    return ok and not skipped
 
 
 def validate_launch_report(
@@ -131,40 +134,30 @@ def validate_launch_report(
         website, "website deployment", now=current,
         max_age_seconds=max_age_seconds, future_skew_seconds=future_skew_seconds,
     )
-    if website.get("skipped") is True:
-        website_ok = False
 
     live_website = report.get("public_website_live")
     live_ok = _gate(
         live_website, "live public website", now=current,
         max_age_seconds=max_age_seconds, future_skew_seconds=future_skew_seconds,
     )
-    if live_website.get("skipped") is True:
-        live_ok = False
 
     public_api = report.get("public_live_api")
     public_api_ok = _gate(
         public_api, "public live API", now=current,
         max_age_seconds=max_age_seconds, future_skew_seconds=future_skew_seconds,
     )
-    if public_api.get("skipped") is True:
-        public_api_ok = False
 
     public_content = report.get("public_content_feeds")
     public_content_ok = _gate(
         public_content, "public schedule and Malayalam news", now=current,
         max_age_seconds=max_age_seconds, future_skew_seconds=future_skew_seconds,
     )
-    if public_content.get("skipped") is True:
-        public_content_ok = False
 
     operational = report.get("operational_acceptance")
     operational_ok = _gate(
         operational, "operational acceptance", now=current,
         max_age_seconds=max_age_seconds, future_skew_seconds=future_skew_seconds,
     )
-    if operational.get("skipped") is True:
-        operational_ok = False
 
     detailed = {
         "deployed_website": website_ok,
