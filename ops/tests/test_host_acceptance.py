@@ -2,8 +2,27 @@ import json, os, sys, tempfile, unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from host_acceptance import _read_runtime_status, evaluate_runtime_status
+from host_acceptance import _configured_stream_url, _read_runtime_status, evaluate_runtime_status
 class HostAcceptanceTests(unittest.TestCase):
+    def test_public_stream_url_is_primary_and_legacy_name_is_fallback(self):
+        self.assertEqual(
+            _configured_stream_url({"RF983_PUBLIC_STREAM_URL": "https://radio.example/stream"}),
+            "https://radio.example/stream",
+        )
+        self.assertEqual(
+            _configured_stream_url({"STREAM_URL": "https://legacy.example/stream"}),
+            "https://legacy.example/stream",
+        )
+
+    def test_explicit_stream_url_overrides_environment_and_blank_values_are_ignored(self):
+        self.assertEqual(
+            _configured_stream_url(
+                {"RF983_PUBLIC_STREAM_URL": "https://configured.example/stream"},
+                " https://explicit.example/stream ",
+            ),
+            "https://explicit.example/stream",
+        )
+        self.assertEqual(_configured_stream_url({"RF983_PUBLIC_STREAM_URL": "  ", "STREAM_URL": ""}), "")
     def test_fresh_playing_and_on_air_pass(self):
         now=datetime.now(timezone.utc)
         for state in ("playing","on_air"):
