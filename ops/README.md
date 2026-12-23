@@ -283,7 +283,7 @@ The authenticated Operator Studio correlates engine health incidents, independen
 
 ## Full operational acceptance
 
-See [Full operational acceptance](FULL-OPERATIONAL-ACCEPTANCE.md) for the single fail-closed host, runtime broadcast-rights, backup, recovery, audit, incident-source and public-audio acceptance command. It verifies that the playout unit references the configured private environment file, runtime rights enforcement is enabled, and every enabled catalogue asset has current broadcast permission before public-stream checks run. It writes private local evidence and never changes production services or sends data to third parties.
+See [Full operational acceptance](FULL-OPERATIONAL-ACCEPTANCE.md) for the single fail-closed host-clock, host/runtime, broadcast-rights, backup, recovery, audit, incident-source, public-watchdog and public-audio acceptance command. It verifies that the playout unit references the configured private environment file, runtime rights enforcement is enabled, and every enabled catalogue asset has current broadcast permission before public-stream checks run. It writes private local evidence and never changes production services or sends data to third parties.
 
 
 ## Public endpoint configuration audit
@@ -367,7 +367,7 @@ python3 ops/verify_operational_acceptance.py \
   /var/lib/rf983/acceptance/acceptance-YYYYMMDDTHHMMSSffffffZ
 ```
 
-The verifier checks the GO/NO_GO summary and the eight fixed evidence artifacts against their SHA-256 manifest. It is read-only, rejects unsafe files and manifest path injection, and does not establish evidence provenance or continuing service health. See [Operational acceptance evidence verification](OPERATIONAL-ACCEPTANCE-EVIDENCE.md).
+The verifier checks the GO/NO_GO summary and all ten fixed evidence artifacts against their SHA-256 manifest, including host-clock and public-audio watchdog evidence. It is read-only, rejects unsafe files and manifest path injection, and does not establish evidence provenance or continuing service health. See [Operational acceptance evidence verification](OPERATIONAL-ACCEPTANCE-EVIDENCE.md).
 
 ## Media rights and broadcast eligibility
 
