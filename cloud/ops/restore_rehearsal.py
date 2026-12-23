@@ -8,6 +8,7 @@ normalized extraction of the Nextcloud archive for an operator-controlled test i
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import math
@@ -60,6 +61,16 @@ def _open_regular(path: Path, label: str):
     except Exception:
         os.close(descriptor)
         raise
+
+
+@contextmanager
+def _safe_tar(path: Path):
+    stream = _open_regular(path, "Nextcloud archive")
+    try:
+        with tarfile.open(fileobj=stream, mode="r:gz") as archive:
+            yield archive
+    finally:
+        stream.close()
 
 
 def _sha256(path: Path) -> str:
@@ -154,7 +165,7 @@ def inspect_archive(archive: Path) -> tuple[list[tarfile.TarInfo], int, int]:
     roots: set[str] = set()
     total_bytes = 0
     try:
-        with tarfile.open(archive, mode="r:gz") as tar:
+        with _safe_tar(archive) as tar:
             for member in tar:
                 if len(members) >= MAX_MEMBERS:
                     raise BackupError("Nextcloud archive contains too many entries.")
