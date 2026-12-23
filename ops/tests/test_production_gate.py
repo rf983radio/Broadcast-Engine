@@ -158,7 +158,10 @@ class ProductionGateTests(unittest.TestCase):
         self.assertFalse(self.evaluate()["checks"][2]["ok"])
 
     def test_soak_media_type_must_be_normalized(self):
-        for content_type in ("Audio/MPEG", " audio/mpeg", "audio/mpeg "):
+        for content_type in (
+            "Audio/MPEG", " audio/mpeg", "audio/mpeg ",
+            "audio/", "audio /mpeg", "/mpeg", "audio/mpeg junk",
+        ):
             with self.subTest(content_type=content_type):
                 self.evidence["soak"]["content_type"] = content_type
                 self.assertFalse(self.evaluate()["checks"][2]["ok"])
