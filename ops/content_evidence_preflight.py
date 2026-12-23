@@ -82,6 +82,10 @@ def _safe_file(root: Path, reference: str, limit: int, include_bytes: bool = Fal
     directory_fd = _open_directory_path(root)
     descriptor = None
     try:
+        root_info = os.fstat(directory_fd)
+        if (not stat.S_ISDIR(root_info.st_mode) or root_info.st_uid != os.geteuid()
+                or stat.S_IMODE(root_info.st_mode) & 0o077):
+            raise ValueError("evidence_root_permissions_unsafe")
         directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
         for part in rel.parts[:-1]:
             try:
