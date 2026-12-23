@@ -138,7 +138,7 @@ class RestoreRehearsalTests(unittest.TestCase):
             members = [("config", None), ("data", None), ("custom_apps", None), ("themes", None),
                        ("../../outside", b"escape")]
             make_archive(archive, members)
-            with self.assertRaisesRegex(BackupError, "traversing"):
+            with self.assertRaisesRegex(BackupError, "invalid path component"):
                 inspect_archive(archive)
 
     def test_rejects_archive_symlinks_and_hardlinks(self):
