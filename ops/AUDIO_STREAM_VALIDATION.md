@@ -33,8 +33,7 @@ RF983_PUBLIC_STREAM_URL='https://YOUR-PUBLIC-LISTENER/mount' \
   --report /var/tmp/rf983-audio-probe.json
 ```
 
-The duration is bounded to 1–86400 seconds (up to 24 hours). Timeout must
-exceed the duration and may be up to 90000 seconds. Long runs should be
+The duration is a finite numeric value bounded to 1–86400 seconds (up to 24 hours). Timeout must be a finite numeric value, exceed the duration and may be up to 90000 seconds. Boolean, non-numeric, NaN and infinite values are rejected before FFmpeg is started. Long runs should be
 launched inside a persistent terminal session (for example, `tmux`) on the
 RF983-controlled host. A 24-hour run is a sustained single-connection decode
 test, not a guarantee of future uptime.

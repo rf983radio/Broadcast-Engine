@@ -109,6 +109,29 @@ class AudioStreamProbeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             probe_stream("https://radio.example/live", 20, 20, ffmpeg="ffmpeg", runner=self.runner_for())
 
+    def test_rejects_non_finite_or_boolean_duration(self):
+        for value in (True, False, float("nan"), float("inf"), float("-inf"), "20", None):
+            with self.subTest(duration=value), self.assertRaises(ValueError):
+                probe_stream(
+                    "https://radio.example/live", value, 45,
+                    ffmpeg="ffmpeg", runner=self.runner_for(),
+                )
+
+    def test_rejects_non_finite_or_boolean_timeout(self):
+        for value in (True, False, float("nan"), float("inf"), float("-inf"), "45", None):
+            with self.subTest(timeout=value), self.assertRaises(ValueError):
+                probe_stream(
+                    "https://radio.example/live", 20, value,
+                    ffmpeg="ffmpeg", runner=self.runner_for(),
+                )
+
+    def test_rejects_empty_or_non_string_stream_url(self):
+        for value in ("", "   ", None, True):
+            with self.subTest(url=value), self.assertRaises(ValueError):
+                probe_stream(
+                    value, 20, 45, ffmpeg="ffmpeg", runner=self.runner_for(),
+                )
+
     def test_accepts_near_24_hour_decode_window(self):
         runner = self.runner_for(decoded=86400 * 1_000_000)
         report = probe_stream(
