@@ -40,6 +40,24 @@ class NewsCadenceAuditTests(unittest.TestCase):
         self.assertEqual(report["summary"]["scheduled_slots"], 4)
         self.assertEqual(report["findings"], [])
 
+    def test_full_launch_night_window_has_twelve_half_hour_slots(self):
+        start = "2026-12-26T18:00:00+05:30"
+        end = "2026-12-27T00:00:00+05:30"
+        items = []
+        for index in range(12):
+            hour = 18 + index // 2
+            minute = 30 if index % 2 else 0
+            slot = f"2026-12-26T{hour:02d}:{minute:02d}:00+05:30"
+            items.append(bulletin(f"launch-{index + 1}", slot))
+        # The exclusive midnight boundary is not an additional slot.
+        items.append(bulletin("outside-window", end))
+        report = audit_news_cadence(items, start, end)
+        self.assertTrue(report["ok"])
+        self.assertEqual(report["summary"]["expected_slots"], 12)
+        self.assertEqual(report["summary"]["scheduled_slots"], 12)
+        self.assertEqual(report["summary"]["missing_slots"], 0)
+        self.assertEqual(report["summary"]["duplicate_slots"], 0)
+
     def test_missing_bulletin_fails_closed(self):
         report = self.audit(self.expected()[:-1])
         self.assertFalse(report["ok"])
