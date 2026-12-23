@@ -150,6 +150,55 @@ class LaunchSequenceAcceptanceTests(unittest.TestCase):
         self.assertEqual(len(completed_intro_slots), 24)
         self.assertEqual(len(set(completed_intro_slots)), 24)
 
+
+    def test_full_day_simulation_keeps_48_news_slots_and_96_intro_slots_consistent(self):
+        start_of_day = self.at(0, 0)
+        news_ids = []
+        for index in range(48):
+            slot = start_of_day + timedelta(minutes=30 * index)
+            news_id = f"full-day-news-{index + 1:02d}"
+            self.store.add_news(
+                f"Malayalam bulletin {index + 1}", "news.mp3",
+                slot.isoformat(), 600, language="ml", news_id=news_id,
+            )
+            news_ids.append(news_id)
+
+        completed_news = []
+        completed_intros = []
+        for index, news_id in enumerate(news_ids):
+            slot = start_of_day + timedelta(minutes=30 * index)
+            during_news = slot + timedelta(minutes=5)
+            self.assertEqual(self.choose(during_news).kind, "news")
+            self.assertIsNone(self.store.intro_decision(during_news, "intro.mp3"))
+
+            bulletin_end = slot + timedelta(minutes=10)
+            self.store.record_news_completion(news_id, bulletin_end)
+            after_news = bulletin_end + timedelta(seconds=1)
+            self.assertEqual(self.choose(after_news).kind, "music")
+
+            coincident_intro = self.store.intro_decision(after_news, "intro.mp3")
+            self.assertIsNotNone(coincident_intro)
+            self.assertEqual(coincident_intro.item_id, slot.isoformat())
+            self.store.record_intro_slot(coincident_intro.item_id, after_news)
+            completed_intros.append(coincident_intro.item_id)
+
+            quarter_hour = slot + timedelta(minutes=15)
+            next_intro = self.store.intro_decision(quarter_hour, "intro.mp3")
+            self.assertIsNotNone(next_intro)
+            self.assertEqual(next_intro.item_id, quarter_hour.isoformat())
+            self.store.record_intro_slot(next_intro.item_id, quarter_hour)
+            completed_intros.append(next_intro.item_id)
+
+            music_resume = quarter_hour + timedelta(minutes=1)
+            self.assertEqual(self.choose(music_resume).kind, "music")
+            self.assertIsNone(self.store.intro_decision(music_resume, "intro.mp3"))
+            completed_news.append(news_id)
+
+        self.assertEqual(len(completed_news), 48)
+        self.assertEqual(len(set(completed_news)), 48)
+        self.assertEqual(len(completed_intros), 96)
+        self.assertEqual(len(set(completed_intros)), 96)
+
     def test_completed_slot_survives_store_restart(self):
         instant = self.at(18, 0)
         first = self.store.intro_decision(instant, "intro.mp3")
