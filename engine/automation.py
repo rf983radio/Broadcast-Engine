@@ -415,8 +415,12 @@ class AutomationStore:
 
     def next_decision(self, playlist_id: str, at: datetime,
                       fallback_path: str | None = None, cooldown_tracks: int = 5,
-                      failover_playlist_id: str | None = None) -> PlayDecision | None:
+                      failover_playlist_id: str | None = None,
+                      exclude_news_ids: set[str] | None = None) -> PlayDecision | None:
         due = self.due_items(at)
+        if exclude_news_ids:
+            due = [item for item in due
+                   if not (item.kind == "news" and item.id in exclude_news_ids)]
         if due and due[0].kind == "news":
             item = due[0]
             return PlayDecision(item.id, "news", item.title, item.media_path or "",
