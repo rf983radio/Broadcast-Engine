@@ -21,6 +21,9 @@ package against the Part 5 source/story registry. It requires:
 - A claim ledger: every factual claim must be marked verified, identify the
   included source story IDs, name its checker and provide a timezone-aware check
   timestamp.
+- An explicit editor attestation that every name, place, number and date in the
+  script has been checked, plus per-entity verification records mapped to sources.
+  This is a human completeness attestation, not automatic entity recognition.
 - Name/place/number/date verification can be recorded as claim ledger entries
   with `subject_key` and `value`. Conflicting values for the same subject key
   block the entire package.
@@ -50,6 +53,17 @@ The caller supplies a JSON object with these fields:
   "freshness_classes": {
     "PART5_APPROVED_NEWS_ID": "standard"
   },
+  "entity_check_complete": true,
+  "entity_checks": [
+    {
+      "kind": "place",
+      "value": "VERIFIED PLACE NAME",
+      "source_story_ids": ["PART5_APPROVED_NEWS_ID"],
+      "checked_by": "FACT_CHECKER_ID",
+      "checked_at": "2026-12-26T17:30:00+05:30",
+      "verified": true
+    }
+  ],
   "claim_checks": [
     {
       "claim_id": "C1",
@@ -71,8 +85,10 @@ The example is a schema illustration only and contains no actual news.
 
 ## Freshness and conflicting information
 
-Freshness is evaluated from the source publication timestamp already recorded
-in Part 5, not from retrieval time alone. Emergency items expire quickly.
+Freshness is evaluated at the later of validation time and scheduled playout
+start, using the source publication timestamp already recorded in Part 5, not
+retrieval time alone. This allows advance preparation while still checking
+freshness at the actual broadcast slot. Emergency items expire quickly.
 Warnings must be rechecked at playout; this validator does not subscribe to live
 alerts or know whether an issuing authority has updated a warning. Conflicting
 claim values for the same `subject_key` are blocked. Editors must resolve
@@ -83,7 +99,9 @@ conflicts against primary evidence before rebuilding the package.
 The validated package reports its exact slot, story IDs, source attribution and
 audio digest. It does not itself enqueue audio or change the live scheduler.
 The operator must still register the final audio as a Part 5-governed news asset
-and schedule it through the existing Part 4/5 path. The live scheduler's
+and schedule it through the existing Part 4/5 path. Run the local CLI with
+`python ops/validate_newsroom_bulletin.py --database PATH --media-root PATH
+--package bulletin.json` after preparing the JSON package and audio file. The live scheduler's
 song-boundary behaviour remains a separate required integration: active songs
 must finish before news starts; approved due news must beat the RF983 intro.
 Do not use this validator result as evidence that the live playout loop has
