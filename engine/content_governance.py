@@ -308,7 +308,8 @@ class ContentGovernanceStore:
                         {"rights_id": rights_id, "status": status})
 
     def eligibility(self, asset_id: str, territory: str, use: str,
-                    at: str | None = None) -> Eligibility:
+                    at: str | None = None, update_asset_state: bool = True) -> Eligibility:
+        """Check eligibility; release audits disable persistence to remain read-only."""
         checked = _aware(at, "at") if at else datetime.now(timezone.utc)
         reasons: list[str] = []
         with self._connect() as db:
@@ -338,12 +339,13 @@ class ContentGovernanceStore:
                 break
             if matched is None:
                 reasons.append("no_current_matching_rights")
-            if not reasons and matched:
-                db.execute("UPDATE content_assets SET state='approved',updated_at=? WHERE asset_id=?",
-                           (_now(), asset_id))
-            elif asset["state"] != "quarantined":
-                db.execute("UPDATE content_assets SET state='quarantined',updated_at=? WHERE asset_id=?",
-                           (_now(), asset_id))
+            if update_asset_state:
+                if not reasons and matched:
+                    db.execute("UPDATE content_assets SET state='approved',updated_at=? WHERE asset_id=?",
+                               (_now(), asset_id))
+                elif asset["state"] != "quarantined":
+                    db.execute("UPDATE content_assets SET state='quarantined',updated_at=? WHERE asset_id=?",
+                               (_now(), asset_id))
             return Eligibility(not reasons, asset_id, tuple(reasons), checked.isoformat(),
                                matched["rights_id"] if matched else None, current_hash)
 
@@ -479,7 +481,8 @@ class ContentGovernanceStore:
             self._audit(db, "news.withdrawn", news_id, actor, {"reason": reason})
 
     def news_eligibility(self, news_id: str, territory: str = "IN",
-                         at: str | None = None, check_schedule: bool = True) -> Eligibility:
+                         at: str | None = None, check_schedule: bool = True,
+                         update_asset_state: bool = True) -> Eligibility:
         checked = _aware(at, "at") if at else datetime.now(timezone.utc)
         with self._connect() as db:
             row = db.execute("""SELECT n.*,s.identity_verified,s.reuse_basis,s.review_expires_at,s.enabled
@@ -507,7 +510,8 @@ class ContentGovernanceStore:
                 reasons.append("news_not_yet_scheduled")
             if row["scheduled_end"] and checked >= _aware(row["scheduled_end"], "scheduled_end"):
                 reasons.append("news_schedule_ended")
-        asset_result = self.eligibility(row["asset_id"], territory, "linear_radio", checked.isoformat())
+        asset_result = self.eligibility(row["asset_id"], territory, "linear_radio", checked.isoformat(),
+                                             update_asset_state=update_asset_state)
         reasons.extend(asset_result.reason_codes)
         return Eligibility(not reasons, news_id, tuple(dict.fromkeys(reasons)), checked.isoformat(),
                            asset_result.rights_record_id, asset_result.file_sha256)
@@ -545,7 +549,8 @@ class ContentGovernanceStore:
         if not tracks and not news:
             failures.append({"asset_id": None, "reason_codes": ["no_enabled_catalogue_assets"]})
         for track in tracks:
-            result = self.eligibility(track["id"], territory, "linear_radio", checked_at.isoformat())
+            result = self.eligibility(track["id"], territory, "linear_radio", checked_at.isoformat(),
+                                          update_asset_state=False)
             with self._connect() as db:
                 asset = db.execute("SELECT media_path FROM content_assets WHERE asset_id=?",
                                    (track["id"],)).fetchone()
@@ -566,7 +571,7 @@ class ContentGovernanceStore:
                     JOIN content_assets a ON a.asset_id=n.asset_id WHERE n.news_id=?""",
                     (item["id"],)).fetchone()
             result = self.news_eligibility(item["id"], territory, checked_at.isoformat(),
-                                           check_schedule=False)
+                                           check_schedule=False, update_asset_state=False)
             reasons = list(result.reason_codes)
             if not record:
                 reasons.append("news_editorial_record_missing")
