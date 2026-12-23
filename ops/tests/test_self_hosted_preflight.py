@@ -152,7 +152,10 @@ class SelfHostedPreflightTests(unittest.TestCase):
         def unsynchronized(args, **kwargs):
             result = Mock()
             result.returncode = 0
-            result.stdout = "no"
+            result.stdout = (
+                "no" if "timedatectl" in args
+                else " A..... libmp3lame MP3 (MPEG audio layer 3)"
+            )
             result.stderr = ""
             return result
 
