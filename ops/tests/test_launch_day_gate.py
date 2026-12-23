@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from launch_day_gate import MAX_REPORT_BYTES, _read_report, validate_launch_report
 
 
-NOW = datetime(2026, 12, 27, 10, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 26, 10, 0, tzinfo=timezone.utc)
 
 
 def section(ok=True, name="check"):
@@ -88,7 +88,7 @@ class LaunchDayGateTests(unittest.TestCase):
 
     def test_naive_timestamp_fails(self):
         report = launch_report()
-        report["generated_at"] = "2026-12-27T09:55:00"
+        report["generated_at"] = "2026-12-26T09:55:00"
         with self.assertRaisesRegex(ValueError, "timezone"):
             validate_launch_report(report, now=NOW)
 
