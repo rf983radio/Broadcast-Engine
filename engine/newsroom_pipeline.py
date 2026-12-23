@@ -9,17 +9,15 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
-import sqlite3
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from content_governance import ContentGovernanceStore
 from newsroom import (
-    BULLETIN_DURATION_SECONDS,
     NewsroomError,
     probe_audio,
     validate_bulletin_slot,
@@ -94,7 +92,8 @@ def validate_bulletin_package(
 
     Required package keys:
       bulletin_id, story_ids, script_ml, audio_path, scheduled_start,
-      scheduled_end, editor, audio_reviewer, claim_checks, freshness_classes.
+      scheduled_end, editor, audio_reviewer, claim_checks, freshness_classes,
+      entity_check_complete, entity_checks.
     Each claim check must identify its source story IDs and a named checker.
     High-risk claims additionally require a separate high-risk reviewer.
     """
@@ -126,8 +125,7 @@ def validate_bulletin_package(
         raise BulletinError(str(exc)) from exc
     if checked_at > end.astimezone(timezone.utc):
         raise BulletinError("bulletin slot has already ended")
-    if checked_at < start.astimezone(timezone.utc) - timedelta(minutes=30):
-        raise BulletinError("bulletin cannot be validated more than 30 minutes before its slot")
+    playout_at = max(checked_at, start.astimezone(timezone.utc))
 
     root = Path(media_root).resolve()
     audio_value = _required_text(package.get("audio_path"), "audio_path", 1000)
@@ -147,6 +145,26 @@ def validate_bulletin_package(
     claims = package.get("claim_checks")
     if not isinstance(claims, list) or not claims:
         raise BulletinError("claim_checks must include the checked factual claims")
+    if package.get("entity_check_complete") is not True:
+        raise BulletinError("editor must attest that all names, places, numbers and dates in the script were checked")
+    entity_checks = package.get("entity_checks")
+    if not isinstance(entity_checks, list):
+        raise BulletinError("entity_checks must be a list, even when no entities occur")
+    for index, entity in enumerate(entity_checks):
+        if not isinstance(entity, dict):
+            raise BulletinError(f"entity_checks[{index}] must be an object")
+        if entity.get("kind") not in ENTITY_KINDS:
+            raise BulletinError(f"entity_checks[{index}].kind must be name, place, number or date")
+        _required_text(entity.get("value"), f"entity_checks[{index}].value", 500)
+        sources = entity.get("source_story_ids")
+        if not isinstance(sources, list) or not sources or not set(sources).issubset(set(story_ids)):
+            raise BulletinError(f"entity_checks[{index}] must map to included source stories")
+        _required_text(entity.get("checked_by"), f"entity_checks[{index}].checked_by", 128)
+        entity_time = _timestamp(entity.get("checked_at"), f"entity_checks[{index}].checked_at")
+        if entity_time > checked_at:
+            raise BulletinError(f"entity_checks[{index}] was checked after bulletin validation time")
+        if entity.get("verified") is not True:
+            raise BulletinError(f"entity_checks[{index}] is not explicitly verified")
     claim_ids: set[str] = set()
     claim_subject_values: dict[str, set[str]] = {}
     high_risk_reviewers: set[str] = set()
@@ -190,7 +208,7 @@ def validate_bulletin_package(
         if freshness_class not in FRESHNESS_LIMITS:
             raise BulletinError(f"unsupported freshness class for story {story_id}")
         eligibility = governance.news_eligibility(
-            story_id, territory="IN", at=checked_at.isoformat(),
+            story_id, territory="IN", at=playout_at.isoformat(),
             check_schedule=False, update_asset_state=False,
         )
         if not eligibility.eligible:
@@ -198,8 +216,8 @@ def validate_bulletin_package(
                 f"story {story_id} is not Part 5 eligible: {','.join(eligibility.reason_codes)}"
             )
         with governance._connect() as db:
-            row = db.execute("""SELECT n.source_published_at,n.retrieved_at,s.publisher,
-                s.attribution,s.review_expires_at,s.enabled
+            row = db.execute("""SELECT n.source_published_at,n.retrieved_at,n.source_url,
+                s.publisher,s.attribution,s.review_expires_at,s.enabled,s.canonical_domain
                 FROM news_items n JOIN news_sources s ON s.source_id=n.source_id
                 WHERE n.news_id=?""", (story_id,)).fetchone()
         if not row:
@@ -208,10 +226,13 @@ def validate_bulletin_package(
         retrieved = _timestamp(row["retrieved_at"], f"story {story_id} retrieved_at")
         if published > retrieved or retrieved > checked_at:
             raise BulletinError(f"story {story_id} has inconsistent source timestamps")
-        if checked_at - published > FRESHNESS_LIMITS[freshness_class]:
+        if playout_at - published > FRESHNESS_LIMITS[freshness_class]:
             raise BulletinError(f"story {story_id} is stale for freshness class {freshness_class}")
-        if not row["enabled"] or checked_at >= _timestamp(row["review_expires_at"], "source review expiry"):
+        if not row["enabled"] or playout_at >= _timestamp(row["review_expires_at"], "source review expiry"):
             raise BulletinError(f"story {story_id} source review is disabled or expired")
+        source_host = urlsplit(row["source_url"]).hostname
+        if not source_host or source_host.lower() != row["canonical_domain"].lower():
+            raise BulletinError(f"story {story_id} source URL does not exactly match its registered domain")
         publisher = _required_text(row["publisher"], f"story {story_id} publisher", 300)
         attribution = row["attribution"].strip() or publisher
         attributions.append(f"{publisher} — {attribution}")
