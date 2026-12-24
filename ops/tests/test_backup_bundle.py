@@ -210,6 +210,27 @@ class BackupBundleTests(unittest.TestCase):
 
 
 
+    def test_private_copy_rejects_source_mutation_during_copy(self):
+        source = self.root / "changing-source.json"
+        source.write_bytes(b"original")
+        destination = self.root / "destination"
+        destination.mkdir()
+        real_fstat = os.fstat
+        calls = 0
+
+        def mutate_before_final_check(descriptor):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                with source.open("ab") as changed:
+                    changed.write(b"-changed")
+            return real_fstat(descriptor)
+
+        with patch("restore_bundle.os.fstat", side_effect=mutate_before_final_check):
+            with self.assertRaisesRegex(ValueError, "changed while being copied"):
+                _private_copy(source, destination, ".copy-")
+        self.assertEqual(list(destination.iterdir()), [])
+
     def test_private_copy_rejects_symlink_source(self):
         protected = self.root / "protected-source.json"
         protected.write_text('{"secret": "must-not-be-copied"}', encoding="utf-8")
