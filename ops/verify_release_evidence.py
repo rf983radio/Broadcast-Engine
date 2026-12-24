@@ -16,8 +16,9 @@ EXPECTED = {
     "audio", "content_governance", "part5", "decision",
 }
 EXPECTED_STEPS = {
-    "host_acceptance", "broadcast_rights_clearance", "content_governance_clearance",
-    "monitor", "soak", "listeners", "media", "audio", "part5_content_evidence_clearance",
+    "host_acceptance", "broadcast_rights_clearance", "rights_evidence_file_integrity",
+    "content_governance_clearance", "monitor", "soak", "listeners", "media", "audio",
+    "part5_content_evidence_clearance",
 }
 REQUIRED_GO_CHECKS = {
     "host_acceptance",
