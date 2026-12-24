@@ -218,7 +218,7 @@ def verify_bundle(directory: Path) -> dict:
 
         steps = manifest.get("steps")
         if not isinstance(steps, list) or len(steps) != len(EXPECTED_STEPS):
-            raise EvidenceError("manifest must contain nine producer exit statuses")
+            raise EvidenceError("manifest must contain ten producer exit statuses")
         step_names = []
         step_codes = {}
         for step in steps:
