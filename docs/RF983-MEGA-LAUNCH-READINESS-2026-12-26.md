@@ -1,7 +1,7 @@
 # RF983 RADIO — Mega Development Launch Readiness Report
 
 **Target:** 26 December 2026, night (Asia/Kolkata)  
-**Snapshot:** 24 December 2026 — refreshed after cross-part integration workflow #1702 was queued  
+**Snapshot:** 24 December 2026 — refreshed after cross-part integration workflow #1702 passed  
 **Repositories:** `rf983radio/Broadcast-Engine`, `rf983radio/RF983-Radio`  
 **Scope:** all project parts, repository integration, security, CI evidence and launch decision.
 
@@ -24,14 +24,14 @@ The only confirmed project infrastructure is GitHub. No RF983-controlled product
 - PR #420 remains stacked on a non-default base and has no verified current-head workflow; PR #431 provides a main-based cross-component rehearsal suite with green CI.
 - PR #425's newest head passed all eight CI jobs after the rights-evidence fixture and release-runner test corrections.
 - PR #434's current HMAC evidence-sealing head passed all eight CI jobs after earlier test failures were corrected; it remains open and unmerged.
-- PR #436 is the cross-Part-7/Part-8 integration candidate, targeting main. It now combines the Part 7 evidence gate, Part 8 launch-report contract, HMAC-SHA256 bundle verification, and exact sealed-report/evidence binding. Earlier integration runs #1696–#1701 exposed synthetic GO-path test-fixture issues: first a missing HMAC artifact-record hand-off, then a future fixed test clock and a seal-creation timestamp race. The code now passes verified HMAC artifact records through to the final gate, and the fixture clock is offset to avoid the seal timestamp race. Corrected workflow #1702 is queued; do not call PR #436 green until all eight jobs pass. It remains open and unmerged.
+- PR #436 is the cross-Part-7/Part-8 integration candidate, targeting main. It now combines the Part 7 evidence gate, Part 8 launch-report contract, HMAC-SHA256 bundle verification, and exact sealed-report/evidence binding. Earlier integration runs #1696–#1701 exposed synthetic GO-path test-fixture issues: a missing HMAC artifact-record hand-off, a future fixed test clock, and a seal-creation timestamp race. These were corrected. The latest main-based candidate workflow #1702 passed all eight Python/Cloud matrix jobs. PR #436 remains open and unmerged, so this is candidate-branch validation, not default-branch integration.
 
 ### Listener website
 - PRs #44, #45, #46 and #47 are merged into `RF983-Radio`. This includes the unified single-player shell, feed-runtime cleanup and browser-facing compatibility contracts.
 - PR #49 adds bounded jitter to browser reconnect retries. Its checked workflow passed; the PR remains open.
 - The website still has no verified production stream URL or deployment. Browser-contract tests are not real Chromium, Firefox, WebKit or mobile-device playback tests.
 
-The green CI list above is a set of independent PR-head runs, not one combined end-to-end test on a single merged release commit. PR #436's earlier failing runs are recorded above and excluded from the green aggregate until corrected run #1702 completes.
+The green CI list above is a set of independent PR-head runs, not one combined end-to-end test on a single merged release commit. PR #436's earlier failing runs are recorded above and excluded from the green aggregate until corrected run #1702 completed; its eight jobs passed.
 
 ## Programming contract
 
