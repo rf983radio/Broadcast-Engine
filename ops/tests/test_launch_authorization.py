@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from launch_authorization import ROLES, validate_authorization
 from test_launch_day_gate import launch_report
 
-NOW = datetime(2026, 12, 26, 18, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 26, 10, 0, tzinfo=timezone.utc)
 ENGINE = "a" * 40
 WEBSITE = "b" * 40
 
