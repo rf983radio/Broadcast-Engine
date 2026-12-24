@@ -142,3 +142,20 @@ Redact secrets, private source URLs, personal data and internal network details 
 ---
 
 **Launch principle:** “നിങ്ങളുടെ ലോകം. നിങ്ങളുടെ ശബ്ദം.” — reliable, lawful and verified broadcasting takes priority over meeting a date at any cost.
+
+
+## 10. Final owner authorization gate
+
+After the ordered machine acceptance and launch-day freshness/consistency gate
+pass, complete the separate final human authorization hold point in
+[LAUNCH-AUTHORIZATION.md](LAUNCH-AUTHORIZATION.md). Require five distinct
+human GO approvals for the release owner, host operator, broadcast operator,
+editorial/rights approver and independent verifier. Bind the record to the
+exact Engine/Website commit SHAs and the exact acceptance-report timestamp.
+The approval record must be private, timezone-aware, fresh and expire within
+two hours. Do not create example approvals or reuse an earlier release record.
+
+Run `ops/launch_authorization.py` as the last software gate before the
+authorized operator's separately approved start procedure. The tool is
+read-only and does not authenticate identities cryptographically or start
+broadcasting. Any missing, stale, expired or mismatched approval is NO-GO.
