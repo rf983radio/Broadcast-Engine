@@ -158,6 +158,12 @@ def _atomic_private_write(root_fd: int, name: str, payload: bytes) -> None:
             handle.flush()
             os.fsync(fd)
         os.fchmod(fd, 0o600)
+    except Exception:
+        try:
+            os.unlink(temp_name, dir_fd=root_fd)
+        except OSError:
+            pass
+        raise
     finally:
         os.close(fd)
     try:
@@ -174,6 +180,8 @@ def _atomic_private_write(root_fd: int, name: str, payload: bytes) -> None:
 def seal_bundle(root: str, key_path: str, artifact_paths: list[str], manifest_name: str) -> dict:
     if not artifact_paths:
         raise ValueError("at least one evidence artifact is required")
+    if len(artifact_paths) > 256:
+        raise ValueError("evidence bundle cannot contain more than 256 artifacts")
     name = _manifest_name(manifest_name)
     paths = [_relative_parts(item) for item in artifact_paths]
     canonical_paths = ["/".join(item) for item in paths]
@@ -215,6 +223,8 @@ def verify_bundle(root: str, key_path: str, manifest_name: str) -> dict:
             info = os.fstat(fd)
             if not stat.S_ISREG(info.st_mode) or info.st_size <= 0 or info.st_size > MAX_MANIFEST_BYTES:
                 raise ValueError("evidence manifest is not a bounded regular file")
+            if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o077:
+                raise ValueError("evidence manifest must be operator-owned and private")
             raw = bytearray()
             while len(raw) <= MAX_MANIFEST_BYTES:
                 chunk = os.read(fd, min(65536, MAX_MANIFEST_BYTES + 1 - len(raw)))
