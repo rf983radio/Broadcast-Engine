@@ -10,12 +10,13 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from evidence_bundle_seal import verify_bundle
+from evidence_bundle_seal import _relative_parts, read_artifact_bytes, verify_bundle
 from part7_launch_gate import REQUIRED_CHECKS, evaluate_manifest
 
 MAX_REPORT_AGE = timedelta(minutes=30)
@@ -147,13 +148,15 @@ def _validate_section(section, label, now, expected_checks=None, require_artifac
 
 def _read_sealed_json(path: Path, root: Path, records: dict, label: str):
     try:
-        relative = path.resolve().relative_to(root).as_posix()
+        relative = Path(os.path.abspath(path)).relative_to(
+            Path(os.path.abspath(root))
+        ).as_posix()
     except ValueError as exc:
         raise ValueError(f"{label}: file is outside the sealed evidence root") from exc
     record = records.get(relative)
     if not isinstance(record, dict):
         raise ValueError(f"{label}: file is not included in the HMAC-sealed bundle")
-    raw = path.read_bytes()
+    raw = read_artifact_bytes(str(root), relative)
     digest = hashlib.sha256(raw).hexdigest()
     if len(raw) != record.get("bytes") or digest != record.get("sha256"):
         raise ValueError(f"{label}: bytes differ from the verified HMAC-sealed record")
@@ -181,8 +184,8 @@ def evaluate_unified_release(
     seal_result = None
 
     try:
-        root = Path(seal_root).resolve()
-        key_path = Path(seal_key).resolve()
+        root = Path(os.path.abspath(seal_root))
+        key_path = Path(os.path.abspath(seal_key))
         if key_path.is_relative_to(root):
             raise ValueError("HMAC key must be stored outside the sealed evidence root")
         seal_result = verify_bundle(str(root), str(key_path), seal_manifest)
@@ -199,7 +202,7 @@ def evaluate_unified_release(
         part7_manifest, manifest_rel = _read_sealed_json(
             Path(part7_manifest_path), root, records, "Part 7 evidence manifest"
         )
-        evidence_root_path = Path(evidence_root).resolve()
+        evidence_root_path = Path(os.path.abspath(evidence_root))
         evidence_root_path.relative_to(root)
 
         if not isinstance(part7_manifest, dict) or not isinstance(part7_manifest.get("checks"), list):
@@ -207,7 +210,8 @@ def evaluate_unified_release(
         for index, item in enumerate(part7_manifest["checks"]):
             if not isinstance(item, dict) or not isinstance(item.get("evidence_file"), str):
                 raise ValueError(f"Part 7 check {index} has no evidence_file")
-            evidence_file = (evidence_root_path / item["evidence_file"]).resolve()
+            evidence_parts = _relative_parts(item["evidence_file"])
+            evidence_file = evidence_root_path.joinpath(*evidence_parts)
             relative = evidence_file.relative_to(root).as_posix()
             if relative not in records:
                 raise ValueError(f"Part 7 evidence file is not HMAC-sealed: {relative}")
