@@ -115,11 +115,24 @@ class AudioDecodeProbeTests(unittest.TestCase):
             {"max_bytes": 1024},
             {"max_bytes": 20 * 1024 * 1024},
             {"network_timeout": float("inf")},
+            {"max_download_seconds": 121},
+            {"max_download_seconds": True},
             {"decoder_timeout": 61},
             {"decoder_timeout": True},
         ):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 self.probe(**kwargs)
+
+    def test_download_deadline_fails_before_another_read(self):
+        class Clock:
+            def __init__(self):
+                self.values = iter((0.0, 1.1))
+            def __call__(self):
+                return next(self.values)
+        response = FakeResponse()
+        with self.assertRaisesRegex(ValueError, "download exceeded"):
+            self.probe(response=response, max_download_seconds=1, clock=Clock())
+        self.assertEqual(response.read_total, 0)
 
     def test_plain_http_and_credentials_are_rejected(self):
         for url in (
