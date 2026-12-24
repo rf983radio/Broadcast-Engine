@@ -30,6 +30,13 @@ def _read_evidence(root: Path, relative: str) -> tuple[str, int]:
     try:
         for part in parts[:-1]:
             next_fd = os.open(part, directory_flags, dir_fd=current_fd)
+            directory_meta = os.fstat(next_fd)
+            if not stat.S_ISDIR(directory_meta.st_mode):
+                os.close(next_fd)
+                raise ValueError("evidence path component is not a directory")
+            if stat.S_IMODE(directory_meta.st_mode) & 0o077:
+                os.close(next_fd)
+                raise PermissionError("evidence subdirectories must not grant group or world access")
             opened.append(next_fd)
             current_fd = next_fd
         file_fd = os.open(parts[-1], flags, dir_fd=current_fd)
@@ -96,7 +103,8 @@ def audit_evidence_files(registry_path: Path, evidence_root: Path) -> dict:
             checks.append({"ok": False, "asset": identity, "code": "duplicate_asset"})
             continue
         seen.add(identity)
-        if not isinstance(evidence_file, str) or not _SHA256.fullmatch(expected or ""):
+        if (not isinstance(evidence_file, str) or not isinstance(expected, str)
+                or not _SHA256.fullmatch(expected)):
             checks.append({"ok": False, "asset": identity, "code": "evidence_manifest_missing"})
             continue
         try:
