@@ -1,7 +1,7 @@
 # RF983 RADIO — Mega Development Launch Readiness Report
 
 **Target:** 26 December 2026, night (Asia/Kolkata)  
-**Snapshot:** 24 December 2026 — refreshed after cross-part integration workflow #1705 passed  
+**Snapshot:** 24 December 2026 — refreshed after current PR #435 workflow #1707 and PR #436 workflow #1705 passed all eight jobs  
 **Repositories:** `rf983radio/Broadcast-Engine`, `rf983radio/RF983-Radio`  
 **Scope:** all project parts, repository integration, security, CI evidence and launch decision.
 
@@ -20,7 +20,7 @@ The only confirmed project infrastructure is GitHub. No RF983-controlled product
 - PR #417 is merged: strict full-duration audio decode evidence.
 - PRs #418 and #419 have successful checked CI runs for listener-probe DNS boundaries and HTTPS downgrade rejection.
 - PRs #421–#424 and #426–#433 have successful checked CI runs on their listed heads, covering human authorization, multilingual rehearsal, operational evidence, endpoint binding, media symlink rejection, listener decode, media mutation detection, stable backup snapshots, artifact validation, newsroom rehearsal, release-audit schema correction and Part 7 evidence-based launch gating.
-- PR #435 contains this documentation-only report; its CI status is not used as evidence of station readiness.
+- PR #435 contains this documentation-only report; its latest workflow #1707 passed all eight Python/Cloud matrix jobs. This validates the report branch only, not station readiness.
 - PR #420 remains stacked on a non-default base and has no verified current-head workflow. It overlaps PRs #431/#432 on `ops/newsroom_release_report.py`; reconcile the patch before merging anything from #420. PR #431 provides the main-based cross-component rehearsal suite with green CI.
 - PR #425's newest head passed all eight CI jobs after the rights-evidence fixture and release-runner test corrections.
 - PR #434's current HMAC evidence-sealing head passed all eight CI jobs after earlier test failures were corrected; it remains open and unmerged.
@@ -31,7 +31,7 @@ The only confirmed project infrastructure is GitHub. No RF983-controlled product
 - PR #49 adds bounded jitter to browser reconnect retries. Its checked workflow passed; the PR remains open.
 - The website still has no verified production stream URL or deployment. Browser-contract tests are not real Chromium, Firefox, WebKit or mobile-device playback tests.
 
-The green CI list above is a set of independent PR-head runs, not one combined end-to-end test on a single merged release commit. PR #436's earlier failing runs are recorded above and excluded from the green aggregate until corrected run #1702 completed; its eight jobs passed.
+The green CI list above is a set of independent PR-head runs, not one combined end-to-end test on a single merged release commit. PR #436's earlier failing runs #1696–#1701 exposed synthetic fixture issues; the current combined head passed all eight jobs in run #1705.
 
 ## Programming contract
 
@@ -46,13 +46,29 @@ The current `engine/tests/test_clock_intro.py` explicitly tests all four quarter
 
 News-source acquisition, editorial review, bulletin production, source permissions and reuse rights for actual content remain separate operational requirements. Synthetic rehearsal fixtures do not establish those approvals.
 
+
+## All-parts engineering coverage
+
+| Part | Repository evidence | Current assessment |
+|---|---|---|
+| 1 — Infrastructure and deployment foundation | Host bootstrap, self-hosted preflight, firewall, DNS/TLS, systemd and secret-permission audits | Tooling exists; no owned production host or deployment has been confirmed. |
+| 2 — Automation and playout scheduling | UTC overdue-news recovery, retry/completion tests, fixed-clock intro/news priority tests | Scheduler logic is covered by CI; real playout and audible handoff are unverified. |
+| 3 — Cloud/runtime and stream reliability | Cloud readiness, endpoint/DNS boundaries, HTTPS downgrade rejection, stream soak, listener load and audio decode evidence gates | Security and evidence tooling exists; no live public endpoint or 24-hour production evidence. |
+| 4 — Website and listener experience | Merged #44–#47; #49 reconnect jitter passed CI | One-player contract is integrated; no verified deployment, real stream URL or real-device acceptance. |
+| 5 — Rights, source permissions and newsroom governance | #425 rights-evidence integrity checks; Part 5 readiness and source-permission manifests | Fail-closed tests exist; actual legal grants, territories, source permissions and human editorial approval remain unverified. |
+| 6 — Music library and media operations | #422 multilingual rehearsal; #426 symlink rejection; #428 mutation detection; #429 stable backup snapshot; Part 5/6 content preflight | Catalogue/media safety checks exist; actual licensed production library and independent restore are unverified. |
+| 7 — Newsroom release and evidence | #431 rehearsal acceptance, #432 release-audit schema correction, #433 evidence-based gate; included in #436 | Synthetic end-to-end rehearsal passes candidate CI; real news sources, bulletin assets and editorial sign-off remain outstanding. |
+| 8 — Operations, recovery and final release | #421 human authorization; #423/#430 operational evidence; #434 HMAC seal; #436 Part 7/8 combined gate | Candidate integration passed 8/8; no production host rehearsal, backup restore, human GO or broadcast authorization. |
+
+This matrix describes repository implementation and test evidence. It does not claim every Part is deployed or production-accepted.
+
 ## Engineering and security coverage
 
 ### Scheduler and newsroom
 - UTC-normalized overdue bulletin handling and retry/completion lifecycle have dedicated tests.
 - News remains higher priority than intro and music.
 - Part 7 rehearsal and evidence gates use synthetic fixtures; they do not fetch external news, synthesize real bulletins, or approve editorial content.
-- PR #436 now combines Part 7 evidence validation, Part 8 operational acceptance, and HMAC-sealed evidence. The final corrected integration workflow is pending; owner review and merge remain outstanding.
+- PR #436 now combines Part 7 evidence validation, Part 8 operational acceptance, and HMAC-sealed evidence. Its current main-based candidate workflow #1705 passed all eight jobs; owner review and merge remain outstanding.
 
 ### Rights and content governance
 - Rights registry and private evidence-file integrity checks are designed to fail closed.
@@ -77,7 +93,7 @@ News-source acquisition, editorial review, bulletin production, source permissio
 ## Required integration and release sequence
 
 1. Review current PR heads and merge bases; resolve conflicts without weakening fail-closed checks.
-2. PR #425, #434 and #436 now have green eight-job candidate-branch CI, but still need review and explicit merge authorization. Keep PR #420's current-head CI status explicitly unverified until it runs against an appropriate integration base.
+2. PR #425, #434 and #436 have green eight-job candidate-branch CI, but still need review and explicit merge authorization. PR #420 is still stacked on a non-default base and overlaps the main-based rehearsal/fix in #431/#432; it has no current-head CI and should be reconciled rather than blindly retargeted or merged.
 3. Run the complete repository test matrix on the exact combined candidate commit, not merely separate green PR branches.
 4. Review the combined Part 5/7/8 evidence schemas, endpoint/revision binding, freshness rules and private evidence handling.
 5. Provision and verify an RF983-controlled host, protected configuration, pinned images, firewall, DNS/TLS, public stream/API endpoint and persistent media storage.
@@ -96,7 +112,7 @@ News-source acquisition, editorial review, bulletin production, source permissio
 - No verified production media library, independent backup destination or restore result.
 - Real music/news rights and newsroom source/editorial approvals remain unverified.
 - Real browser/device playback acceptance remains outstanding.
-- Current launch PRs are not yet one fully validated, merged release candidate. PR #420 lacks current-head CI; PRs #425, #434 and #436 remain open despite green candidate-branch CI.
+- Current launch PRs are not yet one fully validated, merged release candidate. PR #420 lacks current-head CI and overlaps main-based #431/#432; PRs #425, #434 and #436 remain open despite green candidate-branch CI.
 - Final human launch authorization has not been granted.
 
 ## Meaning of this report
