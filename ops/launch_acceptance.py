@@ -114,7 +114,7 @@ def _summary(report: dict) -> dict:
             raise ValueError("operational acceptance artifact entry is invalid")
         name, size, digest = item.get("name"), item.get("bytes"), item.get("sha256")
         if (not isinstance(name, str) or not name or name in seen_names
-                or isinstance(size, bool) or not isinstance(size, int) or size < 0
+                or isinstance(size, bool) or not isinstance(size, int) or size <= 0
                 or not isinstance(digest, str) or not _SHA256.fullmatch(digest)):
             raise ValueError("operational acceptance artifact entry is malformed")
         seen_names.add(name)
