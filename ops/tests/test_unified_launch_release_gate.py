@@ -1,0 +1,149 @@
+import hashlib
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT.parent / "ops"))
+from unified_launch_release_gate import (
+    REQUIRED_OPERATIONAL_ARTIFACTS,
+    REQUIRED_OPERATIONAL_CHECKS,
+    REQUIRED_TOP_LEVEL,
+    SECTION_KEYS,
+    evaluate_unified_release,
+)
+from part7_launch_gate import REQUIRED_CHECKS
+
+
+class UnifiedLaunchReleaseGateTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.now = datetime.fromisoformat("2026-12-26T20:00:00+05:30")
+        self.manifest = {"checks": []}
+        for check_id in REQUIRED_CHECKS:
+            path = self.root / (check_id + ".txt")
+            path.write_text("evidence:" + check_id, encoding="utf-8")
+            self.manifest["checks"].append({
+                "check_id": check_id, "status": "PASS",
+                "observed_at": self.now.isoformat(),
+                "evidence_file": path.name,
+                "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                "verified_by": "Reviewer " + check_id,
+                "verifier_role": "independent_listener" if check_id == "independent_stream_probe" else "authorized_reviewer",
+            })
+
+        self.launch = {
+            "schema_version": 2,
+            "generated_at": self.now.isoformat(),
+            "decision": "GO",
+            "ok": True,
+            "summary": {"passed": 5, "failed": 0, "total": 5},
+            "checks": [
+                {"name": name, "ok": True, "detail": "synthetic pass"}
+                for name in REQUIRED_TOP_LEVEL
+            ],
+        }
+        for key in SECTION_KEYS.values():
+            expected = REQUIRED_OPERATIONAL_CHECKS if key == "operational_acceptance" else {key + "_check"}
+            checks = [{"name": name, "ok": True, "detail": "synthetic pass"} for name in expected]
+            section = {
+                "ok": True, "decision": "GO",
+                "checked_at": self.now.isoformat(),
+                "summary": {"passed": len(checks), "failed": 0, "total": len(checks)},
+                "checks": checks,
+            }
+            if key == "website_deployment":
+                section["source_revision"] = "a" * 40
+            if key == "operational_acceptance":
+                section["artifacts"] = [
+                    {"name": name, "bytes": 128, "sha256": "b" * 64}
+                    for name in REQUIRED_OPERATIONAL_ARTIFACTS
+                ]
+            self.launch[key] = section
+
+    def evaluate(self):
+        return evaluate_unified_release(
+            self.launch, self.manifest, self.root, at=self.now.isoformat()
+        )
+
+    def test_all_part7_and_part8_evidence_passes(self):
+        report = self.evaluate()
+        self.assertEqual(report["decision"], "GO")
+        self.assertFalse(report["blockers"])
+        self.assertEqual(report["part7_evidence_summary"]["passed"], len(REQUIRED_CHECKS))
+
+    def test_missing_part7_backup_evidence_is_no_go(self):
+        self.manifest["checks"] = [x for x in self.manifest["checks"] if x["check_id"] != "backup_restore"]
+        report = self.evaluate()
+        self.assertEqual(report["decision"], "NO-GO")
+        self.assertTrue(any("backup_restore:required_evidence_missing" in x for x in report["blockers"]))
+
+    def test_tampered_part7_evidence_is_no_go(self):
+        path = self.root / self.manifest["checks"][0]["evidence_file"]
+        path.write_text("tampered", encoding="utf-8")
+        self.assertEqual(self.evaluate()["decision"], "NO-GO")
+
+    def test_unexpected_part7_check_is_no_go(self):
+        self.manifest["checks"].append({
+            "check_id": "unreviewed_extra", "status": "PASS",
+            "observed_at": self.now.isoformat(), "evidence_file": "extra.txt",
+            "sha256": "c" * 64, "verified_by": "reviewer", "verifier_role": "reviewer",
+        })
+        self.assertEqual(self.evaluate()["decision"], "NO-GO")
+
+    def test_stale_part8_report_is_no_go(self):
+        self.launch["generated_at"] = (self.now - timedelta(minutes=31)).isoformat()
+        self.assertEqual(self.evaluate()["decision"], "NO-GO")
+
+    def test_future_part8_report_is_no_go(self):
+        self.launch["generated_at"] = (self.now + timedelta(minutes=1)).isoformat()
+        self.assertEqual(self.evaluate()["decision"], "NO-GO")
+
+    def test_missing_part8_top_level_gate_is_no_go(self):
+        self.launch["checks"] = self.launch["checks"][:-1]
+        self.launch["summary"] = {"passed": 4, "failed": 0, "total": 4}
+        self.assertEqual(self.evaluate()["decision"], "NO-GO")
+
+    def test_part8_top_level_failure_is_no_go(self):
+        self.launch["checks"][0]["ok"] = False
+        self.launch["summary"] = {"passed": 4, "failed": 1, "total": 5}
+        self.launch["decision"] = "NO_GO"
+        self.launch["ok"] = False
+        self.assertEqual(self.evaluate()["decision"], "NO-GO")
+
+    def test_missing_operational_check_is_no_go(self):
+        section = self.launch["operational_acceptance"]
+        section["checks"] = section["checks"][:-1]
+        section["summary"] = {"passed": 9, "failed": 0, "total": 9}
+        self.assertEqual(self.evaluate()["decision"], "NO-GO")
+
+    def test_missing_operational_artifact_is_no_go(self):
+        self.launch["operational_acceptance"]["artifacts"].pop()
+        self.assertEqual(self.evaluate()["decision"], "NO-GO")
+
+    def test_zero_byte_operational_artifact_is_no_go(self):
+        self.launch["operational_acceptance"]["artifacts"][0]["bytes"] = 0
+        self.assertEqual(self.evaluate()["decision"], "NO-GO")
+
+    def test_skipped_section_is_no_go(self):
+        self.launch["public_live_api"]["skipped"] = True
+        self.assertEqual(self.evaluate()["decision"], "NO-GO")
+
+    def test_missing_timezone_is_no_go(self):
+        self.launch["public_content_feeds"]["checked_at"] = "2026-12-26T20:00:00"
+        self.assertEqual(self.evaluate()["decision"], "NO-GO")
+
+    def test_editor_and_audio_identity_collision_is_no_go(self):
+        for item in self.manifest["checks"]:
+            if item["check_id"] == "audio_signoff":
+                item["verified_by"] = "Reviewer editorial_signoff"
+        self.assertEqual(self.evaluate()["decision"], "NO-GO")
+
+
+if __name__ == "__main__":
+    unittest.main()
