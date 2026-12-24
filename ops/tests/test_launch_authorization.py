@@ -19,7 +19,7 @@ def approval_record():
         "schema_version": 1,
         "decision": "GO",
         "generated_at": generated,
-        "expires_at": (NOW + timedelta(minutes=30)).isoformat(),
+        "expires_at": (NOW + timedelta(minutes=20)).isoformat(),
         "acceptance_generated_at": (NOW - timedelta(minutes=5)).isoformat(),
         "candidate": {"engine_commit": ENGINE, "website_commit": WEBSITE},
         "approvals": [
@@ -110,6 +110,26 @@ class LaunchAuthorizationTests(unittest.TestCase):
                     launch_report(), record, expected_engine_commit=ENGINE,
                     expected_website_commit=WEBSITE, now=NOW,
                 )
+
+    def test_stale_approval_fails(self):
+        acceptance_time = NOW - timedelta(minutes=40)
+        report = launch_report(generated=acceptance_time)
+        for section_name in (
+            "website_deployment", "public_website_live", "public_live_api",
+            "public_content_feeds", "operational_acceptance",
+        ):
+            report[section_name]["checked_at"] = acceptance_time.isoformat()
+        record = approval_record()
+        record["generated_at"] = (NOW - timedelta(minutes=31)).isoformat()
+        record["expires_at"] = (NOW + timedelta(minutes=10)).isoformat()
+        record["acceptance_generated_at"] = acceptance_time.isoformat()
+        for item in record["approvals"]:
+            item["approved_at"] = (NOW - timedelta(minutes=31)).isoformat()
+        with self.assertRaisesRegex(ValueError, "stale"):
+            validate_authorization(
+                report, record, expected_engine_commit=ENGINE,
+                expected_website_commit=WEBSITE, now=NOW,
+            )
 
     def test_approval_must_be_after_machine_evidence(self):
         record = approval_record()
