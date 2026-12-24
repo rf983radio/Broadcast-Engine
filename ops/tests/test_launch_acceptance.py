@@ -18,13 +18,49 @@ def site_report(ok=True):
     }
 
 
+OPERATIONAL_CHECKS = (
+    "host_clock_synchronization",
+    "host_runtime_readiness",
+    "runtime_broadcast_rights",
+    "backup_freshness",
+    "state_backup_recovery",
+    "media_backup_recovery",
+    "operator_audit_integrity",
+    "incident_source_availability",
+    "public_audio_watchdog_health",
+    "public_stream_release_gate",
+)
+OPERATIONAL_ARTIFACTS = (
+    "host_clock_sync",
+    "readiness",
+    "runtime_rights_acceptance",
+    "backup_freshness",
+    "state_recovery_drill",
+    "media_recovery_drill",
+    "audit_integrity",
+    "incident_sources",
+    "public_audio_watchdog",
+    "public_stream_acceptance",
+)
+
+
 def operational_report(ok=True):
     return {
         "ok": ok,
         "decision": "GO" if ok else "NO_GO",
-        "summary": {"passed": 1 if ok else 0, "failed": 0 if ok else 1, "total": 1},
-        "checks": [{"name": "public_stream_release_gate", "ok": ok, "detail": "stream check"}],
-        "artifacts": [{"name": "rights", "bytes": 12, "sha256": "a" * 64}],
+        "summary": {
+            "passed": len(OPERATIONAL_CHECKS) if ok else 0,
+            "failed": 0 if ok else len(OPERATIONAL_CHECKS),
+            "total": len(OPERATIONAL_CHECKS),
+        },
+        "checks": [
+            {"name": name, "ok": ok, "detail": "operational check"}
+            for name in OPERATIONAL_CHECKS
+        ],
+        "artifacts": [
+            {"name": name, "bytes": 12, "sha256": "a" * 64}
+            for name in OPERATIONAL_ARTIFACTS
+        ],
         "evidence_directory": "/private/path/that/must/not/leak",
     }
 
@@ -232,6 +268,53 @@ class LaunchAcceptanceTests(unittest.TestCase):
             operational_fn=lambda **_kwargs: {"ok": True, "decision": "GO"},
         )
         self.assertEqual(report["decision"], "NO_GO")
+
+    def test_missing_required_operational_check_fails_closed(self):
+        malformed = operational_report(True)
+        malformed["checks"] = [
+            item for item in malformed["checks"]
+            if item["name"] != "runtime_broadcast_rights"
+        ]
+        malformed["summary"] = {
+            "passed": len(malformed["checks"]),
+            "failed": 0,
+            "total": len(malformed["checks"]),
+        }
+        report = run_launch_acceptance(
+            site_root=self.site, media_root=self.media, output_dir=self.output,
+            site_audit_fn=lambda _root, **_kwargs: site_report(True),
+            website_probe_fn=lambda _url: site_report(True),
+            operational_fn=lambda **_kwargs: malformed,
+        )
+        self.assertEqual(report["decision"], "NO_GO")
+        self.assertFalse(report["operational_acceptance"]["ok"])
+
+    def test_missing_required_operational_artifact_fails_closed(self):
+        malformed = operational_report(True)
+        malformed["artifacts"] = [
+            item for item in malformed["artifacts"]
+            if item["name"] != "state_recovery_drill"
+        ]
+        report = run_launch_acceptance(
+            site_root=self.site, media_root=self.media, output_dir=self.output,
+            site_audit_fn=lambda _root, **_kwargs: site_report(True),
+            website_probe_fn=lambda _url: site_report(True),
+            operational_fn=lambda **_kwargs: malformed,
+        )
+        self.assertEqual(report["decision"], "NO_GO")
+        self.assertFalse(report["operational_acceptance"]["ok"])
+
+    def test_unexpected_operational_check_fails_closed(self):
+        malformed = operational_report(True)
+        malformed["checks"][0]["name"] = "synthetic_green"
+        report = run_launch_acceptance(
+            site_root=self.site, media_root=self.media, output_dir=self.output,
+            site_audit_fn=lambda _root, **_kwargs: site_report(True),
+            website_probe_fn=lambda _url: site_report(True),
+            operational_fn=lambda **_kwargs: malformed,
+        )
+        self.assertEqual(report["decision"], "NO_GO")
+        self.assertFalse(report["operational_acceptance"]["ok"])
 
     def test_noncanonical_check_names_fail_closed(self):
         invalid_names = ("", " leading", "trailing ", "line\\nbreak", "tab\\tname",
