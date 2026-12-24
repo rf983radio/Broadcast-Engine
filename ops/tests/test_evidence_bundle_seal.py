@@ -123,6 +123,11 @@ class EvidenceBundleSealTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "non-symlink"):
             seal_bundle(str(link), str(self.key), ["host.json"], "evidence-seal.json")
 
+    def test_group_accessible_evidence_root_is_rejected(self):
+        self.root.chmod(0o750)
+        with self.assertRaisesRegex(ValueError, "private"):
+            self.seal("host.json")
+
     def test_manifest_symlink_is_rejected_on_verify(self):
         self.seal("host.json")
         real = self.root / "evidence-seal.json"
