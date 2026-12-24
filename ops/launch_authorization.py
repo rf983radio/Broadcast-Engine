@@ -46,6 +46,7 @@ def validate_authorization(
     expected_website_commit: str,
     now: datetime | None = None,
     max_age_seconds: int = 7200,
+    max_approval_age_seconds: int = 1800,
     future_skew_seconds: int = 60,
 ) -> dict:
     """Validate fresh acceptance plus five distinct human role approvals."""
@@ -54,6 +55,8 @@ def validate_authorization(
             raise ValueError("expected " + name + " commit must be a full lowercase 40-character SHA")
     if isinstance(max_age_seconds, bool) or not isinstance(max_age_seconds, int) or not 60 <= max_age_seconds <= 86400:
         raise ValueError("maximum evidence age must be between 60 and 86400 seconds")
+    if isinstance(max_approval_age_seconds, bool) or not isinstance(max_approval_age_seconds, int) or not 60 <= max_approval_age_seconds <= 86400:
+        raise ValueError("maximum approval age must be between 60 and 86400 seconds")
     if not isinstance(approval, dict):
         raise ValueError("approval record must be a JSON object")
     current = now or datetime.now(timezone.utc)
@@ -86,9 +89,9 @@ def validate_authorization(
     if generated < acceptance_generated:
         raise ValueError("approval record predates the machine acceptance evidence")
     age = (current - generated).total_seconds()
-    if age < -future_skew_seconds or age > max_age_seconds:
+    if age < -future_skew_seconds or age > max_approval_age_seconds:
         raise ValueError("approval record is future-dated or stale")
-    if expires <= current or expires <= generated or expires - generated > timedelta(seconds=max_age_seconds):
+    if expires <= current or expires <= generated or expires - generated > timedelta(seconds=max_approval_age_seconds):
         raise ValueError("approval record is expired or has an excessive validity window")
 
     candidate = approval["candidate"]
@@ -122,7 +125,7 @@ def validate_authorization(
             raise ValueError("approval timestamp is later than the approval record")
         if approved_at > current + timedelta(seconds=future_skew_seconds):
             raise ValueError("approval timestamp is in the future")
-        if (current - approved_at).total_seconds() > max_age_seconds:
+        if (current - approved_at).total_seconds() > max_approval_age_seconds:
             raise ValueError("an approval is stale")
         seen_roles.add(role)
         seen_people.add(identity)
@@ -153,6 +156,7 @@ def main() -> int:
     parser.add_argument("--engine-commit", required=True, help="exact full Broadcast-Engine release commit SHA")
     parser.add_argument("--website-commit", required=True, help="exact full RF983-Radio website release commit SHA")
     parser.add_argument("--max-age-seconds", type=int, default=7200)
+    parser.add_argument("--max-approval-age-seconds", type=int, default=1800)
     args = parser.parse_args()
     try:
         acceptance = _read_report(Path(args.acceptance_report))
@@ -162,6 +166,7 @@ def main() -> int:
             expected_engine_commit=args.engine_commit,
             expected_website_commit=args.website_commit,
             max_age_seconds=args.max_age_seconds,
+            max_approval_age_seconds=args.max_approval_age_seconds,
         )
     except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
         print(json.dumps({
