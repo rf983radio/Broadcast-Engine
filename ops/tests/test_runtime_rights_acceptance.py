@@ -225,6 +225,17 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
         check = next(x for x in result["checks"] if x["name"] == "playout_unit_preserves_rights_environment")
         self.assertFalse(check["ok"])
 
+    def test_unset_environment_cannot_disable_rights_evidence_root(self):
+        with self.unit_file.open("a", encoding="utf-8") as stream:
+            stream.write("\\n[Service]\\nUnsetEnvironment=RF983_MEDIA_RIGHTS_EVIDENCE_ROOT=/var/lib/rf983/rights-evidence\\n")
+        result = self.audit()
+        self.assertFalse(result["ok"])
+        check = next(
+            item for item in result["checks"]
+            if item["name"] == "playout_unit_preserves_rights_environment"
+        )
+        self.assertFalse(check["ok"])
+
     def test_unset_environment_cannot_disable_content_or_media_gates(self):
         for variable in ("RF983_REQUIRE_CONTENT_GOVERNANCE", "RF983_REQUIRE_MEDIA_PROBE"):
             with self.subTest(variable=variable):
