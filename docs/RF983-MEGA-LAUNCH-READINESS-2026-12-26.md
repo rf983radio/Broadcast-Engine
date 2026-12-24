@@ -20,7 +20,7 @@ The only confirmed project infrastructure is GitHub. No RF983-controlled product
 - PR #417 is merged: strict full-duration audio decode evidence.
 - PRs #418 and #419 have successful checked CI runs for listener-probe DNS boundaries and HTTPS downgrade rejection.
 - PRs #421–#424 and #426–#433 have successful checked CI runs on their listed heads, covering human authorization, multilingual rehearsal, operational evidence, endpoint binding, media symlink rejection, listener decode, media mutation detection, stable backup snapshots, artifact validation, newsroom rehearsal, release-audit schema correction and Part 7 evidence-based launch gating.
-- PR #435 contains this documentation-only report; its latest workflow #1707 passed all eight Python/Cloud matrix jobs. This validates the report branch only, not station readiness.
+- PR #435 contains this documentation-only report. Its own CI status is tracked separately and is not evidence of station readiness.
 - PR #420 remains stacked on a non-default base and has no verified current-head workflow. It overlaps PRs #431/#432 on `ops/newsroom_release_report.py`; reconcile the patch before merging anything from #420. PR #431 provides the main-based cross-component rehearsal suite with green CI.
 - PR #425's newest head passed all eight CI jobs after the rights-evidence fixture and release-runner test corrections.
 - PR #434's current HMAC evidence-sealing head passed all eight CI jobs after earlier test failures were corrected; it remains open and unmerged.
