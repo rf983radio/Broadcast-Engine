@@ -83,6 +83,17 @@ class LaunchGateTests(unittest.TestCase):
         self.manifest["checks"].append(dict(self.by_id["ci"]))
         self.assertIn("ci:duplicate_check", self.evaluate()["blockers"])
 
+    def test_unexpected_check_id_is_rejected(self):
+        self.manifest["checks"].append({
+            "check_id": "unreviewed_extra",
+            "status": "PASS",
+            "observed_at": self.now.isoformat(),
+            "evidence_file": "extra.txt",
+            "sha256": "c" * 64,
+            "verified_by": "reviewer",
+            "verifier_role": "reviewer",
+        })
+        self.assertIn("unreviewed_extra:unexpected_check_id", self.evaluate()["blockers"])
     def test_missing_manifest_checks_is_no_go(self):
         report = evaluate_manifest({}, self.root, at=self.now.isoformat())
         self.assertEqual(report["decision"], "NO-GO")
