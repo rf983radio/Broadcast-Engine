@@ -54,22 +54,28 @@ def inspect_file(path: Path, root: Path, timeout: int = 180) -> dict:
 
 
 def audit_library(media_root: Path, timeout: int = 180) -> dict:
+    if media_root.is_symlink():
+        raise ValueError("media root must not be a symlink")
     root = media_root.resolve()
     if not root.is_dir():
         raise FileNotFoundError(f"media root does not exist: {root}")
-    files = sorted(p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in EXTENSIONS)
+    files = sorted(p for p in root.rglob("*") if p.suffix.lower() in EXTENSIONS)
     results = []
     for path in files:
-        resolved = path.resolve()
-        try:
-            resolved.relative_to(root)
-        except ValueError:
-            results.append({"path": str(path.relative_to(root)), "ok": False,
+        relative = str(path.relative_to(root))
+        if path.is_symlink():
+            results.append({"path": relative, "ok": False,
                             "duration_seconds": None, "codec": None, "sample_rate": None,
                             "channels": None, "bit_rate": None,
-                            "error": "symlink escapes media root"})
+                            "error": "symlinked media files are not permitted"})
             continue
-        results.append(inspect_file(resolved, root, timeout))
+        if not path.is_file():
+            results.append({"path": relative, "ok": False,
+                            "duration_seconds": None, "codec": None, "sample_rate": None,
+                            "channels": None, "bit_rate": None,
+                            "error": "media path is not a regular file"})
+            continue
+        results.append(inspect_file(path, root, timeout))
     return {"generated_at": datetime.now(timezone.utc).isoformat(),
             "media_root": str(root), "total": len(results),
             "passed": sum(bool(x["ok"]) for x in results),
