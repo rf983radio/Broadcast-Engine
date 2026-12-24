@@ -227,7 +227,7 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
 
     def test_unset_environment_cannot_disable_rights_evidence_root(self):
         with self.unit_file.open("a", encoding="utf-8") as stream:
-            stream.write("\\n[Service]\\nUnsetEnvironment=RF983_MEDIA_RIGHTS_EVIDENCE_ROOT=/var/lib/rf983/rights-evidence\\n")
+            stream.write("\n[Service]\nUnsetEnvironment=RF983_MEDIA_RIGHTS_EVIDENCE_ROOT=/var/lib/rf983/rights-evidence\n")
         result = self.audit()
         self.assertFalse(result["ok"])
         check = next(
