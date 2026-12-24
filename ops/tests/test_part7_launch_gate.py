@@ -71,6 +71,19 @@ class LaunchGateTests(unittest.TestCase):
         self.by_id["ci"]["evidence_file"] = "../outside.txt"
         self.assertIn("ci:evidence_path_outside_root", self.evaluate()["blockers"])
 
+    def test_symlinked_evidence_file_is_no_go(self):
+        target = self.root / self.by_id["ci"]["evidence_file"]
+        link = self.root / "ci-link.txt"
+        link.symlink_to(target.name)
+        self.by_id["ci"]["evidence_file"] = link.name
+        self.assertIn("ci:evidence_file_unsafe_or_unreadable", self.evaluate()["blockers"])
+
+    def test_symlinked_evidence_directory_is_no_go(self):
+        alias = self.root / "alias"
+        alias.symlink_to(self.root, target_is_directory=True)
+        self.by_id["ci"]["evidence_file"] = "alias/" + self.by_id["ci"]["evidence_file"]
+        self.assertIn("ci:evidence_file_unsafe_or_unreadable", self.evaluate()["blockers"])
+
     def test_editor_and_audio_reviewers_must_differ(self):
         self.by_id["audio_signoff"]["verified_by"] = self.by_id["editorial_signoff"]["verified_by"]
         self.assertIn("editorial_and_audio_reviewers_must_be_independent", self.evaluate()["blockers"])
