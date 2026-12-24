@@ -21,7 +21,7 @@ The only confirmed project infrastructure is GitHub. No RF983-controlled product
 - PRs #418 and #419 have successful checked CI runs for listener-probe DNS boundaries and HTTPS downgrade rejection.
 - PRs #421–#424 and #426–#433 have successful checked CI runs on their listed heads, covering human authorization, multilingual rehearsal, operational evidence, endpoint binding, media symlink rejection, listener decode, media mutation detection, stable backup snapshots, artifact validation, newsroom rehearsal, release-audit schema correction and Part 7 evidence-based launch gating.
 - PR #435 contains this documentation-only report. Its own CI status is tracked separately and is not evidence of station readiness.
-- PR #420 remains stacked on a non-default base and has no verified current-head workflow. It overlaps PRs #431/#432 on `ops/newsroom_release_report.py`; reconcile the patch before merging anything from #420. PR #431 provides the main-based cross-component rehearsal suite with green CI.
+- PR #420 has now been rebased/updated onto `main`; its current head workflow #1718 passed all eight Python/Cloud matrix jobs. It overlaps PRs #431/#432 on `ops/newsroom_release_report.py`, so review the combined diff and merge order carefully rather than assuming independent changes. PRs #431/#432/#433 also have green eight-job main-based candidate workflows.
 - PR #425's newest head passed all eight CI jobs after the rights-evidence fixture and release-runner test corrections.
 - PR #434's current HMAC evidence-sealing head passed all eight CI jobs after earlier test failures were corrected; it remains open and unmerged.
 - PR #436 is the cross-Part-7/Part-8 integration candidate, targeting main. It combines the Part 7 evidence gate, Part 8 launch-report contract, HMAC-SHA256 bundle verification, and exact sealed-report/evidence binding. Earlier integration runs #1696–#1701 exposed synthetic GO-path test-fixture issues; these were corrected. A further security review found that resolving paths before symlink checks could allow symlinked seal/evidence locations. The latest branch now validates absolute path components without following symlinks, requires the evidence root to remain inside the seal root, opens sealed reports with no-follow semantics, enforces regular bounded files, and detects file mutation during reads. Four regression tests cover symlinked seal root, key, evidence root and sealed report. The latest head workflow #1717 passed all eight Python/Cloud matrix jobs. PR #436 remains open and unmerged, so this is candidate-branch validation, not default-branch integration.
@@ -112,7 +112,7 @@ This matrix describes repository implementation and test evidence. It does not c
 - No verified production media library, independent backup destination or restore result.
 - Real music/news rights and newsroom source/editorial approvals remain unverified.
 - Real browser/device playback acceptance remains outstanding.
-- Current launch PRs are not yet one fully validated, merged release candidate. PR #420 lacks current-head CI and overlaps main-based #431/#432; PRs #425, #434 and #436 remain open despite green candidate-branch CI.
+- Current launch PRs are not yet one fully validated, merged release candidate. PR #420 now has green main-based CI but overlaps #431/#432; PRs #420–#436 remain open pending review/integration, and the refreshed documentation PR needs CI on its latest commit.
 - Final human launch authorization has not been granted.
 
 ## Meaning of this report
