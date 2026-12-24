@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import re
 from urllib.parse import urlsplit
 
@@ -25,11 +26,17 @@ def endpoint_fingerprint(url: str) -> str:
             or port not in (None, 443) or not parsed.path.startswith("/")):
         raise ValueError("stream URL must be credential-free standard HTTPS without query or fragment")
     try:
-        ascii_host = host.rstrip(".").encode("idna").decode("ascii").lower()
-    except UnicodeError as exc:
-        raise ValueError("stream URL hostname is invalid") from exc
-    if not ascii_host or re.fullmatch(r"[a-z0-9.-]+", ascii_host) is None:
-        raise ValueError("stream URL hostname is invalid")
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        try:
+            ascii_host = host.rstrip(".").encode("idna").decode("ascii").lower()
+        except UnicodeError as exc:
+            raise ValueError("stream URL hostname is invalid") from exc
+        if not ascii_host or re.fullmatch(r"[a-z0-9.-]+", ascii_host) is None:
+            raise ValueError("stream URL hostname is invalid")
+        authority = ascii_host
+    else:
+        authority = f"[{address.compressed}]" if address.version == 6 else address.compressed
     path = parsed.path or "/"
-    canonical = f"https://{ascii_host}{path}"
+    canonical = f"https://{authority}{path}"
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
