@@ -367,6 +367,7 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
             and covered == enabled
             and errors == 0
             and no_error_findings
+            and integrity_ok
             and len(rights_identities) == enabled
         )
         add("broadcast_rights_clearance", rights_ok,
