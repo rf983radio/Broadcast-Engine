@@ -304,6 +304,18 @@ class LaunchAcceptanceTests(unittest.TestCase):
         self.assertEqual(report["decision"], "NO_GO")
         self.assertFalse(report["operational_acceptance"]["ok"])
 
+    def test_empty_required_operational_artifact_fails_closed(self):
+        malformed = operational_report(True)
+        malformed["artifacts"][0]["bytes"] = 0
+        report = run_launch_acceptance(
+            site_root=self.site, media_root=self.media, output_dir=self.output,
+            site_audit_fn=lambda _root, **_kwargs: site_report(True),
+            website_probe_fn=lambda _url: site_report(True),
+            operational_fn=lambda **_kwargs: malformed,
+        )
+        self.assertEqual(report["decision"], "NO_GO")
+        self.assertFalse(report["operational_acceptance"]["ok"])
+
     def test_unexpected_operational_check_fails_closed(self):
         malformed = operational_report(True)
         malformed["checks"][0]["name"] = "synthetic_green"
