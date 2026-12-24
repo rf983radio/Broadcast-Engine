@@ -138,6 +138,8 @@ def _read_key(path: str) -> bytes:
             raise ValueError("signing key must be a regular file")
         if info.st_uid != os.geteuid():
             raise ValueError("signing key must be owned by the current operator")
+        if info.st_nlink != 1:
+            raise ValueError("signing key must not have additional hard links")
         if stat.S_IMODE(info.st_mode) & 0o077:
             raise ValueError("signing key permissions must not allow group or other access")
         if not MIN_KEY_BYTES <= info.st_size <= MAX_KEY_BYTES:
