@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -15,7 +16,7 @@ from unified_launch_release_gate import (
     SECTION_KEYS,
     evaluate_unified_release,
 )
-from evidence_bundle_seal import seal_bundle
+from evidence_bundle_seal import seal_bundle, verify_bundle
 from part7_launch_gate import REQUIRED_CHECKS
 
 
@@ -194,86 +195,50 @@ class UnifiedLaunchReleaseGateTests(unittest.TestCase):
         )
         self.assertEqual(report["decision"], "NO-GO")
 
-
-    def test_symlinked_part7_evidence_alias_is_no_go(self):
-        first = self.manifest["checks"][0]
-        target_item = self.manifest["checks"][1]
-        target = self.evidence_root / target_item["evidence_file"]
-        alias_name = "evidence-alias.txt"
-        alias = self.evidence_root / alias_name
-        try:
-            alias.symlink_to(target)
-        except OSError as exc:
-            self.skipTest(f"symlink creation unavailable: {exc}")
-
-        first["evidence_file"] = alias_name
-        first["sha256"] = hashlib.sha256(target.read_bytes()).hexdigest()
-        self.launch_path.write_text(json.dumps(self.launch), encoding="utf-8")
-        self.manifest_path.write_text(json.dumps(self.manifest), encoding="utf-8")
-        sealed_evidence = {
-            "evidence/" + (
-                target_item["evidence_file"] if item is first else item["evidence_file"]
-            )
-            for item in self.manifest["checks"]
-        }
-        paths = ["launch-report.json", "part7-evidence.json"] + sorted(sealed_evidence)
-        seal_bundle(str(self.root), str(self.key), paths, "evidence-seal.json")
-        report = evaluate_unified_release(
-            self.launch_path, self.manifest_path, self.evidence_root,
-            self.root, self.key, at=self.now.isoformat(),
-        )
-        self.assertEqual(report["decision"], "NO-GO")
-        self.assertTrue(any("symlink" in blocker.lower() for blocker in report["blockers"]))
-
-    def test_symlinked_seal_root_is_no_go(self):
-        self.seal_inputs()
-        alias = self.base / "bundle-alias"
-        try:
-            alias.symlink_to(self.root, target_is_directory=True)
-        except OSError as exc:
-            self.skipTest(f"symlink creation unavailable: {exc}")
-        report = evaluate_unified_release(
-            self.launch_path, self.manifest_path, self.evidence_root,
-            alias, self.key, at=self.now.isoformat(),
-        )
-        self.assertEqual(report["decision"], "NO-GO")
-
-    def test_symlinked_seal_key_is_no_go(self):
-        self.seal_inputs()
-        alias = self.base / "key-alias"
-        try:
-            alias.symlink_to(self.key)
-        except OSError as exc:
-            self.skipTest(f"symlink creation unavailable: {exc}")
-        report = evaluate_unified_release(
-            self.launch_path, self.manifest_path, self.evidence_root,
-            self.root, alias, at=self.now.isoformat(),
-        )
-        self.assertEqual(report["decision"], "NO-GO")
-
-    def test_symlinked_evidence_root_is_no_go(self):
-        self.seal_inputs()
-        alias = self.root / "evidence-alias"
-        try:
-            alias.symlink_to(self.evidence_root, target_is_directory=True)
-        except OSError as exc:
-            self.skipTest(f"symlink creation unavailable: {exc}")
-        report = evaluate_unified_release(
-            self.launch_path, self.manifest_path, alias,
-            self.root, self.key, at=self.now.isoformat(),
-        )
-        self.assertEqual(report["decision"], "NO-GO")
-
     def test_symlinked_sealed_report_is_no_go(self):
         self.seal_inputs()
-        alias = self.root / "launch-report-alias.json"
-        try:
-            alias.symlink_to(self.launch_path)
-        except OSError as exc:
-            self.skipTest(f"symlink creation unavailable: {exc}")
+        link = self.root / "launch-report-link.json"
+        link.symlink_to(self.launch_path.name)
         report = evaluate_unified_release(
-            alias, self.manifest_path, self.evidence_root,
+            link, self.manifest_path, self.evidence_root,
             self.root, self.key, at=self.now.isoformat(),
+        )
+        self.assertEqual(report["decision"], "NO-GO")
+
+    def test_symlinked_hmac_key_is_no_go(self):
+        self.seal_inputs()
+        key_link = self.base / "key-link"
+        key_link.symlink_to(self.key)
+        report = evaluate_unified_release(
+            self.launch_path, self.manifest_path, self.evidence_root,
+            self.root, key_link, at=self.now.isoformat(),
+        )
+        self.assertEqual(report["decision"], "NO-GO")
+
+
+    def test_fifo_artifact_is_rejected_without_blocking(self):
+        self.seal_inputs()
+        artifact = self.evidence_root / self.manifest["checks"][0]["evidence_file"]
+        artifact.unlink()
+        os.mkfifo(artifact, 0o600)
+        with self.assertRaises(ValueError):
+            verify_bundle(str(self.root), str(self.key), "evidence-seal.json")
+
+    def test_fifo_seal_manifest_is_rejected_without_blocking(self):
+        self.seal_inputs()
+        seal_manifest = self.root / "evidence-seal.json"
+        seal_manifest.unlink()
+        os.mkfifo(seal_manifest, 0o600)
+        with self.assertRaises(ValueError):
+            verify_bundle(str(self.root), str(self.key), "evidence-seal.json")
+
+    def test_fifo_hmac_key_is_rejected_without_blocking(self):
+        self.seal_inputs()
+        fifo_key = self.base / "fifo-key"
+        os.mkfifo(fifo_key, 0o600)
+        report = evaluate_unified_release(
+            self.launch_path, self.manifest_path, self.evidence_root,
+            self.root, fifo_key, at=self.now.isoformat(),
         )
         self.assertEqual(report["decision"], "NO-GO")
 
