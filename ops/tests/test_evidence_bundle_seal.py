@@ -159,5 +159,20 @@ class EvidenceBundleSealTests(unittest.TestCase):
         self.assertEqual(self.verify()["decision"], "VERIFIED")
 
 
+    def test_signing_key_inside_evidence_root_is_rejected(self):
+        internal_key = self.root / "inside.key"
+        internal_key.write_bytes(bytes(range(32)))
+        internal_key.chmod(0o600)
+        with self.assertRaisesRegex(ValueError, "outside the evidence root"):
+            seal_bundle(str(self.root), str(internal_key), ["host.json"], "evidence-seal.json")
+
+    def test_verification_rejects_key_moved_inside_evidence_root(self):
+        self.seal("host.json")
+        internal_key = self.root / "inside.key"
+        internal_key.write_bytes(self.key.read_bytes())
+        internal_key.chmod(0o600)
+        with self.assertRaisesRegex(ValueError, "outside the evidence root"):
+            verify_bundle(str(self.root), str(internal_key), "evidence-seal.json")
+
 if __name__ == "__main__":
     unittest.main()
