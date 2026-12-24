@@ -209,5 +209,35 @@ class BackupBundleTests(unittest.TestCase):
         self.assertEqual(json.loads(self.state.read_text())["now_playing"]["title"], "Test")
 
 
+    def test_restore_verification_streams_members_instead_of_unbounded_read(self):
+        with tempfile.TemporaryDirectory() as work:
+            with patch("zipfile.ZipFile.read", side_effect=AssertionError("unbounded read used")):
+                verify_bundle(self.bundle, Path(work))
+
+    def test_restore_verification_refuses_preexisting_symlink_output(self):
+        with tempfile.TemporaryDirectory() as work:
+            directory = Path(work)
+            protected = self.root / "protected.json"
+            protected.write_text('{"must_remain": true}', encoding="utf-8")
+            (directory / "state.json").symlink_to(protected)
+            with self.assertRaises(OSError):
+                verify_bundle(self.bundle, directory)
+            self.assertEqual(json.loads(protected.read_text(encoding="utf-8")), {"must_remain": True})
+
+    def test_restore_verification_rejects_zip_symlink_member(self):
+        bad = self.root / "symlink-member.zip"
+        with zipfile.ZipFile(self.bundle) as source, zipfile.ZipFile(bad, "w") as target:
+            for name in source.namelist():
+                data = source.read(name)
+                info = zipfile.ZipInfo(name)
+                if name == "state.json":
+                    info.create_system = 3
+                    info.external_attr = (0o120777 << 16)
+                target.writestr(info, data)
+        with tempfile.TemporaryDirectory() as work:
+            with self.assertRaisesRegex(ValueError, "non-regular or special-file"):
+                verify_bundle(bad, Path(work))
+
+
 if __name__ == "__main__":
     unittest.main()
