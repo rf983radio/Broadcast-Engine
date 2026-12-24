@@ -195,6 +195,36 @@ class UnifiedLaunchReleaseGateTests(unittest.TestCase):
         self.assertEqual(report["decision"], "NO-GO")
 
 
+    def test_symlinked_part7_evidence_alias_is_no_go(self):
+        first = self.manifest["checks"][0]
+        target_item = self.manifest["checks"][1]
+        target = self.evidence_root / target_item["evidence_file"]
+        alias_name = "evidence-alias.txt"
+        alias = self.evidence_root / alias_name
+        try:
+            alias.symlink_to(target)
+        except OSError as exc:
+            self.skipTest(f"symlink creation unavailable: {exc}")
+
+        first["evidence_file"] = alias_name
+        first["sha256"] = hashlib.sha256(target.read_bytes()).hexdigest()
+        self.launch_path.write_text(json.dumps(self.launch), encoding="utf-8")
+        self.manifest_path.write_text(json.dumps(self.manifest), encoding="utf-8")
+        sealed_evidence = {
+            "evidence/" + (
+                target_item["evidence_file"] if item is first else item["evidence_file"]
+            )
+            for item in self.manifest["checks"]
+        }
+        paths = ["launch-report.json", "part7-evidence.json"] + sorted(sealed_evidence)
+        seal_bundle(str(self.root), str(self.key), paths, "evidence-seal.json")
+        report = evaluate_unified_release(
+            self.launch_path, self.manifest_path, self.evidence_root,
+            self.root, self.key, at=self.now.isoformat(),
+        )
+        self.assertEqual(report["decision"], "NO-GO")
+        self.assertTrue(any("symlink" in blocker.lower() for blocker in report["blockers"]))
+
     def test_symlinked_seal_root_is_no_go(self):
         self.seal_inputs()
         alias = self.base / "bundle-alias"
