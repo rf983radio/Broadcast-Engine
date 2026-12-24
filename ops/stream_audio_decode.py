@@ -28,6 +28,7 @@ from stream_soak_test import (
 DEFAULT_MAX_BYTES = 4 * 1024 * 1024
 MAX_BYTES = 16 * 1024 * 1024
 MAX_NETWORK_TIMEOUT = 30
+MAX_DOWNLOAD_SECONDS = 120
 MAX_DECODER_TIMEOUT = 60
 READ_SIZE = 8192
 
@@ -38,6 +39,7 @@ def decode_listener_sample(
     ffmpeg: str = "ffmpeg",
     max_bytes: int = DEFAULT_MAX_BYTES,
     network_timeout: float = 10,
+    max_download_seconds: float = 30,
     decoder_timeout: float = 20,
     opener: Callable | None = None,
     decoder: Callable | None = None,
@@ -51,6 +53,7 @@ def decode_listener_sample(
         raise ValueError(f"max_bytes must be between 4096 and {MAX_BYTES}")
     for name, value, maximum in (
         ("network_timeout", network_timeout, MAX_NETWORK_TIMEOUT),
+        ("max_download_seconds", max_download_seconds, MAX_DOWNLOAD_SECONDS),
         ("decoder_timeout", decoder_timeout, MAX_DECODER_TIMEOUT),
     ):
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 < value <= maximum:
@@ -76,6 +79,8 @@ def decode_listener_sample(
         )
         content_type = _validated_content_type(response.headers)
         while len(payload) < max_bytes:
+            if clock() - started >= max_download_seconds:
+                raise ValueError("listener sample download exceeded the configured time limit")
             chunk = response.read(min(READ_SIZE, max_bytes - len(payload)))
             if not chunk:
                 break
@@ -129,6 +134,7 @@ def main() -> int:
     parser.add_argument("--ffmpeg", default="ffmpeg")
     parser.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_BYTES)
     parser.add_argument("--network-timeout", type=float, default=10)
+    parser.add_argument("--max-download-seconds", type=float, default=30)
     parser.add_argument("--decoder-timeout", type=float, default=20)
     parser.add_argument("--report", help="optional private JSON report path")
     args = parser.parse_args()
@@ -139,6 +145,7 @@ def main() -> int:
         report = decode_listener_sample(
             args.url, ffmpeg=args.ffmpeg, max_bytes=args.max_bytes,
             network_timeout=args.network_timeout,
+            max_download_seconds=args.max_download_seconds,
             decoder_timeout=args.decoder_timeout,
         )
         if args.report:
