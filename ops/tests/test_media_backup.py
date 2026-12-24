@@ -1,4 +1,5 @@
 import io
+import media_backup
 import json
 import sys
 import tarfile
@@ -77,6 +78,37 @@ class MediaBackupTests(unittest.TestCase):
             archive.addfile(info, io.BytesIO(raw))
         with self.assertRaisesRegex(ValueError, "unsafe"):
             verify_media_backup(bad)
+
+    def test_source_mutation_between_hash_and_archive_is_rejected(self):
+        original = media_backup._add_stable_media_file
+
+        def mutate_then_archive(archive, path, arcname, identity):
+            path.write_bytes(path.read_bytes() + b" changed")
+            return original(archive, path, arcname, identity)
+
+        with unittest.mock.patch.object(
+            media_backup, "_add_stable_media_file", side_effect=mutate_then_archive
+        ):
+            with self.assertRaisesRegex(ValueError, "replaced after hashing"):
+                create_media_backup(self.media, self.backups)
+        self.assertEqual(list(self.backups.glob("rf983-media-*.tar")), [])
+
+    def test_symlink_swap_between_hash_and_archive_is_rejected(self):
+        original = media_backup._add_stable_media_file
+        song = self.media / "albums" / "test" / "song.mp3"
+        held = song.with_suffix(".held")
+
+        def replace_then_archive(archive, path, arcname, identity):
+            path.rename(held)
+            path.symlink_to(self.media / "news.wav")
+            return original(archive, path, arcname, identity)
+
+        with unittest.mock.patch.object(
+            media_backup, "_add_stable_media_file", side_effect=replace_then_archive
+        ):
+            with self.assertRaises((OSError, ValueError)):
+                create_media_backup(self.media, self.backups)
+        self.assertEqual(list(self.backups.glob("rf983-media-*.tar")), [])
 
     def test_symbolic_links_are_rejected(self):
         link = self.media / "link.mp3"
