@@ -1,98 +1,106 @@
 # RF983 RADIO — Mega Development Launch Readiness Report
 
-**Target:** 26 December 2026, night  
-**Report snapshot:** 24 December 2026  
-**Repository reviewed:** `rf983radio/Broadcast-Engine`  
-**Scope:** launch engineering, security, automated tests, integration evidence and go/no-go constraints.
+**Target:** 26 December 2026, night (Asia/Kolkata)  
+**Snapshot:** 24 December 2026  
+**Repositories:** `rf983radio/Broadcast-Engine`, `rf983radio/RF983-Radio`  
+**Scope:** all project parts, repository integration, security, CI evidence and launch decision.
 
 ## Executive decision
 
 **Status: NO-GO for a live public launch at this snapshot.**
 
-The repository has substantial launch-gate and reliability work under review. GitHub Actions provides evidence that individual pull-request branches pass their configured test matrices. It does **not** establish that the changes have been integrated into the default branch, deployed to a production host, or exercised against a public radio stream.
+Substantial engineering is merged or under review, including scheduler recovery, stream-evidence gates, the single-player listener experience, rights governance, newsroom acceptance, media integrity, backup handling and final authorization controls. Green pull-request workflows prove only the tests run for those exact commits. They do not prove that the full system is deployed, connected to a public stream, operated for 24 hours, or authorized to broadcast.
 
-The only confirmed project infrastructure is GitHub. No RF983-controlled production host, streaming endpoint, public hostname/DNS, TLS deployment, production media store, or off-host backup destination has been confirmed. Accordingly, this report does not claim a live stream, 24-hour operation, listener decoding, restore test, or production deployment.
+The only confirmed project infrastructure is GitHub. No RF983-controlled production host, public stream endpoint, production DNS/TLS, deployed media store or independent production backup destination has been confirmed. This report therefore makes no claim of live service, public listener reachability, actual audio decoding, production backup/restore, or 24-hour uptime.
 
-## Verified CI snapshot
+## Confirmed integration on the default branches
 
-The following pull-request heads had successful eight-job Python/cloud CI runs when checked on 24 December 2026:
+### Broadcast Engine
+- PR #416 is merged: scheduler recovery and extended stream launch-gate integration.
+- PR #417 is merged: strict full-duration audio decode evidence.
+- PRs #418 and #419 have successful checked CI runs for listener-probe DNS boundaries and HTTPS downgrade rejection.
+- PRs #421–#424 and #426–#433 have successful checked CI runs on their listed heads, covering human authorization, multilingual rehearsal, operational evidence, endpoint binding, media symlink rejection, listener decode, media mutation detection, stable backup snapshots, artifact validation, newsroom rehearsal, release-audit schema correction and Part 7 evidence-based launch gating.
+- PR #435 (this report) has a successful checked CI run for its current report-only commit.
+- PR #420 remains stacked on a non-default base and has no verified current-head workflow.
+- PR #425's latest head has a new workflow queued after test-fixture corrections. Earlier attempts failed in operational/release-gate tests; do not count it as green until the queued run completes.
+- PR #434's HMAC evidence-sealing work has earlier failing test runs; a later run was in progress at the snapshot. Do not count it as green until the latest head completes.
+- PR #436 is the cross-Part-7/Part-8 integration candidate, now targeting main. Its full combined workflow must complete successfully before it can be considered validated.
 
-| PR | Engineering area | CI evidence |
-|---|---|---|
-| #419 | Prevent HTTPS readiness probes from following insecure redirects | 8/8 passed |
-| #421 | Final human launch-authorization hold point | 8/8 passed |
-| #422 | Multilingual music rotation in 24-hour rehearsal | 8/8 passed |
-| #423 | Complete operational evidence required before launch GO | 8/8 passed |
-| #424 | Bind extended stream evidence to one public endpoint | 8/8 passed |
-| #425 | Private broadcast-rights evidence integrity | 8/8 passed |
-| #426 | Reject symlinked media assets in catalogue audit | 8/8 passed |
-| #427 | Independent public-listener audio decode gate | 8/8 passed |
-| #428 | Detect media changes during catalogue integrity audit | 8/8 passed |
-| #429 | Stable media backup source snapshot and inventory | 8/8 passed |
-| #430 | Validate operational evidence artifacts at launch decision | 8/8 passed |
-| #431 | Cross-component newsroom launch rehearsal acceptance | 8/8 passed |
-| #432 | Newsroom release audit field contract | 8/8 passed |
+### Listener website
+- PRs #44, #45, #46 and #47 are merged into `RF983-Radio`. This includes the unified single-player shell, feed-runtime cleanup and browser-facing compatibility contracts.
+- PR #49 adds bounded jitter to browser reconnect retries. Its checked workflow passed; the PR remains open.
+- The website still has no verified production stream URL or deployment. Browser-contract tests are not real Chromium, Firefox, WebKit or mobile-device playback tests.
 
-**Aggregate:** 13 individual PR runs × 8 jobs = 104 successful jobs. These are separate branch runs, not a single combined integration run on a merged commit.
+The green CI list above is a set of independent PR-head runs, not one combined end-to-end test on a single merged release commit. The newest pending/failed runs are deliberately excluded from any green aggregate.
 
-PR #420 (newsroom launch-night rehearsal and failure recovery) was open during the review, but a successful run for its current head was not established in this snapshot. Treat its CI status as **unverified**, not passed.
+## Programming contract
 
-All listed PRs were open and unmerged at the time of this review. Their individual green checks do not remove the need for conflict review, combined integration testing, review approval, and merge authorization.
+- One station and one continuous stream.
+- Music languages: Malayalam primary, plus Tamil, Hindi, English and Telugu.
+- Malayalam news bulletins every 30 minutes at :00 and :30, planned duration 10 minutes.
+- Station intro is scheduled at fixed quarter-hour boundaries :00, :15, :30 and :45.
+- News takes priority. An intro coinciding with news waits until the bulletin completes; missed intro slots coalesce to the latest quarter-hour boundary rather than building an unbounded backlog.
+- Songs play between news and intro items.
 
-## Engineering coverage
+The current `engine/tests/test_clock_intro.py` explicitly tests all four quarter-hour intro slots. The earlier claim of an unresolved :15/:45 versus :00/:15/:30/:45 discrepancy is withdrawn; it is not supported by the current default-branch tests. This verifies scheduler decision logic, not actual audio handoff or audible output.
 
-### Broadcast engine and programming
-- Station format remains multilingual music (Malayalam primary; Tamil, Hindi, English and Telugu) with Malayalam news bulletins.
-- News scheduling, overdue bulletin handling, retry lifecycle and completion ordering have dedicated implementation and tests.
-- The agreed bulletin cadence is every 30 minutes, with 10-minute bulletins. The intro-slot discrepancy (approved :15/:45 versus a separate :00/:15/:30/:45 implementation) remains unresolved and must be settled before production scheduling is declared final.
-- News-source acquisition, editorial review, audio production and reuse permissions are not established merely by synthetic rehearsal fixtures.
+News-source acquisition, editorial review, bulletin production, source permissions and reuse rights for actual content remain separate operational requirements. Synthetic rehearsal fixtures do not establish those approvals.
 
-### Newsroom and rights governance
-- Release audit checks operational news against Part 5 governance records.
-- The rehearsal uses synthetic fixtures and intentionally does not fetch external news, synthesize audio, approve real editorial content or authorize broadcast.
-- Rights-evidence integrity and source-review checks have automated coverage.
-- Real-world rights, source permissions, attribution, editorial sign-off and audio review remain required for actual content.
+## Engineering and security coverage
 
-### Media and backup security
-- Catalogue audit rejects unsafe symlinked media.
-- Integrity checks detect media-tree changes during audit.
-- Backup creation hashes and archives the same opened file identity, checks the media tree before publishing, and verifies the resulting archive.
-- A further regression test now checks for files added between initial inventory and the first filesystem snapshot.
-- CI passing is not a backup of the actual production media library. No production backup or restore has been run.
+### Scheduler and newsroom
+- UTC-normalized overdue bulletin handling and retry/completion lifecycle have dedicated tests.
+- News remains higher priority than intro and music.
+- Part 7 rehearsal and evidence gates use synthetic fixtures; they do not fetch external news, synthesize real bulletins, or approve editorial content.
+- PR #436 combines Part 7 evidence validation with the Part 8 operational acceptance report. It remains a candidate until its current main-based CI completes.
 
-### Cloud and listener readiness
-- HTTPS readiness checks prevent downgrade redirects to plaintext HTTP.
-- Operational evidence is being tied to a consistent public endpoint.
-- A listener-side audio-decode gate is present in the launch engineering work.
-- No public endpoint is currently confirmed, so public listener decoding and capacity remain unverified.
-- Cloud Compose/systemd and immutable image-digest controls exist in merged repository work, but no host installation, reviewed image digest selection, or production deployment is confirmed.
+### Rights and content governance
+- Rights registry and private evidence-file integrity checks are designed to fail closed.
+- SHA-256 file integrity proves the bytes match a recorded digest; it does not prove a licence is legally valid or grants the necessary territories, media, term or rights.
+- Real agreements, source permissions, attribution, editorial sign-off and audio review must be supplied and independently checked.
 
-## Integration and release controls
+### Media and backup
+- Catalogue audits reject unsafe symlinks and detect media changes during integrity checks.
+- Backup creation hardening checks stable source-file identity and archive integrity.
+- CI fixtures are not a backup of the real production media library. No production restore to a separate destination has been demonstrated.
 
-1. Keep all current launch PRs unmerged until their latest heads are reviewed together.
-2. Resolve any branch conflicts against the current default branch; do not assume independent green CI means branches combine cleanly.
-3. Run the complete repository test suite on the actual integrated candidate commit.
-4. Run security/configuration audits and inspect generated evidence for secrets or private infrastructure details before publication.
-5. Require a real production host, secured configuration, pinned image digests, firewall/TLS configuration, stream endpoint and independent backup destination.
-6. Run non-production rehearsal first, then public listener audio decode and the agreed 24-hour soak test.
-7. Verify a real backup and perform a restore test to a separate destination.
-8. Confirm real media/news rights and editorial controls.
-9. Obtain explicit human GO authorization only after every required gate is evidenced.
+### Stream and cloud
+- Extended stream evidence, endpoint binding, listener audio decode and 24-hour rehearsal gates exist in repository work.
+- A listener smoke test is not capacity certification. A synthetic or local report is not evidence of a public endpoint.
+- No actual public listener decode, continuous 24-hour public stream soak, reboot/recovery rehearsal or production host installation has been verified.
 
-## Launch blockers that remain
+### Final authorization
+- The human launch gate requires separate approvals bound to exact Engine and Website revisions and fresh machine evidence.
+- The verifier does not authenticate human identities; the responsible owner must verify each approver and the scope of their approval.
+- No final human GO authorization has been granted.
 
-- No confirmed RF983 production host or hosting arrangement.
-- No verified public stream/API endpoint, DNS or deployed TLS.
-- No actual listener decode, listener capacity or uptime evidence.
-- No verified production media library, backup destination or restore result.
-- No completed production 24-hour soak/reboot/recovery rehearsal.
-- Real content rights, news-source permissions and editorial arrangements remain unverified.
-- Programming intro-slot discrepancy remains unresolved.
-- The listed PRs remain separate, open and unmerged; no combined post-merge integration result exists.
+## Required integration and release sequence
+
+1. Review current PR heads and merge bases; resolve conflicts without weakening fail-closed checks.
+2. Complete PR #425, #434 and #436 validation on their latest heads. Keep PR #420's current-head CI status explicitly unverified until it runs against an appropriate integration base.
+3. Run the complete repository test matrix on the exact combined candidate commit, not merely separate green PR branches.
+4. Review the combined Part 5/7/8 evidence schemas, endpoint/revision binding, freshness rules and private evidence handling.
+5. Provision and verify an RF983-controlled host, protected configuration, pinned images, firewall, DNS/TLS, public stream/API endpoint and persistent media storage.
+6. Populate and audit real music/news media and actual rights/source-permission records.
+7. Run an approved non-production rehearsal, public listener audio decode, the required 24-hour soak and reboot/recovery checks.
+8. Create a real backup and restore it to an independent destination; verify the restored media and database.
+9. Complete desktop/mobile real-browser acceptance using the actual verified RF983 stream.
+10. Obtain all required human approvals and explicit owner GO authorization only after every machine and live operational gate passes.
+
+## Launch blockers
+
+- No confirmed RF983-controlled production host or hosting arrangement.
+- No verified public stream/API endpoint, production DNS or deployed TLS.
+- No live listener decode, capacity or uptime evidence.
+- No completed production 24-hour stream soak or reboot/recovery rehearsal.
+- No verified production media library, independent backup destination or restore result.
+- Real music/news rights and newsroom source/editorial approvals remain unverified.
+- Real browser/device playback acceptance remains outstanding.
+- Current launch PRs are not yet one fully validated, merged release candidate; #420, #425, #434 and #436 have the status limitations recorded above.
 - Final human launch authorization has not been granted.
 
 ## Meaning of this report
 
-This is a repository/CI readiness snapshot, not a production acceptance certificate. A green CI result proves only that the configured automated checks passed for that specific commit. It does not prove production availability, legal rights, live audio quality, public reachability, resilience, or launch authorization.
+This is a repository and CI readiness snapshot, not a production acceptance certificate. A successful CI run proves only that the configured checks passed for that exact commit. It does not prove production availability, legal rights, live audio quality, public reachability, resilience, or permission to launch.
 
-**Current recommendation:** continue engineering and integration in GitHub, but do not announce or represent RF983 RADIO as live until the blockers above are resolved and evidenced.
+**Recommendation:** continue engineering toward the 26 December night target, but retain NO-GO until the infrastructure, real content, live tests, integrated release and human authorization are all evidenced.
