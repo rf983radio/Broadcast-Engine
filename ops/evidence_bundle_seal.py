@@ -208,7 +208,7 @@ def seal_bundle(root: str, key_path: str, artifact_paths: list[str], manifest_na
         }
         signature = hmac.new(key, _canonical_json(payload), hashlib.sha256).hexdigest()
         document = dict(payload, signature=signature)
-        encoded = json.dumps(document, sort_keys=True, indent=2, ensure_ascii=False).encode("utf-8") + b"\\n"
+        encoded = json.dumps(document, sort_keys=True, indent=2, ensure_ascii=False).encode("utf-8") + b"\n"
         if len(encoded) > MAX_MANIFEST_BYTES:
             raise ValueError("evidence manifest exceeds the size limit")
         _atomic_private_write(root_fd, name, encoded)
