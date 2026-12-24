@@ -14,6 +14,8 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from evidence_bundle_seal import read_artifact_bytes
+
 REQUIRED_CHECKS = {
     "ci": timedelta(hours=24),
     "part5_approval": timedelta(minutes=30),
@@ -39,17 +41,13 @@ def parse_time(value, field):
     return parsed.astimezone(timezone.utc)
 
 
-def digest_file(path):
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+def digest_file(evidence_root, relative_path):
+    return hashlib.sha256(read_artifact_bytes(str(evidence_root), relative_path)).hexdigest()
 
 
 def evaluate_manifest(manifest, evidence_root, *, at=None):
     now = parse_time(at, "at") if at else datetime.now(timezone.utc)
-    root = Path(evidence_root).resolve()
+    root = str(evidence_root)
     blockers = []
     checks = manifest.get("checks") if isinstance(manifest, dict) else None
     if not isinstance(checks, list):
@@ -109,16 +107,22 @@ def evaluate_manifest(manifest, evidence_root, *, at=None):
             ):
                 item_blockers.append("sha256_invalid")
             else:
-                candidate = (root / relative).resolve()
-                try:
-                    candidate.relative_to(root)
-                except ValueError:
+                if (
+                    relative.startswith("/")
+                    or "\\" in relative
+                    or any(part in ("", ".", "..") for part in relative.split("/"))
+                ):
                     item_blockers.append("evidence_path_outside_root")
                 else:
-                    if not candidate.is_file():
+                    try:
+                        actual_digest = digest_file(root, relative)
+                    except FileNotFoundError:
                         item_blockers.append("evidence_file_not_found")
-                    elif digest_file(candidate) != expected_digest:
-                        item_blockers.append("evidence_digest_mismatch")
+                    except (OSError, ValueError):
+                        item_blockers.append("evidence_file_unsafe_or_unreadable")
+                    else:
+                        if actual_digest != expected_digest:
+                            item_blockers.append("evidence_digest_mismatch")
 
             verifier = check.get("verified_by")
             role = check.get("verifier_role")
