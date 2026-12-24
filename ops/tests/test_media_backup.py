@@ -94,6 +94,44 @@ class MediaBackupTests(unittest.TestCase):
                 create_media_backup(self.media, self.backups)
         self.assertEqual(list(self.backups.glob("rf983-media-*.tar")), [])
 
+    def test_new_file_during_backup_prevents_archive_publication(self):
+        original = media_backup._add_stable_media_file
+        inserted = False
+
+        def add_file_during_backup(archive, path, arcname, identity):
+            nonlocal inserted
+            result = original(archive, path, arcname, identity)
+            if not inserted:
+                (self.media / "late-arrival.mp3").write_bytes(b"late media")
+                inserted = True
+            return result
+
+        with patch.object(
+            media_backup, "_add_stable_media_file", side_effect=add_file_during_backup
+        ):
+            with self.assertRaisesRegex(ValueError, "media tree changed"):
+                create_media_backup(self.media, self.backups)
+        self.assertEqual(list(self.backups.glob("rf983-media-*.tar")), [])
+
+    def test_empty_directory_change_during_backup_is_detected(self):
+        original = media_backup._add_stable_media_file
+        inserted = False
+
+        def add_directory_during_backup(archive, path, arcname, identity):
+            nonlocal inserted
+            result = original(archive, path, arcname, identity)
+            if not inserted:
+                (self.media / "new-empty-folder").mkdir()
+                inserted = True
+            return result
+
+        with patch.object(
+            media_backup, "_add_stable_media_file", side_effect=add_directory_during_backup
+        ):
+            with self.assertRaisesRegex(ValueError, "media tree changed"):
+                create_media_backup(self.media, self.backups)
+        self.assertEqual(list(self.backups.glob("rf983-media-*.tar")), [])
+
     def test_symlink_swap_between_hash_and_archive_is_rejected(self):
         original = media_backup._add_stable_media_file
         song = self.media / "albums" / "test" / "song.mp3"
