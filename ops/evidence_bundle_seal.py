@@ -299,6 +299,7 @@ def verify_bundle(root: str, key_path: str, manifest_name: str) -> dict:
             "ok": True, "decision": "VERIFIED", "artifact_count": len(files),
             "manifest": name, "created_at": created,
             "artifacts": [item["path"] for item in files],
+            "artifact_records": files,
         }
     finally:
         os.close(root_fd)
