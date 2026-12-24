@@ -21,6 +21,8 @@ class RightsEvidenceAuditTests(unittest.TestCase):
             self.evidence.chmod(0o700)
         self.document = self.evidence / "agreements" / "licence.pdf"
         self.document.parent.mkdir()
+        if os.name == "posix":
+            self.document.parent.chmod(0o700)
         self.document.write_bytes(b"%PDF-1.7\nRF983 private licence evidence\n")
         if os.name == "posix":
             self.document.chmod(0o600)
