@@ -10,11 +10,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
-import stat
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+from evidence_bundle_seal import read_artifact_bytes
 
 REQUIRED_CHECKS = {
     "ci": timedelta(hours=24),
@@ -41,91 +41,13 @@ def parse_time(value, field):
     return parsed.astimezone(timezone.utc)
 
 
-def _open_directory_path(path: Path) -> int:
-    """Open an absolute directory without following any symlink component."""
-    path = Path(path)
-    if not path.is_absolute() or ".." in path.parts:
-        raise ValueError("evidence_path_outside_root")
-    flags = (
-        os.O_RDONLY
-        | getattr(os, "O_CLOEXEC", 0)
-        | getattr(os, "O_NOFOLLOW", 0)
-        | getattr(os, "O_DIRECTORY", 0)
-    )
-    descriptor = os.open(path.anchor, flags)
-    try:
-        for component in path.parts[1:]:
-            next_descriptor = os.open(component, flags, dir_fd=descriptor)
-            os.close(descriptor)
-            descriptor = next_descriptor
-        if not stat.S_ISDIR(os.fstat(descriptor).st_mode):
-            raise ValueError("evidence root is not a directory")
-        return descriptor
-    except Exception:
-        os.close(descriptor)
-        raise
-
-
-def digest_file(root: Path, relative: str) -> str:
-    """Hash a root-relative regular file using no-follow directory descriptors."""
-    if (not isinstance(relative, str) or not relative or relative.startswith("/")
-            or "\\\\" in relative):
-        raise ValueError("evidence_path_outside_root")
-    parts = relative.split("/")
-    if any(part in {"", ".", ".."} for part in parts):
-        raise ValueError("evidence_path_outside_root")
-
-    directory_flags = (
-        os.O_RDONLY
-        | getattr(os, "O_CLOEXEC", 0)
-        | getattr(os, "O_NOFOLLOW", 0)
-        | getattr(os, "O_DIRECTORY", 0)
-    )
-    file_flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
-    root_fd = _open_directory_path(Path(root))
-    opened = []
-    try:
-        current_fd = root_fd
-        for component in parts[:-1]:
-            next_fd = os.open(component, directory_flags, dir_fd=current_fd)
-            opened.append(next_fd)
-            current_fd = next_fd
-        file_fd = os.open(parts[-1], file_flags, dir_fd=current_fd)
-        opened.append(file_fd)
-        before = os.fstat(file_fd)
-        if not stat.S_ISREG(before.st_mode):
-            raise ValueError("evidence target is not a regular file")
-        digest = hashlib.sha256()
-        total = 0
-        while True:
-            chunk = os.read(file_fd, 1024 * 1024)
-            if not chunk:
-                break
-            total += len(chunk)
-            if total > 50 * 1024 * 1024:
-                raise ValueError("evidence file exceeds the 50 MiB safety limit")
-            digest.update(chunk)
-        after = os.fstat(file_fd)
-        signature_before = (
-            before.st_dev, before.st_ino, before.st_size,
-            before.st_mtime_ns, before.st_ctime_ns,
-        )
-        signature_after = (
-            after.st_dev, after.st_ino, after.st_size,
-            after.st_mtime_ns, after.st_ctime_ns,
-        )
-        if signature_before != signature_after or total != before.st_size:
-            raise OSError("evidence file changed while being read")
-        return digest.hexdigest()
-    finally:
-        for descriptor in reversed(opened):
-            os.close(descriptor)
-        os.close(root_fd)
+def digest_file(evidence_root, relative_path):
+    return hashlib.sha256(read_artifact_bytes(str(evidence_root), relative_path)).hexdigest()
 
 
 def evaluate_manifest(manifest, evidence_root, *, at=None):
     now = parse_time(at, "at") if at else datetime.now(timezone.utc)
-    root = Path(evidence_root).resolve()
+    root = str(evidence_root)
     blockers = []
     checks = manifest.get("checks") if isinstance(manifest, dict) else None
     if not isinstance(checks, list):
@@ -185,18 +107,22 @@ def evaluate_manifest(manifest, evidence_root, *, at=None):
             ):
                 item_blockers.append("sha256_invalid")
             else:
-                try:
-                    actual_digest = digest_file(root, relative)
-                except ValueError as exc:
-                    if str(exc) == "evidence_path_outside_root":
-                        item_blockers.append("evidence_path_outside_root")
-                    else:
-                        item_blockers.append("evidence_file_not_found")
-                except OSError:
-                    item_blockers.append("evidence_file_not_found")
+                if (
+                    relative.startswith("/")
+                    or "\\" in relative
+                    or any(part in ("", ".", "..") for part in relative.split("/"))
+                ):
+                    item_blockers.append("evidence_path_outside_root")
                 else:
-                    if actual_digest != expected_digest:
-                        item_blockers.append("evidence_digest_mismatch")
+                    try:
+                        actual_digest = digest_file(root, relative)
+                    except FileNotFoundError:
+                        item_blockers.append("evidence_file_not_found")
+                    except (OSError, ValueError):
+                        item_blockers.append("evidence_file_unsafe_or_unreadable")
+                    else:
+                        if actual_digest != expected_digest:
+                            item_blockers.append("evidence_digest_mismatch")
 
             verifier = check.get("verified_by")
             role = check.get("verifier_role")
