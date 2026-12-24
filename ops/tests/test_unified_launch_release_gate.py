@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -15,7 +16,7 @@ from unified_launch_release_gate import (
     SECTION_KEYS,
     evaluate_unified_release,
 )
-from evidence_bundle_seal import seal_bundle
+from evidence_bundle_seal import seal_bundle, verify_bundle
 from part7_launch_gate import REQUIRED_CHECKS
 
 
@@ -211,6 +212,33 @@ class UnifiedLaunchReleaseGateTests(unittest.TestCase):
         report = evaluate_unified_release(
             self.launch_path, self.manifest_path, self.evidence_root,
             self.root, key_link, at=self.now.isoformat(),
+        )
+        self.assertEqual(report["decision"], "NO-GO")
+
+
+    def test_fifo_artifact_is_rejected_without_blocking(self):
+        self.seal_inputs()
+        artifact = self.evidence_root / self.manifest["checks"][0]["evidence_file"]
+        artifact.unlink()
+        os.mkfifo(artifact, 0o600)
+        with self.assertRaises(ValueError):
+            verify_bundle(str(self.root), str(self.key), "evidence-seal.json")
+
+    def test_fifo_seal_manifest_is_rejected_without_blocking(self):
+        self.seal_inputs()
+        seal_manifest = self.root / "evidence-seal.json"
+        seal_manifest.unlink()
+        os.mkfifo(seal_manifest, 0o600)
+        with self.assertRaises(ValueError):
+            verify_bundle(str(self.root), str(self.key), "evidence-seal.json")
+
+    def test_fifo_hmac_key_is_rejected_without_blocking(self):
+        self.seal_inputs()
+        fifo_key = self.base / "fifo-key"
+        os.mkfifo(fifo_key, 0o600)
+        report = evaluate_unified_release(
+            self.launch_path, self.manifest_path, self.evidence_root,
+            self.root, fifo_key, at=self.now.isoformat(),
         )
         self.assertEqual(report["decision"], "NO-GO")
 
