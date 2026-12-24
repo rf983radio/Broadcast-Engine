@@ -1,7 +1,7 @@
 # RF983 RADIO — Mega Development Launch Readiness Report
 
 **Target:** 26 December 2026, night (Asia/Kolkata)  
-**Snapshot:** 24 December 2026  
+**Snapshot:** 24 December 2026 — refreshed after cross-part integration workflow #1700 was queued  
 **Repositories:** `rf983radio/Broadcast-Engine`, `rf983radio/RF983-Radio`  
 **Scope:** all project parts, repository integration, security, CI evidence and launch decision.
 
@@ -21,17 +21,17 @@ The only confirmed project infrastructure is GitHub. No RF983-controlled product
 - PRs #418 and #419 have successful checked CI runs for listener-probe DNS boundaries and HTTPS downgrade rejection.
 - PRs #421–#424 and #426–#433 have successful checked CI runs on their listed heads, covering human authorization, multilingual rehearsal, operational evidence, endpoint binding, media symlink rejection, listener decode, media mutation detection, stable backup snapshots, artifact validation, newsroom rehearsal, release-audit schema correction and Part 7 evidence-based launch gating.
 - PR #435 contains this documentation-only report; its CI status is not used as evidence of station readiness.
-- PR #420 remains stacked on a non-default base and has no verified current-head workflow.
+- PR #420 remains stacked on a non-default base and has no verified current-head workflow; PR #431 provides a main-based cross-component rehearsal suite with green CI.
 - PR #425's newest head passed all eight CI jobs after the rights-evidence fixture and release-runner test corrections.
 - PR #434's current HMAC evidence-sealing head passed all eight CI jobs after earlier test failures were corrected; it remains open and unmerged.
-- PR #436 is the cross-Part-7/Part-8 integration candidate, now targeting main; its combined workflow #1690 passed all eight jobs. It remains open and unmerged, so this is candidate-branch validation, not default-branch integration.
+- PR #436 is the cross-Part-7/Part-8 integration candidate, targeting main. It now combines the Part 7 evidence gate, Part 8 launch-report contract, HMAC-SHA256 bundle verification, and exact sealed-report/evidence binding. Earlier integration runs #1696–#1698 exposed one failing synthetic GO-path test caused by the test fixture using a future fixed clock relative to the HMAC seal timestamp. The fixture now uses the actual test-run clock; workflow #1700 is queued on the corrected head. Do not call PR #436 green until all eight jobs pass. It remains open and unmerged.
 
 ### Listener website
 - PRs #44, #45, #46 and #47 are merged into `RF983-Radio`. This includes the unified single-player shell, feed-runtime cleanup and browser-facing compatibility contracts.
 - PR #49 adds bounded jitter to browser reconnect retries. Its checked workflow passed; the PR remains open.
 - The website still has no verified production stream URL or deployment. Browser-contract tests are not real Chromium, Firefox, WebKit or mobile-device playback tests.
 
-The green CI list above is a set of independent PR-head runs, not one combined end-to-end test on a single merged release commit. The newest pending/failed runs are deliberately excluded from any green aggregate.
+The green CI list above is a set of independent PR-head runs, not one combined end-to-end test on a single merged release commit. PR #436's earlier failing runs are recorded above and excluded from the green aggregate until corrected run #1700 completes.
 
 ## Programming contract
 
@@ -52,7 +52,7 @@ News-source acquisition, editorial review, bulletin production, source permissio
 - UTC-normalized overdue bulletin handling and retry/completion lifecycle have dedicated tests.
 - News remains higher priority than intro and music.
 - Part 7 rehearsal and evidence gates use synthetic fixtures; they do not fetch external news, synthesize real bulletins, or approve editorial content.
-- PR #436 combines Part 7 evidence validation with the Part 8 operational acceptance report. Its main-based synthetic integration workflow passed; owner review and merge remain outstanding.
+- PR #436 now combines Part 7 evidence validation, Part 8 operational acceptance, and HMAC-sealed evidence. The final corrected integration workflow is pending; owner review and merge remain outstanding.
 
 ### Rights and content governance
 - Rights registry and private evidence-file integrity checks are designed to fail closed.
