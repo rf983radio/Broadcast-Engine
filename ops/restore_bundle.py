@@ -15,14 +15,48 @@ from pathlib import Path
 
 EXPECTED = {"state.json", "automation.sqlite3", "manifest.json"}
 MAX_MEMBER_BYTES = 2 * 1024 * 1024 * 1024
+MEMBER_LIMITS = {
+    "manifest.json": 1024 * 1024,
+    "state.json": 64 * 1024 * 1024,
+    "automation.sqlite3": MAX_MEMBER_BYTES,
+}
+COPY_CHUNK_BYTES = 1024 * 1024
 
 
 def _digest(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+        for chunk in iter(lambda: stream.read(COPY_CHUNK_BYTES), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _extract_member_bounded(
+    archive: zipfile.ZipFile, info: zipfile.ZipInfo, target: Path, limit: int
+) -> None:
+    """Stream one allow-listed regular member to disk without an unbounded read."""
+    if info.flag_bits & 0x1:
+        raise ValueError("backup archive contains an encrypted member")
+    if info.is_dir():
+        raise ValueError("backup archive contains a directory member")
+    mode = (info.external_attr >> 16) & 0o170000
+    if mode not in (0, stat.S_IFREG):
+        raise ValueError("backup archive contains a non-regular or special-file member")
+    if info.file_size < 0 or info.file_size > limit:
+        raise ValueError(f"backup member exceeds its {limit}-byte safety limit: {info.filename}")
+
+    total = 0
+    with archive.open(info, "r") as source, target.open("xb") as destination:
+        while True:
+            chunk = source.read(COPY_CHUNK_BYTES)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > limit:
+                raise ValueError(f"backup member exceeds its {limit}-byte safety limit: {info.filename}")
+            destination.write(chunk)
+    if total != info.file_size:
+        raise ValueError(f"backup member size does not match ZIP metadata: {info.filename}")
 
 
 def verify_bundle(bundle: Path, work: Path) -> tuple[Path, Path]:
@@ -31,12 +65,22 @@ def verify_bundle(bundle: Path, work: Path) -> tuple[Path, Path]:
         names = [info.filename for info in infos]
         if len(names) != len(EXPECTED) or set(names) != EXPECTED:
             raise ValueError("backup archive has unexpected or missing members")
-        if any(info.file_size > MAX_MEMBER_BYTES for info in infos):
-            raise ValueError("backup member exceeds 2 GiB safety limit")
-        work.mkdir(parents=True, exist_ok=True)
-        # The exact allow-listed names above prevent archive path traversal.
-        for name in EXPECTED:
-            (work / name).write_bytes(archive.read(name))
+
+        # Refuse a symlink/non-directory work root. Files are created exclusively
+        # so a pre-existing path (including a symlink) can never be overwritten.
+        try:
+            work_info = work.lstat()
+        except FileNotFoundError:
+            work.mkdir(parents=True, exist_ok=False)
+            work_info = work.lstat()
+        if not stat.S_ISDIR(work_info.st_mode):
+            raise ValueError("restore work path must be a real directory, not a symlink or special file")
+
+        by_name = {info.filename: info for info in infos}
+        for name in sorted(EXPECTED):
+            _extract_member_bounded(
+                archive, by_name[name], work / name, MEMBER_LIMITS[name]
+            )
 
     manifest = json.loads((work / "manifest.json").read_text(encoding="utf-8"))
     if not isinstance(manifest, dict) or manifest.get("format") != "rf983-backup-v1":
@@ -54,8 +98,6 @@ def verify_bundle(bundle: Path, work: Path) -> tuple[Path, Path]:
         metadata = files[name]
         if not isinstance(metadata, dict):
             raise ValueError(f"invalid manifest metadata: {name}")
-        # Verify content before size so changed-length tampering is reported
-        # consistently as an integrity failure.
         if _digest(path) != metadata.get("sha256"):
             raise ValueError(f"checksum mismatch: {name}")
         if metadata.get("bytes") != path.stat().st_size:
@@ -77,7 +119,7 @@ def _private_copy(source: Path, directory: Path, prefix: str) -> Path:
     target = Path(name)
     try:
         with source.open("rb") as source_stream, os.fdopen(descriptor, "wb") as target_stream:
-            shutil.copyfileobj(source_stream, target_stream, length=1024 * 1024)
+            shutil.copyfileobj(source_stream, target_stream, length=COPY_CHUNK_BYTES)
             target_stream.flush()
             os.fsync(target_stream.fileno())
         os.chmod(target, 0o600)
@@ -132,8 +174,6 @@ def restore_bundle(bundle: Path, state_target: Path, database_target: Path) -> N
                 database, database_target.parent, f".{database_target.name}.rf983-stage-"
             )
 
-        # Preserve the previous files before the first live replacement. These
-        # private copies let us roll back if a later replacement fails.
         for target in (database_target, state_target):
             if _validate_target(target):
                 rollback[target] = _private_copy(
@@ -143,8 +183,6 @@ def restore_bundle(bundle: Path, state_target: Path, database_target: Path) -> N
                 rollback[target] = None
 
         try:
-            # Replace the database first, then state. The service must remain
-            # stopped throughout this operation.
             for target in (database_target, state_target):
                 os.replace(staged[target], target)
                 staged.pop(target, None)
