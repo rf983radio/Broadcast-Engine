@@ -38,6 +38,15 @@ def _open_directory_path(path: Path, *, private: bool = False) -> int:
         raise
 
 
+def _reject_duplicate_json_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON object key in rights registry")
+        result[key] = value
+    return result
+
+
 def _read_registry(path: Path) -> dict:
     """Read a bounded registry through a no-follow descriptor, not Path.read_text."""
     if not path.is_absolute():
@@ -70,7 +79,7 @@ def _read_registry(path: Path) -> dict:
                     or before.st_mtime_ns != after.st_mtime_ns
                     or before.st_ctime_ns != after.st_ctime_ns):
                 raise OSError("rights registry changed while it was being read")
-            value = json.loads(b"".join(chunks).decode("utf-8"))
+            value = json.loads(b"".join(chunks).decode("utf-8"), object_pairs_hook=_reject_duplicate_json_keys)
             if not isinstance(value, dict):
                 raise ValueError("rights registry must be a JSON object")
             return value
@@ -81,7 +90,7 @@ def _read_registry(path: Path) -> dict:
 
 
 def _read_evidence(root_fd: int, relative: str) -> tuple[str, int]:
-    if not isinstance(relative, str) or not relative or "\\\\" in relative:
+    if not isinstance(relative, str) or not relative or chr(92) in relative:
         raise ValueError("evidence path is invalid")
     parts = relative.split("/")
     if any(part in {"", ".", ".."} for part in parts) or relative.startswith("/"):
