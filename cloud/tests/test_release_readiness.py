@@ -9,6 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
+from urllib.request import Request
 
 from cloud.ops.release_readiness import (
     _NoHttpsDowngradeRedirectHandler, check_backup, check_http, check_restore_evidence, check_tls, inspect_compose, parse_compose_services,
