@@ -1,6 +1,5 @@
 import json
 import os
-import shutil
 import sqlite3
 import sys
 import tempfile
@@ -216,14 +215,19 @@ class BackupBundleTests(unittest.TestCase):
         source.write_bytes(b"original")
         destination = self.root / "destination"
         destination.mkdir()
-        real_copyfileobj = shutil.copyfileobj
+        real_fstat = os.fstat
+        calls = 0
 
-        def mutate_after_copy(source_stream, target_stream, length):
-            real_copyfileobj(source_stream, target_stream, length)
-            with source.open("ab") as changed:
-                changed.write(b"-changed")
+        def mutate_before_final_check(descriptor):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                # Change the already-open source after its initial identity snapshot.
+                with source.open("ab") as changed:
+                    changed.write(b"-changed")
+            return real_fstat(descriptor)
 
-        with patch("restore_bundle.shutil.copyfileobj", side_effect=mutate_after_copy):
+        with patch("restore_bundle.os.fstat", side_effect=mutate_before_final_check):
             with self.assertRaisesRegex(ValueError, "changed while being copied"):
                 _private_copy(source, destination, ".copy-")
         self.assertEqual(list(destination.iterdir()), [])
