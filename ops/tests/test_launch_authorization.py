@@ -64,6 +64,15 @@ class LaunchAuthorizationTests(unittest.TestCase):
                 expected_website_commit=WEBSITE, now=NOW,
             )
 
+    def test_non_string_role_is_rejected_without_type_error(self):
+        record = approval_record()
+        record["approvals"][0]["role"] = []
+        with self.assertRaisesRegex(ValueError, "roles are missing"):
+            validate_authorization(
+                launch_report(), record, expected_engine_commit=ENGINE,
+                expected_website_commit=WEBSITE, now=NOW,
+            )
+
     def test_same_person_cannot_fill_multiple_roles(self):
         record = approval_record()
         record["approvals"][1]["approver"] = record["approvals"][0]["approver"]
