@@ -109,7 +109,7 @@ def validate_authorization(
         if not isinstance(row, dict) or set(row) != {"role", "approver", "decision", "approved_at"}:
             raise ValueError("approval entry fields are invalid")
         role, approver = row["role"], row["approver"]
-        if role not in ROLES or role in seen_roles:
+        if not isinstance(role, str) or role not in ROLES or role in seen_roles:
             raise ValueError("approval roles are missing, duplicated or unexpected")
         if not isinstance(approver, str) or not approver.strip() or len(approver.strip()) > 120:
             raise ValueError("approval approver identity is missing or invalid")
