@@ -20,11 +20,11 @@ The only confirmed project infrastructure is GitHub. No RF983-controlled product
 - PR #417 is merged: strict full-duration audio decode evidence.
 - PRs #418 and #419 have successful checked CI runs for listener-probe DNS boundaries and HTTPS downgrade rejection.
 - PRs #421–#424 and #426–#433 have successful checked CI runs on their listed heads, covering human authorization, multilingual rehearsal, operational evidence, endpoint binding, media symlink rejection, listener decode, media mutation detection, stable backup snapshots, artifact validation, newsroom rehearsal, release-audit schema correction and Part 7 evidence-based launch gating.
-- PR #435 (this report) has a successful checked CI run for its current report-only commit.
+- PR #435 contains this documentation-only report; its CI status is not used as evidence of station readiness.
 - PR #420 remains stacked on a non-default base and has no verified current-head workflow.
-- PR #425's latest head has a new workflow queued after test-fixture corrections. Earlier attempts failed in operational/release-gate tests; do not count it as green until the queued run completes.
-- PR #434's HMAC evidence-sealing work has earlier failing test runs; a later run was in progress at the snapshot. Do not count it as green until the latest head completes.
-- PR #436 is the cross-Part-7/Part-8 integration candidate, now targeting main. Its full combined workflow must complete successfully before it can be considered validated.
+- PR #425's prior head passed all eight CI jobs after test-fixture corrections, but its newest head has a fresh workflow queued. Count only the newest head after that run completes.
+- PR #434's current HMAC evidence-sealing head passed all eight CI jobs after earlier test failures were corrected; it remains open and unmerged.
+- PR #436 is the cross-Part-7/Part-8 integration candidate, now targeting main; its combined workflow #1690 passed all eight jobs. It remains open and unmerged, so this is candidate-branch validation, not default-branch integration.
 
 ### Listener website
 - PRs #44, #45, #46 and #47 are merged into `RF983-Radio`. This includes the unified single-player shell, feed-runtime cleanup and browser-facing compatibility contracts.
@@ -52,7 +52,7 @@ News-source acquisition, editorial review, bulletin production, source permissio
 - UTC-normalized overdue bulletin handling and retry/completion lifecycle have dedicated tests.
 - News remains higher priority than intro and music.
 - Part 7 rehearsal and evidence gates use synthetic fixtures; they do not fetch external news, synthesize real bulletins, or approve editorial content.
-- PR #436 combines Part 7 evidence validation with the Part 8 operational acceptance report. It remains a candidate until its current main-based CI completes.
+- PR #436 combines Part 7 evidence validation with the Part 8 operational acceptance report. Its main-based synthetic integration workflow passed; owner review and merge remain outstanding.
 
 ### Rights and content governance
 - Rights registry and private evidence-file integrity checks are designed to fail closed.
@@ -77,7 +77,7 @@ News-source acquisition, editorial review, bulletin production, source permissio
 ## Required integration and release sequence
 
 1. Review current PR heads and merge bases; resolve conflicts without weakening fail-closed checks.
-2. Complete PR #425, #434 and #436 validation on their latest heads. Keep PR #420's current-head CI status explicitly unverified until it runs against an appropriate integration base.
+2. Complete PR #425's newest-head workflow. PR #434 and #436 have green candidate-branch CI but still need review and explicit merge authorization. Keep PR #420's current-head CI status explicitly unverified until it runs against an appropriate integration base.
 3. Run the complete repository test matrix on the exact combined candidate commit, not merely separate green PR branches.
 4. Review the combined Part 5/7/8 evidence schemas, endpoint/revision binding, freshness rules and private evidence handling.
 5. Provision and verify an RF983-controlled host, protected configuration, pinned images, firewall, DNS/TLS, public stream/API endpoint and persistent media storage.
@@ -96,7 +96,7 @@ News-source acquisition, editorial review, bulletin production, source permissio
 - No verified production media library, independent backup destination or restore result.
 - Real music/news rights and newsroom source/editorial approvals remain unverified.
 - Real browser/device playback acceptance remains outstanding.
-- Current launch PRs are not yet one fully validated, merged release candidate; #420, #425, #434 and #436 have the status limitations recorded above.
+- Current launch PRs are not yet one fully validated, merged release candidate. PR #420 lacks current-head CI, PR #425's newest-head workflow is pending, and PRs #434/#436 remain open despite green candidate-branch CI.
 - Final human launch authorization has not been granted.
 
 ## Meaning of this report
