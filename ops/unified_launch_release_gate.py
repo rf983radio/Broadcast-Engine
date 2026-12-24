@@ -249,7 +249,19 @@ def evaluate_unified_release(
         for index, item in enumerate(part7_manifest["checks"]):
             if not isinstance(item, dict) or not isinstance(item.get("evidence_file"), str):
                 raise ValueError(f"Part 7 check {index} has no evidence_file")
-            evidence_file = (evidence_root_path / item["evidence_file"]).resolve()
+            # Inspect the supplied path itself before resolving it. Resolving first
+            # would hide a symlink alias and could make an unsealed path appear
+            # covered merely because its target is present in the HMAC bundle.
+            evidence_file = _absolute_path_without_symlinks(
+                evidence_root_path / item["evidence_file"],
+                f"Part 7 evidence file {index}",
+            )
+            evidence_relative_to_root = evidence_file.relative_to(root)
+            if ".." in evidence_relative_to_root.parts:
+                raise ValueError(f"Part 7 evidence file {index} escapes the sealed root")
+            evidence_relative_to_evidence = evidence_file.relative_to(evidence_root_path)
+            if ".." in evidence_relative_to_evidence.parts:
+                raise ValueError(f"Part 7 evidence file {index} escapes the evidence root")
             relative = evidence_file.relative_to(root).as_posix()
             if relative not in records:
                 raise ValueError(f"Part 7 evidence file is not HMAC-sealed: {relative}")
