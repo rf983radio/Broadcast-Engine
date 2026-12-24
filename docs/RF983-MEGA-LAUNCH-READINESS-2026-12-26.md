@@ -20,7 +20,7 @@ The only confirmed project infrastructure is GitHub. No RF983-controlled product
 - PR #417 is merged: strict full-duration audio decode evidence.
 - PRs #418 and #419 have successful checked CI runs for listener-probe DNS boundaries and HTTPS downgrade rejection.
 - PRs #421–#424 and #426–#433 have successful checked CI runs on their listed heads, covering human authorization, multilingual rehearsal, operational evidence, endpoint binding, media symlink rejection, listener decode, media mutation detection, stable backup snapshots, artifact validation, newsroom rehearsal, release-audit schema correction and Part 7 evidence-based launch gating.
-- PR #435 contains this documentation-only report. The preceding report revision passed all eight jobs in workflow #51529842121; the current refresh commit's workflow #51558507368 is still running (2/8 complete at the last check). Documentation CI is not station-readiness evidence.
+- PR #435 contains this documentation-only report. The preceding report revision passed all eight jobs in workflow #51529842121. This refreshed documentation commit will receive its own workflow; documentation CI is not station-readiness evidence.
 - PR #420 has now been rebased/updated onto `main`; its current head workflow #1718 passed all eight Python/Cloud matrix jobs. It overlaps PRs #431/#432 on `ops/newsroom_release_report.py`, so review the combined diff and merge order carefully rather than assuming independent changes. PRs #431/#432/#433 also have green eight-job main-based candidate workflows.
 - PR #425's newest head passed all eight CI jobs after the rights-evidence fixture and release-runner test corrections.
 - PR #434's current HMAC evidence-sealing head passed all eight CI jobs after earlier test failures were corrected; it remains open and unmerged.
@@ -31,7 +31,7 @@ The only confirmed project infrastructure is GitHub. No RF983-controlled product
 - PR #49 adds bounded jitter to browser reconnect retries. Its website workflow #161 passed; the PR remains open.
 - The website still has no verified production stream URL or deployment. Browser-contract tests are not real Chromium, Firefox, WebKit or mobile-device playback tests.
 
-The green CI list above is a set of independent PR-head runs, not one combined end-to-end test on a single merged release commit. Current checked heads #420 (workflow #51530150264), #436 (#51529941045), #437 (#51529930265), and #435 (#51529842121) each passed all eight Python/Cloud jobs. These independent results do not substitute for a single merged-release end-to-end run.
+The green CI list above is a set of independent PR-head runs, not one combined end-to-end test on a single merged release commit. Current checked heads #420 (workflow #51530150264), #436 (#51529941045), and #437 (#51529930265) each passed all eight Python/Cloud jobs. PR #438's FIFO hardening workflow is pending. PR #435's preceding report revision passed #51529842121. These independent results do not substitute for a single merged-release end-to-end run.
 
 ## Programming contract
 
@@ -58,7 +58,7 @@ News-source acquisition, editorial review, bulletin production, source permissio
 | 5 — Rights, source permissions and newsroom governance | #425 rights-evidence integrity checks; Part 5 readiness and source-permission manifests | Fail-closed tests exist; actual legal grants, territories, source permissions and human editorial approval remain unverified. |
 | 6 — Music library and media operations | #422 multilingual rehearsal; #426 symlink rejection; #428 mutation detection; #429 stable backup snapshot; Part 5/6 content preflight | Catalogue/media safety checks exist; actual licensed production library and independent restore are unverified. |
 | 7 — Newsroom release and evidence | #420/#431 rehearsal acceptance, #432 release-audit schema correction, #433 evidence-based gate; included in #437 | Synthetic end-to-end rehearsal passes candidate CI; real news sources, bulletin assets and editorial sign-off remain outstanding. |
-| 8 — Operations, recovery and final release | #421 human authorization; #423/#430 operational evidence; #434 HMAC seal; #437 Part 7/8 combined gate and descriptor-pinned evidence reads | Candidate integration passed 8/8; no production host rehearsal, backup restore, human GO or broadcast authorization. |
+| 8 — Operations, recovery and final release | #421 human authorization; #423/#430 operational evidence; #434 HMAC seal; #437 Part 7/8 combined gate and descriptor-pinned evidence reads | Candidate integration #437 passed 8/8; FIFO hardening #438 is pending CI. No production host rehearsal, backup restore, human GO or broadcast authorization. |
 
 This matrix describes repository implementation and test evidence. It does not claim every Part is deployed or production-accepted.
 
@@ -68,7 +68,7 @@ This matrix describes repository implementation and test evidence. It does not c
 - UTC-normalized overdue bulletin handling and retry/completion lifecycle have dedicated tests.
 - News remains higher priority than intro and music.
 - Part 7 rehearsal and evidence gates use synthetic fixtures; they do not fetch external news, synthesize real bulletins, or approve editorial content.
-- PR #437 combines Part 7 evidence validation, Part 8 operational acceptance and HMAC-sealed evidence, with descriptor-pinned no-follow reads to prevent symlink/replacement races in subsequent evidence reads. Its latest main-based candidate workflow #51529930265 passed all eight jobs; owner review and merge remain outstanding.
+- PR #437 combines Part 7 evidence validation, Part 8 operational acceptance and HMAC-sealed evidence, with descriptor-pinned no-follow reads to prevent symlink/replacement races. PR #438 adds non-blocking FIFO rejection on top of #437; its full CI matrix is pending. The selected candidate still requires owner review and merge authorization.
 
 ### Rights and content governance
 - Rights registry and private evidence-file integrity checks are designed to fail closed.
@@ -93,7 +93,7 @@ This matrix describes repository implementation and test evidence. It does not c
 ## Required integration and release sequence
 
 1. Review current PR heads and merge bases; resolve conflicts without weakening fail-closed checks.
-2. PR #420, #425, #434, #435, #436 and #437 have green checked eight-job CI on their latest verified heads. PR #420 overlaps #431/#432 on newsroom release audit; #436 and #437 diverge after their common integration commit. Review these overlapping candidates and select a single coherent merge path. All require owner review and explicit merge authorization.
+2. PR #420, #425, #434, #435, #436 and #437 have green checked eight-job CI on their latest verified heads. PR #438 adds FIFO hardening on top of #437 and is awaiting its full matrix. PR #420 overlaps #431/#432 on newsroom release audit; #436 diverges from the #437/#438 chain. Review overlaps and select one coherent merge path. All require owner review and explicit merge authorization.
 3. Run the complete repository test matrix on the exact combined candidate commit, not merely separate green PR branches.
 4. Review the combined Part 5/7/8 evidence schemas, endpoint/revision binding, freshness rules and private evidence handling.
 5. Provision and verify an RF983-controlled host, protected configuration, pinned images, firewall, DNS/TLS, public stream/API endpoint and persistent media storage.
