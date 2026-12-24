@@ -246,6 +246,12 @@ def create_media_backup(source: Path, destination: Path, keep: int = 4) -> Path:
         raise ValueError("keep must be at least 1")
     root, files = _media_files(source)
     initial_tree_identity = _media_tree_identity(root)
+    listed_files = {path.relative_to(root).as_posix() for path in files}
+    snapshotted_files = {
+        name for kind, name, _identity in initial_tree_identity if kind == "f"
+    }
+    if listed_files != snapshotted_files:
+        raise ValueError("media file inventory changed before backup snapshot")
     if destination.is_symlink():
         raise ValueError("media backup destination must not be a symbolic link")
     destination_root = destination.resolve()
