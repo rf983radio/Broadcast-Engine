@@ -31,7 +31,7 @@ class UnifiedLaunchReleaseGateTests(unittest.TestCase):
         self.key = self.base / "seal.key"
         self.key.write_bytes(bytes(range(32)))
         self.key.chmod(0o600)
-        self.now = datetime.fromisoformat("2026-12-26T20:00:00+05:30")
+        self.now = datetime.now(timezone.utc).replace(microsecond=0)
         self.manifest = {"checks": []}
         for check_id in REQUIRED_CHECKS:
             path = self.evidence_root / (check_id + ".txt")
@@ -94,7 +94,7 @@ class UnifiedLaunchReleaseGateTests(unittest.TestCase):
 
     def test_all_part7_and_part8_evidence_passes_under_hmac_seal(self):
         report = self.evaluate()
-        self.assertEqual(report["decision"], "GO")
+        self.assertEqual(report["decision"], "GO", report["blockers"])
         self.assertTrue(report["evidence_seal"]["verified"])
         self.assertFalse(report["blockers"])
         self.assertEqual(report["part7_evidence_summary"]["passed"], len(REQUIRED_CHECKS))
