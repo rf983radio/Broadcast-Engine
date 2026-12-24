@@ -194,6 +194,26 @@ class UnifiedLaunchReleaseGateTests(unittest.TestCase):
         )
         self.assertEqual(report["decision"], "NO-GO")
 
+    def test_symlinked_sealed_report_is_no_go(self):
+        self.seal_inputs()
+        link = self.root / "launch-report-link.json"
+        link.symlink_to(self.launch_path.name)
+        report = evaluate_unified_release(
+            link, self.manifest_path, self.evidence_root,
+            self.root, self.key, at=self.now.isoformat(),
+        )
+        self.assertEqual(report["decision"], "NO-GO")
+
+    def test_symlinked_hmac_key_is_no_go(self):
+        self.seal_inputs()
+        key_link = self.base / "key-link"
+        key_link.symlink_to(self.key)
+        report = evaluate_unified_release(
+            self.launch_path, self.manifest_path, self.evidence_root,
+            self.root, key_link, at=self.now.isoformat(),
+        )
+        self.assertEqual(report["decision"], "NO-GO")
+
 
 if __name__ == "__main__":
     unittest.main()
