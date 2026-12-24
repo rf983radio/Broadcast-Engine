@@ -131,6 +131,35 @@ def _media_files(source: Path) -> tuple[Path, list[Path]]:
     return root, files
 
 
+def _media_tree_identity(root: Path) -> tuple[tuple[str, str, tuple[int, int, int, int, int, int]], ...]:
+    """Capture every directory and file identity in the media tree."""
+    entries: list[tuple[str, str, tuple[int, int, int, int, int, int]]] = []
+    root_info = root.lstat()
+    if not stat.S_ISDIR(root_info.st_mode):
+        raise ValueError("media root changed to a non-directory")
+    entries.append(("d", ".", _file_identity(root_info)))
+    def walk_error(error: OSError) -> None:
+        raise error
+
+    for current, directories, names in os.walk(root, followlinks=False, onerror=walk_error):
+        current_path = Path(current)
+        directories.sort()
+        names.sort()
+        for name in directories:
+            path = current_path / name
+            info = path.lstat()
+            if not stat.S_ISDIR(info.st_mode):
+                raise ValueError(f"media directory changed during backup: {path.relative_to(root)}")
+            entries.append(("d", path.relative_to(root).as_posix(), _file_identity(info)))
+        for name in names:
+            path = current_path / name
+            info = path.lstat()
+            if not stat.S_ISREG(info.st_mode):
+                raise ValueError(f"media file changed during backup: {path.relative_to(root)}")
+            entries.append(("f", path.relative_to(root).as_posix(), _file_identity(info)))
+    return tuple(entries)
+
+
 def _safe_member_name(name: str) -> bool:
     if not name or "\\" in name or name.startswith("/"):
         return False
@@ -216,6 +245,7 @@ def create_media_backup(source: Path, destination: Path, keep: int = 4) -> Path:
     if keep < 1:
         raise ValueError("keep must be at least 1")
     root, files = _media_files(source)
+    initial_tree_identity = _media_tree_identity(root)
     if destination.is_symlink():
         raise ValueError("media backup destination must not be a symbolic link")
     destination_root = destination.resolve()
@@ -255,8 +285,14 @@ def create_media_backup(source: Path, destination: Path, keep: int = 4) -> Path:
             info.mtime = int(datetime.now(timezone.utc).timestamp())
             archive.addfile(info, io.BytesIO(raw_manifest))
         os.chmod(temporary, 0o600)
+        # Reject additions, removals, renames, directory changes or file
+        # replacement during the backup window before publishing any archive.
+        if _media_tree_identity(root) != initial_tree_identity:
+            raise ValueError("media tree changed while backup was being created")
         # Verify the actual archive before publishing it atomically.
         verify_media_backup(temporary)
+        if _media_tree_identity(root) != initial_tree_identity:
+            raise ValueError("media tree changed while backup archive was being verified")
         os.replace(temporary, target)
     finally:
         temporary.unlink(missing_ok=True)
