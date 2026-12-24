@@ -27,6 +27,8 @@ python -m unittest discover -s engine/tests -v
 
 ## Scenarios covered
 
+The suite contains ten synthetic acceptance scenarios:
+
 1. A due, validly scheduled Malayalam bulletin wins over ordinary music.
 2. A bulletin explicitly suppressed by the governance caller does not loop;
    the scheduler resumes music.
@@ -40,6 +42,9 @@ python -m unittest discover -s engine/tests -v
    explicit trusted broadcast observation.
 8. An expired slot without trusted confirmation is blocked as missed or
    unconfirmed.
+9. An off-grid start or non-600-second duration is blocked.
+10. A broadcast claim with rejected governance is blocked, and duplicate
+    schedule identifiers are rejected.
 
 ## Launch-night rehearsal procedure
 
