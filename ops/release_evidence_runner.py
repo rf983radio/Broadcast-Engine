@@ -359,6 +359,7 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
     producer_timeouts = (
         min(command_timeout, 120),                 # host acceptance
         60,                                        # broadcast rights
+        90,                                        # rights evidence-file integrity audit
         60,                                        # content governance
         90,                                        # complete Part 5 rights/catalogue/source evidence
         120,                                       # independent monitor
