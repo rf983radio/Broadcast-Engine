@@ -4,10 +4,10 @@ All timestamps and editorial records are fictional test fixtures. The tests neve
 fetch news, create audio, approve content, mutate schedules, or authorize playout.
 """
 import json
+import sqlite3
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -37,9 +37,8 @@ class LaunchRehearsalTests(unittest.TestCase):
         self._insert_approved_governance()
 
     def connect(self):
-        import sqlite3
         db = sqlite3.connect(self.database)
-        db.row_factory = __import__("sqlite3").Row
+        db.row_factory = sqlite3.Row
         return db
 
     def _insert_operational_news(self):
@@ -91,6 +90,19 @@ class LaunchRehearsalTests(unittest.TestCase):
 
     def report(self, at=None):
         return build_report(self.database, at=at or self.now)
+
+    def test_missing_or_incomplete_database_schema_blocks_release(self):
+        missing = build_report(self.root / "missing.sqlite3", at=self.now)
+        self.assertFalse(missing["ok"])
+        self.assertEqual(missing["error"], "database_missing")
+        self.assertFalse(missing["broadcast_authorized"])
+
+        empty_database = self.root / "empty.sqlite3"
+        sqlite3.connect(empty_database).close()
+        incomplete = build_report(empty_database, at=self.now)
+        self.assertFalse(incomplete["ok"])
+        self.assertEqual(incomplete["error"], "news_playout_schema_unavailable")
+        self.assertFalse(incomplete["broadcast_authorized"])
 
     def test_valid_future_bulletin_is_clear_but_not_authorized(self):
         report = self.report()
