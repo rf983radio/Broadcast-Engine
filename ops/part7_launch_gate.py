@@ -76,6 +76,9 @@ def evaluate_manifest(manifest, evidence_root, *, at=None):
             continue
         by_id[check_id] = check
 
+    unexpected_ids = set(by_id) - set(REQUIRED_CHECKS)
+    blockers.extend(f"{check_id}:unexpected_check_id" for check_id in sorted(unexpected_ids))
+
     results = []
     for check_id, max_age in REQUIRED_CHECKS.items():
         check = by_id.get(check_id)
