@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import sqlite3
 import sys
 import tempfile
@@ -209,6 +210,23 @@ class BackupBundleTests(unittest.TestCase):
         self.assertEqual(json.loads(self.state.read_text())["now_playing"]["title"], "Test")
 
 
+
+    def test_private_copy_rejects_source_mutation_during_copy(self):
+        source = self.root / "changing-source.json"
+        source.write_bytes(b"original")
+        destination = self.root / "destination"
+        destination.mkdir()
+        real_copyfileobj = shutil.copyfileobj
+
+        def mutate_after_copy(source_stream, target_stream, length):
+            real_copyfileobj(source_stream, target_stream, length)
+            with source.open("ab") as changed:
+                changed.write(b"-changed")
+
+        with patch("restore_bundle.shutil.copyfileobj", side_effect=mutate_after_copy):
+            with self.assertRaisesRegex(ValueError, "changed while being copied"):
+                _private_copy(source, destination, ".copy-")
+        self.assertEqual(list(destination.iterdir()), [])
 
     def test_private_copy_rejects_symlink_source(self):
         protected = self.root / "protected-source.json"
