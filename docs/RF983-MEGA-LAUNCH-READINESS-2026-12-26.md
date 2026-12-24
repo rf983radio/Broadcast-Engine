@@ -141,7 +141,7 @@ This refresh records the latest checked candidate heads. It is not a production 
 - PR #437 descriptor-pinned evidence reads and PR #438 FIFO rejection each passed their eight-job candidate workflows (#51529930265 and #51558546277).
 - PR #439 bounded streaming backup restore current head `202c6d8adf831a05bfd81687012114a2f0a0c14d`: all eight jobs passed in workflow #51584937685.
 - Website PR #50 release asset/CI inventory integrity passed workflow #51558554490; PR #51 ON AIR freshness checks passed workflow #51559117860.
-- PR #441 is a new integration candidate based on the current PR #436 head and transplants the five gate/sealing implementation and test files from the FIFO-safe PR #438 branch. It is open and unmerged. Its exact combined-head workflow #51585109190 is queued; no passing result is claimed yet.
+- PR #441 is a new integration candidate based on the current PR #436 head and transplants the five gate/sealing implementation and test files from the FIFO-safe PR #438 branch; its exact combined-head matrix #51585109190 passed 8/8. It is open and unmerged. Its exact combined-head workflow #51585109190 completed with all eight Python/Cloud jobs passing.
 - PR #435's report update is itself subject to its own documentation CI workflow and is not treated as operational evidence.
 
 ### Integration rule
