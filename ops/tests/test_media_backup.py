@@ -80,6 +80,24 @@ class MediaBackupTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unsafe"):
             verify_media_backup(bad)
 
+    def test_file_added_between_inventory_and_snapshot_is_rejected(self):
+        original = media_backup._media_tree_identity
+        inserted = False
+
+        def add_file_before_snapshot(root):
+            nonlocal inserted
+            if not inserted:
+                (self.media / "between-inventory-and-snapshot.mp3").write_bytes(b"late file")
+                inserted = True
+            return original(root)
+
+        with patch.object(
+            media_backup, "_media_tree_identity", side_effect=add_file_before_snapshot
+        ):
+            with self.assertRaisesRegex(ValueError, "inventory changed"):
+                create_media_backup(self.media, self.backups)
+        self.assertEqual(list(self.backups.glob("rf983-media-*.tar")), [])
+
     def test_source_mutation_between_hash_and_archive_is_rejected(self):
         original = media_backup._add_stable_media_file
 
