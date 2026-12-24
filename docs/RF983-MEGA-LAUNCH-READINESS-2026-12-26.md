@@ -1,7 +1,7 @@
 # RF983 RADIO — Mega Development Launch Readiness Report
 
 **Target:** 26 December 2026, night (Asia/Kolkata)  
-**Snapshot:** 24 December 2026 — refreshed after PR #420 workflow #51530150264, PR #431 workflow #51558531140, PR #436 workflow #51558639900, PR #437 workflow #51529930265, PR #438 workflow #51558546277, PR #439's earlier head workflow #51558759855 and PR #435's earlier report head workflow #51559016259 passed all eight jobs; newer commits on both branches are awaiting their own CI; website PR #50 workflow #51558554490 passed its static-contract job  
+**Snapshot:** 24 December 2026 — refreshed after PR #420 workflow #51530150264, PR #431 workflow #51558531140, PR #436 workflow #51558639900, PR #437 workflow #51529930265, PR #438 workflow #51558546277, PR #439's earlier head workflow #51558759855 and PR #435's earlier report head workflow #51559016259 passed all eight jobs; newer commits on both branches are awaiting their own CI; website PR #50 workflow #51558554490 and PR #51 workflow #51559117860 passed their static-contract jobs  
 **Repositories:** `rf983radio/Broadcast-Engine`, `rf983radio/RF983-Radio`  
 **Scope:** all project parts, repository integration, security, CI evidence and launch decision.
 
@@ -28,10 +28,10 @@ The only confirmed project infrastructure is GitHub. No RF983-controlled product
 
 ### Listener website
 - PRs #44, #45, #46 and #47 are merged into `RF983-Radio`. This includes the unified single-player shell, feed-runtime cleanup and browser-facing compatibility contracts.
-- PR #49 adds bounded jitter to browser reconnect retries. Its website workflow #161 passed; the PR remains open. PR #50 adds release asset, offline precache and CI test-inventory integrity contracts; its latest head `e401d417015f16d8c2531cc99b39e8ae8c0eeb6f` passed website workflow #51558554490.
+- PR #49 adds bounded jitter to browser reconnect retries. Its website workflow #161 passed; the PR remains open. PR #50 adds release asset, offline precache and CI test-inventory integrity contracts; its head `e401d417015f16d8c2531cc99b39e8ae8c0eeb6f` passed workflow #51558554490. PR #51 independently checks freshness of playout and listener-probe timestamps before displaying ON AIR; its head `e1cae49d1b9081d510b5ffc554cddac822f5dda6` passed static-contract workflow #51559117860. Neither PR proves real production audio or availability.
 - The website still has no verified production stream URL or deployment. Browser-contract tests are not real Chromium, Firefox, WebKit or mobile-device playback tests.
 
-The green CI list above is a set of independent PR-head runs, not one combined end-to-end test on a single merged release commit. Current checked heads #420 (#51530150264), #431 (#51558531140), #436 (#51558639900), #437 (#51529930265) and #438 (#51558546277) each passed all eight Python/Cloud jobs. PR #435's preceding report revision passed #51559016259; the latest report commit is awaiting CI. PR #439's earlier head passed #51558759855, while its latest head is awaiting CI. Website PR #50 passed its static-contract job in #51558554490. These independent results do not substitute for a single merged-release end-to-end run.
+The green CI list above is a set of independent PR-head runs, not one combined end-to-end test on a single merged release commit. Current checked heads #420 (#51530150264), #431 (#51558531140), #436 (#51558639900), #437 (#51529930265) and #438 (#51558546277) each passed all eight Python/Cloud jobs. PR #435's preceding report revision passed #51559016259; the latest report commit is awaiting CI. PR #439's earlier head passed #51558759855, while its latest head is awaiting CI. Website PR #50 passed its static-contract job in #51558554490, and PR #51 passed its static-contract job in #51559117860. These independent results do not substitute for a single merged-release end-to-end run.
 
 ## Programming contract
 
@@ -54,7 +54,7 @@ News-source acquisition, editorial review, bulletin production, source permissio
 | 1 — Infrastructure and deployment foundation | Host bootstrap, self-hosted preflight, firewall, DNS/TLS, systemd and secret-permission audits | Tooling exists; no owned production host or deployment has been confirmed. |
 | 2 — Automation and playout scheduling | UTC overdue-news recovery, retry/completion tests, fixed-clock intro/news priority tests | Scheduler logic is covered by CI; real playout and audible handoff are unverified. |
 | 3 — Cloud/runtime and stream reliability | Cloud readiness, endpoint/DNS boundaries, HTTPS downgrade rejection, stream soak, listener load and audio decode evidence gates | Security and evidence tooling exists; no live public endpoint or 24-hour production evidence. |
-| 4 — Website and listener experience | Merged #44–#47; #49 reconnect jitter; #50 release asset/offline precache/CI inventory integrity tests | One-player contract is integrated; no verified deployment, real stream URL or real-device acceptance. |
+| 4 — Website and listener experience | Merged #44–#47; #49 reconnect jitter; #50 release asset/offline precache/CI inventory integrity tests; #51 browser-side live-evidence freshness gate | One-player contract is integrated; no verified deployment, real stream URL or real-device acceptance. |
 | 5 — Rights, source permissions and newsroom governance | #425 rights-evidence integrity checks; Part 5 readiness and source-permission manifests | Fail-closed tests exist; actual legal grants, territories, source permissions and human editorial approval remain unverified. |
 | 6 — Music library and media operations | #422 multilingual rehearsal; #426 symlink rejection; #428 mutation detection; #429 stable backup snapshot; #439 bounded streaming restore extraction with symlink/FIFO defenses | Catalogue/media safety checks exist; actual licensed production library and independent production restore are unverified. |
 | 7 — Newsroom release and evidence | #420/#431 rehearsal acceptance, #432 release-audit schema correction, #433 evidence-based gate; included in #437 | Synthetic end-to-end rehearsal passes candidate CI; real news sources, bulletin assets and editorial sign-off remain outstanding. |
