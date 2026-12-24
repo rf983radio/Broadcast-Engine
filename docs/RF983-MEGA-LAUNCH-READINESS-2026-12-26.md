@@ -130,3 +130,22 @@ This is a repository and CI readiness snapshot, not a production acceptance cert
 - Website PR #51 passed static-contract workflow #51559117860. PRs #49–#51 remain separate candidate changes; verify their current merge state before treating them as integrated.
 
 These are PR-head CI results only. No production host, public stream endpoint, licensed media catalogue, real newsroom permissions, actual listener-side decode, 24-hour live soak, independent production restore, or human launch GO has been verified. The production decision remains **NO-GO**.
+
+
+## Latest CI and integration refresh — 24 December 2026, 17:56 IST
+
+This refresh records the latest checked candidate heads. It is not a production acceptance certificate.
+
+- PR #420 newsroom rehearsal current head `e1456e2c13fec3a0eae43048bd30417f1187e2da`: all eight Python/Cloud jobs passed in workflow #51530150264.
+- PR #436 unified Part 7/Part 8 gate current head `08be1c93da72a7de7ad17eeb38f790e0f039e2aa`: all eight jobs passed in workflow #51584931047.
+- PR #437 descriptor-pinned evidence reads and PR #438 FIFO rejection each passed their eight-job candidate workflows (#51529930265 and #51558546277).
+- PR #439 bounded streaming backup restore current head `202c6d8adf831a05bfd81687012114a2f0a0c14d`: all eight jobs passed in workflow #51584937685.
+- Website PR #50 release asset/CI inventory integrity passed workflow #51558554490; PR #51 ON AIR freshness checks passed workflow #51559117860.
+- PR #441 is a new integration candidate based on the current PR #436 head and transplants the five gate/sealing implementation and test files from the FIFO-safe PR #438 branch. It is open and unmerged. Its exact combined-head workflow #51585109190 is queued; no passing result is claimed yet.
+- PR #435's report update is itself subject to its own documentation CI workflow and is not treated as operational evidence.
+
+### Integration rule
+
+PR #437 and #438 are not being merged independently into the default branch. Their overlapping hardening is being reviewed through PR #441, which combines it with the current unified gate and must pass a fresh complete matrix on its own exact head. PR #439 is a separate backup/restore hardening candidate; its green CI proves only its repository tests, not a production restore. PR #420 still overlaps newsroom release-audit work in #431/#432 and requires a deliberate combined-diff review before any merge sequence.
+
+All pull requests remain subject to human review and explicit owner authorization. No merge to `main`, production deployment, schedule activation or broadcast has been performed.
