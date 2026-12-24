@@ -59,29 +59,55 @@ def _extract_member_bounded(
         raise ValueError(f"backup member size does not match ZIP metadata: {info.filename}")
 
 
+def _open_backup_archive(path: Path):
+    """Open only a regular, non-symlink backup file without blocking on FIFOs."""
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_RDONLY | nofollow | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    try:
+        descriptor = os.open(path, flags)
+    except OSError as exc:
+        raise ValueError("backup archive is missing or is a symlink/special file") from exc
+    try:
+        opened = os.fstat(descriptor)
+        if not stat.S_ISREG(opened.st_mode):
+            raise ValueError("backup archive must be a regular file, not a symlink or special file")
+        if not nofollow:
+            current = os.lstat(path)
+            if (
+                not stat.S_ISREG(current.st_mode)
+                or (current.st_dev, current.st_ino) != (opened.st_dev, opened.st_ino)
+            ):
+                raise ValueError("backup archive path changed or is not a regular file")
+        return os.fdopen(descriptor, "rb")
+    except Exception:
+        os.close(descriptor)
+        raise
+
+
 def verify_bundle(bundle: Path, work: Path) -> tuple[Path, Path]:
-    with zipfile.ZipFile(bundle) as archive:
-        infos = archive.infolist()
-        names = [info.filename for info in infos]
-        if len(names) != len(EXPECTED) or set(names) != EXPECTED:
-            raise ValueError("backup archive has unexpected or missing members")
-
-        # Refuse a symlink/non-directory work root. Files are created exclusively
-        # so a pre-existing path (including a symlink) can never be overwritten.
-        try:
-            work_info = work.lstat()
-        except FileNotFoundError:
-            work.mkdir(parents=True, exist_ok=False)
-            work_info = work.lstat()
-        if not stat.S_ISDIR(work_info.st_mode):
-            raise ValueError("restore work path must be a real directory, not a symlink or special file")
-
-        by_name = {info.filename: info for info in infos}
-        for name in sorted(EXPECTED):
-            _extract_member_bounded(
-                archive, by_name[name], work / name, MEMBER_LIMITS[name]
-            )
-
+    with _open_backup_archive(bundle) as archive_file:
+        with zipfile.ZipFile(archive_file) as archive:
+            infos = archive.infolist()
+            names = [info.filename for info in infos]
+            if len(names) != len(EXPECTED) or set(names) != EXPECTED:
+                raise ValueError("backup archive has unexpected or missing members")
+    
+            # Refuse a symlink/non-directory work root. Files are created exclusively
+            # so a pre-existing path (including a symlink) can never be overwritten.
+            try:
+                work_info = work.lstat()
+            except FileNotFoundError:
+                work.mkdir(parents=True, exist_ok=False)
+                work_info = work.lstat()
+            if not stat.S_ISDIR(work_info.st_mode):
+                raise ValueError("restore work path must be a real directory, not a symlink or special file")
+    
+            by_name = {info.filename: info for info in infos}
+            for name in sorted(EXPECTED):
+                _extract_member_bounded(
+                    archive, by_name[name], work / name, MEMBER_LIMITS[name]
+                )
+    
     manifest = json.loads((work / "manifest.json").read_text(encoding="utf-8"))
     if not isinstance(manifest, dict) or manifest.get("format") != "rf983-backup-v1":
         raise ValueError("unsupported backup manifest")
