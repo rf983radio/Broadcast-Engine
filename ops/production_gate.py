@@ -341,6 +341,23 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
         rights_identities = _catalogue_identities(
             rights.get("checked_assets"), source="rights", id_field="id"
         )
+        integrity = rights.get("evidence_file_integrity")
+        integrity_summary = integrity.get("summary") if isinstance(integrity, dict) else None
+        integrity_checks = integrity.get("checks") if isinstance(integrity, dict) else None
+        integrity_ok = (
+            isinstance(integrity, dict)
+            and type(integrity.get("schema_version")) is int
+            and integrity.get("schema_version") == 1
+            and integrity.get("ok") is True
+            and isinstance(integrity_summary, dict)
+            and isinstance(integrity_checks, list)
+            and bool(integrity_checks)
+            and all(isinstance(item, dict) and item.get("ok") is True
+                    for item in integrity_checks)
+            and integrity_summary.get("total") == len(integrity_checks)
+            and integrity_summary.get("passed") == len(integrity_checks)
+            and integrity_summary.get("failed") == 0
+        )
         rights_ok = (
             type(rights.get("schema_version")) is int
             and rights.get("schema_version") == 1
@@ -355,7 +372,7 @@ def evaluate_evidence(evidence: dict[str, dict], *, now: datetime | None = None,
         add("broadcast_rights_clearance", rights_ok,
             f"{covered}/{enabled} enabled catalogue assets have current {required_territory} broadcast-rights records"
             if rights_ok else
-            "broadcast-rights audit is stale, incomplete, for the wrong territory, or contains unresolved rights errors")
+            "broadcast-rights audit is stale, incomplete, has unresolved rights errors, or its private evidence files are missing, unsafe, or fail SHA-256 integrity")
     except (TypeError, ValueError, OverflowError):
         add("broadcast_rights_clearance", False, "broadcast-rights evidence or summary is invalid")
 
