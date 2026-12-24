@@ -172,6 +172,8 @@ def _private_copy(source: Path, directory: Path, prefix: str) -> Path:
             descriptor = -1
         except Exception:
             source_stream.close()
+            if descriptor >= 0:
+                os.close(descriptor)
             target.unlink(missing_ok=True)
             raise
         try:
