@@ -114,6 +114,18 @@ def _read_artifact(root_fd: int, relative_path: str) -> tuple[int, str]:
         os.close(fd)
 
 
+def _ensure_key_outside_root(root: str, key_path: str) -> None:
+    """Reject signing keys stored anywhere inside the evidence bundle."""
+    root_real = os.path.realpath(root)
+    key_real = os.path.realpath(key_path)
+    try:
+        common = os.path.commonpath((root_real, key_real))
+    except ValueError as exc:
+        raise ValueError("signing key must be outside the evidence root") from exc
+    if os.path.normcase(common) == os.path.normcase(root_real):
+        raise ValueError("signing key must be outside the evidence root")
+
+
 def _read_key(path: str) -> bytes:
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
     try:
@@ -199,6 +211,7 @@ def seal_bundle(root: str, key_path: str, artifact_paths: list[str], manifest_na
         raise ValueError("duplicate evidence artifact path")
     if name in canonical_paths:
         raise ValueError("manifest cannot be included as its own artifact")
+    _ensure_key_outside_root(root, key_path)
     key = _read_key(key_path)
     root_fd = _open_root(root)
     try:
@@ -225,6 +238,7 @@ def seal_bundle(root: str, key_path: str, artifact_paths: list[str], manifest_na
 
 def verify_bundle(root: str, key_path: str, manifest_name: str) -> dict:
     name = _manifest_name(manifest_name)
+    _ensure_key_outside_root(root, key_path)
     key = _read_key(key_path)
     root_fd = _open_root(root)
     try:
