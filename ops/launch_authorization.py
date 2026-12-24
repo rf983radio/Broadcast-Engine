@@ -83,6 +83,8 @@ def validate_authorization(
     acceptance_generated = _time(approval["acceptance_generated_at"], "acceptance_generated_at")
     if abs((acceptance_generated - _time(acceptance["generated_at"], "acceptance generated_at")).total_seconds()) > 1:
         raise ValueError("approval references a different acceptance report")
+    if generated < acceptance_generated:
+        raise ValueError("approval record predates the machine acceptance evidence")
     age = (current - generated).total_seconds()
     if age < -future_skew_seconds or age > max_age_seconds:
         raise ValueError("approval record is future-dated or stale")
@@ -114,6 +116,8 @@ def validate_authorization(
         if row["decision"] != "GO":
             raise ValueError("every required role must explicitly approve GO")
         approved_at = _time(row["approved_at"], role + " approved_at")
+        if approved_at < acceptance_generated:
+            raise ValueError("approval timestamp predates the machine acceptance evidence")
         if approved_at > generated + timedelta(seconds=future_skew_seconds):
             raise ValueError("approval timestamp is later than the approval record")
         if approved_at > current + timedelta(seconds=future_skew_seconds):
