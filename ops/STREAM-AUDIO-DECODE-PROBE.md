@@ -1,6 +1,5 @@
 # Public stream audio decode probe
 
-
 Use `ops/stream_audio_decode.py` from an RF983-controlled operator workstation or host to check that a real public listener response contains audio that local FFmpeg can decode.
 
 This is deliberately separate from the byte-delivery checks:
@@ -17,6 +16,7 @@ python3 ops/stream_audio_decode.py \
   --url "$RF983_PUBLIC_STREAM_URL" \
   --max-bytes 4194304 \
   --network-timeout 10 \
+  --max-download-seconds 30 \
   --decoder-timeout 20 \
   --report /var/lib/rf983/reports/public-audio-decode.json
 ```
@@ -26,7 +26,7 @@ The URL must be the real public listener URL, supplied locally and never committ
 ## Bounds and interpretation
 
 - The default sample cap is 4 MiB; the hard cap is 16 MiB.
-- Network timeout is at most 30 seconds; decoder timeout is at most 60 seconds.
+- Network timeout is at most 30 seconds; total sample-download time is at most 120 seconds (default 30); decoder timeout is at most 60 seconds.
 - The tool never writes downloaded audio to disk. It holds at most the configured sample cap in memory and sends it to FFmpeg over stdin.
 - A failure to find FFmpeg, an HTTP error, invalid media type, too-short sample, timeout or non-zero decoder exit fails the probe.
 - `audio_decoded=true` means FFmpeg successfully decoded the bounded sample and selected an audio stream. It does not prove the entire live programme, every codec transition, Malayalam speech correctness, loudness, gapless playout, rights, schedule compliance, capacity, uptime or listener experience.
