@@ -5,6 +5,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -86,7 +87,7 @@ class MediaBackupTests(unittest.TestCase):
             path.write_bytes(path.read_bytes() + b" changed")
             return original(archive, path, arcname, identity)
 
-        with unittest.mock.patch.object(
+        with patch.object(
             media_backup, "_add_stable_media_file", side_effect=mutate_then_archive
         ):
             with self.assertRaisesRegex(ValueError, "replaced after hashing"):
