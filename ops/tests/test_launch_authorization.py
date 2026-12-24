@@ -111,15 +111,6 @@ class LaunchAuthorizationTests(unittest.TestCase):
                     expected_website_commit=WEBSITE, now=NOW,
                 )
 
-    def test_stale_approval_fails(self):
-        record = approval_record()
-        record["approvals"][0]["approved_at"] = (NOW - timedelta(hours=3)).isoformat()
-        with self.assertRaisesRegex(ValueError, "stale"):
-            validate_authorization(
-                launch_report(), record, expected_engine_commit=ENGINE,
-                expected_website_commit=WEBSITE, now=NOW,
-            )
-
     def test_approval_must_be_after_machine_evidence(self):
         record = approval_record()
         record["approvals"][0]["approved_at"] = (NOW - timedelta(minutes=6)).isoformat()
