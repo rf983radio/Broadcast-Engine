@@ -64,3 +64,5 @@ or stale sections are rejected.
   explicit human decision.
 - Missing production endpoints, decoded-audio tests, backup recovery or
   monitoring proof must remain NO-GO. Synthetic fixtures are tests only.
+
+The final gate also cross-checks the byte count and SHA-256 of the two JSON reports against the verified seal records before parsing them; a path being listed in a manifest alone is insufficient.
