@@ -120,6 +120,15 @@ class LaunchAuthorizationTests(unittest.TestCase):
                 expected_website_commit=WEBSITE, now=NOW,
             )
 
+    def test_approval_must_be_after_machine_evidence(self):
+        record = approval_record()
+        record["approvals"][0]["approved_at"] = (NOW - timedelta(minutes=6)).isoformat()
+        with self.assertRaisesRegex(ValueError, "predates the machine acceptance"):
+            validate_authorization(
+                launch_report(), record, expected_engine_commit=ENGINE,
+                expected_website_commit=WEBSITE, now=NOW,
+            )
+
     def test_naive_timestamps_fail(self):
         record = approval_record()
         record["approvals"][0]["approved_at"] = "2026-12-26T17:58:00"
