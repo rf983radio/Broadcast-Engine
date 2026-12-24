@@ -89,10 +89,15 @@ def decode_listener_sample(
     if len(payload) < 4096:
         raise ValueError("listener sample is too short for a meaningful decode attempt")
 
-    executable = shutil.which(ffmpeg) if os.path.sep not in ffmpeg else ffmpeg
-    if not executable:
-        raise FileNotFoundError("FFmpeg executable was not found")
-    run_decoder = decoder or subprocess.run
+    if decoder is None:
+        executable = shutil.which(ffmpeg) if os.path.sep not in ffmpeg else ffmpeg
+        if not executable:
+            raise FileNotFoundError("FFmpeg executable was not found")
+        run_decoder = subprocess.run
+    else:
+        # An injected decoder keeps the tests independent of a local FFmpeg install.
+        executable = ffmpeg
+        run_decoder = decoder
     command = [
         executable, "-nostdin", "-hide_banner", "-loglevel", "error",
         "-xerror", "-err_detect", "explode", "-i", "pipe:0",
