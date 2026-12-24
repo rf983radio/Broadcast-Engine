@@ -193,6 +193,17 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
         raise ValueError("runtime rights registry must be an existing regular file")
     if os.name=="posix" and stat.S_IMODE(registry_path.stat().st_mode)&0o077:
         raise PermissionError("runtime rights registry must not have group/world permissions")
+    evidence_root_value=child_env.get("RF983_MEDIA_RIGHTS_EVIDENCE_ROOT","").strip()
+    if not evidence_root_value:
+        raise ValueError("RF983_MEDIA_RIGHTS_EVIDENCE_ROOT must identify the private rights evidence directory")
+    rights_evidence_root=Path(evidence_root_value)
+    if not rights_evidence_root.is_absolute():
+        raise ValueError("RF983_MEDIA_RIGHTS_EVIDENCE_ROOT must be an absolute path")
+    _reject_symlink_components(rights_evidence_root,"rights evidence root")
+    if not rights_evidence_root.is_dir():
+        raise ValueError("RF983_MEDIA_RIGHTS_EVIDENCE_ROOT must be an existing directory")
+    if os.name=="posix" and stat.S_IMODE(rights_evidence_root.stat().st_mode)&0o077:
+        raise PermissionError("rights evidence root must be owner-only (mode 0700)")
     rights_territory=child_env.get("RF983_MEDIA_RIGHTS_TERRITORY","IN").strip()
     if len(rights_territory)!=2 or not rights_territory.isalpha() or rights_territory.upper()!=rights_territory:
         raise ValueError("RF983_MEDIA_RIGHTS_TERRITORY must be a two-letter uppercase country code")
