@@ -195,5 +195,58 @@ class UnifiedLaunchReleaseGateTests(unittest.TestCase):
         self.assertEqual(report["decision"], "NO-GO")
 
 
+    def test_symlinked_seal_root_is_no_go(self):
+        self.seal_inputs()
+        alias = self.base / "bundle-alias"
+        try:
+            alias.symlink_to(self.root, target_is_directory=True)
+        except OSError as exc:
+            self.skipTest(f"symlink creation unavailable: {exc}")
+        report = evaluate_unified_release(
+            self.launch_path, self.manifest_path, self.evidence_root,
+            alias, self.key, at=self.now.isoformat(),
+        )
+        self.assertEqual(report["decision"], "NO-GO")
+
+    def test_symlinked_seal_key_is_no_go(self):
+        self.seal_inputs()
+        alias = self.base / "key-alias"
+        try:
+            alias.symlink_to(self.key)
+        except OSError as exc:
+            self.skipTest(f"symlink creation unavailable: {exc}")
+        report = evaluate_unified_release(
+            self.launch_path, self.manifest_path, self.evidence_root,
+            self.root, alias, at=self.now.isoformat(),
+        )
+        self.assertEqual(report["decision"], "NO-GO")
+
+    def test_symlinked_evidence_root_is_no_go(self):
+        self.seal_inputs()
+        alias = self.root / "evidence-alias"
+        try:
+            alias.symlink_to(self.evidence_root, target_is_directory=True)
+        except OSError as exc:
+            self.skipTest(f"symlink creation unavailable: {exc}")
+        report = evaluate_unified_release(
+            self.launch_path, self.manifest_path, alias,
+            self.root, self.key, at=self.now.isoformat(),
+        )
+        self.assertEqual(report["decision"], "NO-GO")
+
+    def test_symlinked_sealed_report_is_no_go(self):
+        self.seal_inputs()
+        alias = self.root / "launch-report-alias.json"
+        try:
+            alias.symlink_to(self.launch_path)
+        except OSError as exc:
+            self.skipTest(f"symlink creation unavailable: {exc}")
+        report = evaluate_unified_release(
+            alias, self.manifest_path, self.evidence_root,
+            self.root, self.key, at=self.now.isoformat(),
+        )
+        self.assertEqual(report["decision"], "NO-GO")
+
+
 if __name__ == "__main__":
     unittest.main()
