@@ -76,7 +76,7 @@ class LaunchRehearsalTests(unittest.TestCase):
                  "2026-12-26T03:30:00+00:00", "2026-12-26T03:40:00+00:00",
                  "synthetic-fixture", "b" * 64, "approved", "editor-one",
                  "2026-12-26T03:50:00+00:00", 1, "audio-reviewer",
-                 self.start, self.end, "2026-12-26T10:20:00+05:30",
+                 self.start, self.end, "2026-12-26T10:30:00+05:30",
                  "2026-12-26T03:45:00+00:00"))
             details = {
                 "audio_reviewed": True, "audio_reviewer": "audio-reviewer",
