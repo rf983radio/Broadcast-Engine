@@ -19,7 +19,7 @@ Bundles contain a manifest with SHA-256 digests and byte sizes. The closed tempo
 
 ## Verify and restore
 
-**Stop the RF983 services that use the state and database before restoring.** Restore verifies the exact archive member set, JSON structure, SHA-256 digests and SQLite `quick_check` before touching target files.
+**Stop the RF983 services that use the state and database before restoring.** Restore verifies the exact archive member set, JSON structure, SHA-256 digests and SQLite `quick_check` before touching target files. It streams ZIP members to temporary files in 1 MiB chunks rather than loading a member into memory, caps the manifest at 1 MiB, state JSON at 64 MiB and the SQLite database at 2 GiB, rejects encrypted/directory/special-file members, and creates extraction outputs exclusively so pre-existing paths or symlinks are never overwritten.
 
 ```sh
 sudo systemctl stop rf983-control.service rf983-playout.service
