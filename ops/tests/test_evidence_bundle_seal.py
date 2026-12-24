@@ -132,6 +132,22 @@ class EvidenceBundleSealTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "symlink"):
             self.verify()
 
+    def test_artifact_replaced_with_symlink_after_sealing_is_rejected(self):
+        self.seal("host.json")
+        target = self.base / "replacement.json"
+        target.write_text('{"replacement":true}', encoding="utf-8")
+        artifact = self.root / "host.json"
+        artifact.unlink()
+        artifact.symlink_to(target)
+        with self.assertRaisesRegex(ValueError, "symlink"):
+            self.verify()
+
+    def test_group_readable_manifest_is_rejected(self):
+        self.seal("host.json")
+        (self.root / "evidence-seal.json").chmod(0o640)
+        with self.assertRaisesRegex(ValueError, "private"):
+            self.verify()
+
     def test_unlisted_artifacts_do_not_change_the_seal(self):
         self.seal("host.json")
         (self.root / "unlisted.txt").write_text("not part of bundle")
