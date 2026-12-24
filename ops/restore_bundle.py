@@ -140,23 +140,48 @@ def verify_bundle(bundle: Path, work: Path) -> tuple[Path, Path]:
 
 
 def _private_copy(source: Path, directory: Path, prefix: str) -> Path:
-    """Copy a file to a private temporary file on the destination filesystem."""
-    descriptor, name = tempfile.mkstemp(prefix=prefix, dir=directory)
-    target = Path(name)
+    """Copy a regular, non-symlink source to a private destination-side temp file."""
+    source_flags = (
+        os.O_RDONLY
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+        | getattr(os, "O_BINARY", 0)
+    )
     try:
-        with source.open("rb") as source_stream, os.fdopen(descriptor, "wb") as target_stream:
-            shutil.copyfileobj(source_stream, target_stream, length=COPY_CHUNK_BYTES)
-            target_stream.flush()
-            os.fsync(target_stream.fileno())
-        os.chmod(target, 0o600)
-        return target
-    except Exception:
+        source_fd = os.open(source, source_flags)
+    except OSError as exc:
+        raise ValueError("backup/restore source must be a regular non-symlink file") from exc
+    try:
+        source_info = os.fstat(source_fd)
+        if not stat.S_ISREG(source_info.st_mode):
+            raise ValueError("backup/restore source must be a regular non-symlink file")
+        if not getattr(os, "O_NOFOLLOW", 0):
+            current = os.lstat(source)
+            if (
+                not stat.S_ISREG(current.st_mode)
+                or (current.st_dev, current.st_ino) != (source_info.st_dev, source_info.st_ino)
+            ):
+                raise ValueError("backup/restore source path changed or is not a regular file")
+
+        descriptor, name = tempfile.mkstemp(prefix=prefix, dir=directory)
+        target = Path(name)
         try:
-            os.close(descriptor)
-        except OSError:
-            pass
-        target.unlink(missing_ok=True)
-        raise
+            with os.fdopen(source_fd, "rb") as source_stream, os.fdopen(descriptor, "wb") as target_stream:
+                source_fd = -1
+                descriptor = -1
+                shutil.copyfileobj(source_stream, target_stream, length=COPY_CHUNK_BYTES)
+                target_stream.flush()
+                os.fsync(target_stream.fileno())
+            os.chmod(target, 0o600)
+            return target
+        except Exception:
+            if descriptor >= 0:
+                os.close(descriptor)
+            target.unlink(missing_ok=True)
+            raise
+    finally:
+        if source_fd >= 0:
+            os.close(source_fd)
 
 
 def _sync_directory(directory: Path) -> None:
