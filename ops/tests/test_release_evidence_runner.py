@@ -326,6 +326,10 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                             "part5_catalogue_preflight", "content_evidence_provenance",
                             "rights_news_expiry_watch")}}))
                     return 0
+                if name == "rights_evidence_audit.py":
+                    stdout.write(json.dumps({"schema_version":1,"ok":True,
+                        "summary":{"passed":1,"failed":0,"total":1},
+                        "checks":[{"ok":True,"code":"verified"}]})); return 0
                 if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 0
                 if name == "content_governance_preflight.py":
@@ -389,6 +393,10 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                             "part5_catalogue_preflight", "content_evidence_provenance",
                             "rights_news_expiry_watch")}}))
                     return 0
+                if name == "rights_evidence_audit.py":
+                    stdout.write(json.dumps({"schema_version":1,"ok":True,
+                        "summary":{"passed":1,"failed":0,"total":1},
+                        "checks":[{"ok":True,"code":"verified"}]})); return 0
                 if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 0
                 if name == "content_governance_preflight.py":
@@ -431,6 +439,10 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                             "part5_catalogue_preflight", "content_evidence_provenance",
                             "rights_news_expiry_watch")}}))
                     return 0
+                if name == "rights_evidence_audit.py":
+                    stdout.write(json.dumps({"schema_version":1,"ok":True,
+                        "summary":{"passed":1,"failed":0,"total":1},
+                        "checks":[{"ok":True,"code":"verified"}]})); return 0
                 if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 0
                 if name == "content_governance_preflight.py":
@@ -471,6 +483,10 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                             "part5_catalogue_preflight", "content_evidence_provenance",
                             "rights_news_expiry_watch")}}))
                     return 0
+                if name == "rights_evidence_audit.py":
+                    stdout.write(json.dumps({"schema_version":1,"ok":True,
+                        "summary":{"passed":1,"failed":0,"total":1},
+                        "checks":[{"ok":True,"code":"verified"}]})); return 0
                 if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 0
                 if name == "content_governance_preflight.py":
@@ -501,6 +517,10 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                             "part5_catalogue_preflight", "content_evidence_provenance",
                             "rights_news_expiry_watch")}}))
                     return 0
+                if name == "rights_evidence_audit.py":
+                    stdout.write(json.dumps({"schema_version":1,"ok":True,
+                        "summary":{"passed":1,"failed":0,"total":1},
+                        "checks":[{"ok":True,"code":"verified"}]})); return 0
                 if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 1
                 if name == "content_governance_preflight.py":
