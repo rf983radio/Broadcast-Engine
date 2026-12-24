@@ -51,9 +51,13 @@ def _open_root(path: str) -> int:
         fd = os.open(path, flags)
     except OSError as exc:
         raise ValueError("evidence root must be an existing non-symlink directory") from exc
-    if not stat.S_ISDIR(os.fstat(fd).st_mode):
+    info = os.fstat(fd)
+    if not stat.S_ISDIR(info.st_mode):
         os.close(fd)
         raise ValueError("evidence root is not a directory")
+    if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o077:
+        os.close(fd)
+        raise ValueError("evidence root must be operator-owned and private")
     return fd
 
 
