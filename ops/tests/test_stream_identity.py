@@ -14,6 +14,10 @@ class StreamIdentityTests(unittest.TestCase):
         self.assertEqual(len(first), 64)
         self.assertRegex(first, r"^[0-9a-f]{64}$")
 
+    def test_ipv6_literal_is_canonicalized(self):
+        value = endpoint_fingerprint("https://[2606:4700:4700::1111]/live")
+        self.assertEqual(value, endpoint_fingerprint("https://[2606:4700:4700:0:0:0:1111]/live"))
+
     def test_path_is_part_of_endpoint_identity(self):
         self.assertNotEqual(
             endpoint_fingerprint("https://radio.example/live"),
