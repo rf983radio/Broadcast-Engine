@@ -1,14 +1,14 @@
 import io
-import media_backup
 import json
 import sys
 import tarfile
 import tempfile
 import unittest
-from unittest.mock import patch
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import media_backup
 from media_backup import create_media_backup, restore_media_backup, verify_media_backup
 
 
@@ -104,7 +104,7 @@ class MediaBackupTests(unittest.TestCase):
             path.symlink_to(self.media / "news.wav")
             return original(archive, path, arcname, identity)
 
-        with unittest.mock.patch.object(
+        with patch.object(
             media_backup, "_add_stable_media_file", side_effect=replace_then_archive
         ):
             with self.assertRaises((OSError, ValueError)):
