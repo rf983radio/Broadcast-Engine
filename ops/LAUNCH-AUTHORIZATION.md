@@ -23,7 +23,7 @@ The private approval record must contain exactly one GO approval from each:
 - `independent_verifier`
 
 Each role must name a distinct human approver. All approvals must be timezone-aware
-and no older than two hours. The approval record itself expires within two hours.
+and no older than 30 minutes. The approval record itself expires within 30 minutes.
 It must reference the exact generated timestamp of the machine acceptance report
 and the exact full lowercase 40-character release commits.
 
