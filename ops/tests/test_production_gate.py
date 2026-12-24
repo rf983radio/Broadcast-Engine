@@ -30,7 +30,7 @@ class ProductionGateTests(unittest.TestCase):
                           "content_types": ["audio/mpeg"]},
             "media": {"generated_at": stamp, "total": 12, "passed": 12, "failed": 0},
             "rights": {"schema_version": 1, "generated_at": stamp, "territory": "IN", "ok": True,
-                       "summary": {"enabled_assets": 12, "assets_with_rights_records": 12, "errors": 0, "warnings": 0},
+                       "summary": {"enabled_assets": 12, "assets_with_rights_records": 12, "errors": 0, "warnings": 0},\n                       "evidence_file_integrity": {"schema_version": 1, "ok": True,\n                           "summary": {"passed": 12, "failed": 0, "total": 12},\n                           "checks": [{"ok": True} for _ in range(12)]},
                        "checked_assets": [{"kind": "track", "id": str(i), "path": f"media/{i}.mp3"} for i in range(12)], "findings": []},
             "audio": {"ok": True, "checked_at": stamp, "audio_decoded": True,
                       "duration_requested_seconds": 30, "duration_decoded_seconds": 30,
@@ -64,6 +64,25 @@ class ProductionGateTests(unittest.TestCase):
         self.assertEqual(len(result["checks"]), 9)
         self.assertEqual(result["checks"][6]["name"], "public_audio_decode")
         self.assertEqual(result["checks"][8]["name"], "part5_content_evidence_clearance")
+
+    def test_rights_clearance_requires_verified_private_evidence_files(self):
+        rights = self.evidence["rights"]
+        del rights["evidence_file_integrity"]
+        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+        rights["evidence_file_integrity"] = {
+            "schema_version": 1, "ok": False,
+            "summary": {"passed": 11, "failed": 1, "total": 12},
+            "checks": [{"ok": True} for _ in range(11)] + [{"ok": False}],
+        }
+        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+
+    def test_rights_evidence_integrity_summary_must_match_all_checks(self):
+        integrity = self.evidence["rights"]["evidence_file_integrity"]
+        integrity["summary"]["passed"] = 11
+        self.assertFalse(self.evaluate()["checks"][5]["ok"])
+        integrity["summary"] = {"passed": 12, "failed": 0, "total": 12}
+        integrity["checks"].append({"ok": True})
+        self.assertFalse(self.evaluate()["checks"][5]["ok"])
 
     def test_part5_provenance_must_be_fresh_and_never_authorize_broadcast(self):
         self.evidence["part5"]["checked_at"] = "2026-12-18T12:00:00+00:00"
