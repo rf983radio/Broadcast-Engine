@@ -115,7 +115,7 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
     def test_missing_rights_evidence_root_blocks_runtime_acceptance(self):
         self.env_file.write_text(
             self.env_file.read_text().replace(
-                f"RF983_MEDIA_RIGHTS_EVIDENCE_ROOT={self.evidence_root}\\n", ""
+                f"RF983_MEDIA_RIGHTS_EVIDENCE_ROOT={self.evidence_root}\n", ""
             )
         )
         self.assertFalse(self.audit()["ok"])
