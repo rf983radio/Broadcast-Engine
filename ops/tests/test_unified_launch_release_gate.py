@@ -31,7 +31,7 @@ class UnifiedLaunchReleaseGateTests(unittest.TestCase):
         self.key = self.base / "seal.key"
         self.key.write_bytes(bytes(range(32)))
         self.key.chmod(0o600)
-        self.now = datetime.now(timezone.utc).replace(microsecond=0)
+        self.now = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(seconds=5)
         self.manifest = {"checks": []}
         for check_id in REQUIRED_CHECKS:
             path = self.evidence_root / (check_id + ".txt")
