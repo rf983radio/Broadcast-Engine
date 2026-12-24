@@ -11,7 +11,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import backup_bundle
 from backup_bundle import create_bundle
-from restore_bundle import restore_bundle, verify_bundle
+from restore_bundle import _private_copy, restore_bundle, verify_bundle
 
 
 class BackupBundleTests(unittest.TestCase):
@@ -207,6 +207,34 @@ class BackupBundleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work:
             verify_bundle(self.bundle, Path(work))
         self.assertEqual(json.loads(self.state.read_text())["now_playing"]["title"], "Test")
+
+
+
+    def test_private_copy_rejects_symlink_source(self):
+        protected = self.root / "protected-source.json"
+        protected.write_text('{"secret": "must-not-be-copied"}', encoding="utf-8")
+        alias = self.root / "source-alias.json"
+        alias.symlink_to(protected)
+        destination = self.root / "destination"
+        destination.mkdir()
+        with self.assertRaisesRegex(ValueError, "regular non-symlink"):
+            _private_copy(alias, destination, ".copy-")
+        self.assertEqual(list(destination.iterdir()), [])
+
+    def test_restore_refuses_symlink_target_without_modifying_target_or_other_store(self):
+        target_state = self.root / "restore" / "state.json"
+        target_db = self.root / "restore" / "automation.sqlite3"
+        target_state.parent.mkdir()
+        target_state.write_text('{"keep": "old-state"}', encoding="utf-8")
+        protected = self.root / "protected-database.sqlite3"
+        protected.write_bytes(b"do-not-touch")
+        target_db.symlink_to(protected)
+        original_state = target_state.read_bytes()
+        with self.assertRaisesRegex(ValueError, "regular file"):
+            restore_bundle(self.bundle, target_state, target_db)
+        self.assertEqual(target_state.read_bytes(), original_state)
+        self.assertEqual(protected.read_bytes(), b"do-not-touch")
+        self.assertTrue(target_db.is_symlink())
 
 
     def test_restore_verification_streams_members_instead_of_unbounded_read(self):
