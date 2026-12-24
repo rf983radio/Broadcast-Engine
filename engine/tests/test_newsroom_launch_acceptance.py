@@ -6,6 +6,7 @@ release audit/monitor. Fixtures are synthetic and never represent real news.
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -103,6 +104,20 @@ class NewsroomLaunchAcceptanceTests(unittest.TestCase):
         )
         self.assertEqual(result["state"], "due_or_pending")
         self.assertEqual(result["playout_state"], "not_attempted")
+
+    def test_release_audit_passes_media_fields_to_part5_binding(self):
+        self.add_bulletin()
+        with patch("newsroom_release_report.audit_news_schedule_approval_binding") as audit:
+            audit.return_value = {"ok": True, "checked": 1, "failures": []}
+            report = build_report(
+                self.store.database,
+                at="2026-12-24T10:02:00+05:30",
+            )
+        self.assertTrue(report["ok"])
+        rows = audit.call_args.args[1]
+        self.assertEqual(len(rows), 1)
+        self.assertIn("media_path", rows[0].keys())
+        self.assertIn("language", rows[0].keys())
 
     def test_read_only_release_audit_blocks_missing_part5_governance_schema(self):
         self.add_bulletin()
