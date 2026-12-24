@@ -165,10 +165,17 @@ def _private_copy(source: Path, directory: Path, prefix: str) -> Path:
 
         descriptor, name = tempfile.mkstemp(prefix=prefix, dir=directory)
         target = Path(name)
+        source_stream = os.fdopen(source_fd, "rb")
+        source_fd = -1
         try:
-            with os.fdopen(source_fd, "rb") as source_stream, os.fdopen(descriptor, "wb") as target_stream:
-                source_fd = -1
-                descriptor = -1
+            target_stream = os.fdopen(descriptor, "wb")
+            descriptor = -1
+        except Exception:
+            source_stream.close()
+            target.unlink(missing_ok=True)
+            raise
+        try:
+            with source_stream, target_stream:
                 shutil.copyfileobj(source_stream, target_stream, length=COPY_CHUNK_BYTES)
                 target_stream.flush()
                 os.fsync(target_stream.fileno())
