@@ -157,10 +157,16 @@ def _atomic_private_write(root_fd: int, name: str, payload: bytes) -> None:
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
     fd = os.open(temp_name, flags, 0o600, dir_fd=root_fd)
     try:
-        with os.fdopen(fd, "wb", closefd=False) as handle:
-            handle.write(payload)
-            handle.flush()
-            os.fsync(fd)
+        remaining = memoryview(payload)
+        while remaining:
+            try:
+                written = os.write(fd, remaining)
+            except InterruptedError:
+                continue
+            if written <= 0:
+                raise OSError("short write while creating evidence manifest")
+            remaining = remaining[written:]
+        os.fsync(fd)
         os.fchmod(fd, 0o600)
     except Exception:
         try:
