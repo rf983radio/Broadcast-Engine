@@ -48,7 +48,7 @@ def build_report(database, *, at=None):
             tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             if not {"news", "news_play_state"}.issubset(tables):
                 return {"ok": False, "state": "blocked", "error": "news_playout_schema_unavailable", "broadcast_authorized": False}
-            rows = db.execute("""SELECT n.id,n.title,n.start_at,n.duration_seconds,
+            rows = db.execute("""SELECT n.id,n.title,n.media_path,n.language,n.start_at,n.duration_seconds,
                 s.status AS playback_status,s.completed_at FROM news n
                 LEFT JOIN news_play_state s ON s.news_id=n.id
                 WHERE n.enabled=1 ORDER BY n.start_at,n.id""").fetchall()
