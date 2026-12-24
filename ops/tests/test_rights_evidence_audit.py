@@ -98,6 +98,41 @@ class RightsEvidenceAuditTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.audit()
 
+    def test_backslash_paths_are_rejected(self):
+        self.write_registry(evidence_file="agreements\\\\licence.pdf")
+        report = self.audit()
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["checks"][0]["code"], "evidence_unavailable")
+
+    def test_symlinked_evidence_root_ancestor_is_rejected(self):
+        alias = self.root / "alias"
+        try:
+            alias.symlink_to(self.root, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("directory symlinks are unavailable")
+        with self.assertRaises(OSError):
+            audit_evidence_files(self.registry, alias / "evidence")
+
+    def test_symlinked_registry_is_rejected(self):
+        target = self.root / "actual-rights.json"
+        target.write_bytes(self.registry.read_bytes())
+        if os.name == "posix":
+            target.chmod(0o600)
+        linked = self.root / "linked-rights.json"
+        linked.symlink_to(target)
+        with self.assertRaises(OSError):
+            audit_evidence_files(linked, self.evidence)
+
+    def test_duplicate_registry_keys_are_rejected(self):
+        self.registry.write_text(
+            '{"schema_version":1,"schema_version":1,"assets":[]}',
+            encoding="utf-8",
+        )
+        if os.name == "posix":
+            self.registry.chmod(0o600)
+        with self.assertRaisesRegex(ValueError, "duplicate JSON object key"):
+            self.audit()
+
     def test_duplicate_asset_entries_fail(self):
         data = json.loads(self.registry.read_text(encoding="utf-8"))
         data["assets"].append(dict(data["assets"][0]))
