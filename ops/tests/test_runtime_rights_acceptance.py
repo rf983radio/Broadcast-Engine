@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import sqlite3
@@ -21,6 +22,10 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
         self.registry = self.root / "rights.json"
         self.media_root = self.root / "media"
         self.media_root.mkdir()
+        self.evidence_root = self.root / "rights-evidence"
+        self.evidence_root.mkdir()
+        if os.name == "posix":
+            self.evidence_root.chmod(0o700)
         with sqlite3.connect(self.database) as db:
             db.executescript("""
                 CREATE TABLE tracks(id TEXT, path TEXT, enabled INTEGER);
@@ -40,6 +45,7 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
             f"RF983_AUTOMATION_DB={self.database}\n"
             f"RF983_MEDIA_RIGHTS_REGISTRY={self.registry}\n"
             f"RF983_MEDIA_ROOT={self.media_root}\n"
+            f"RF983_MEDIA_RIGHTS_EVIDENCE_ROOT={self.evidence_root}\n"
             "RF983_MEDIA_RIGHTS_TERRITORY=IN\n",
             encoding="utf-8",
         )
@@ -55,9 +61,16 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
             self.unit_file.chmod(0o644)
 
     def entry(self, path):
+        evidence_file = path.replace("/", "_") + ".pdf"
+        evidence_path = self.evidence_root / evidence_file
+        evidence_path.write_bytes(b"%PDF-1.7\\nRF983 licence evidence\\n" + path.encode("utf-8"))
+        if os.name == "posix":
+            evidence_path.chmod(0o600)
         return {
             "path": path, "rights_holder": "Verified rights holder",
             "licence_id": "LIC-001", "evidence_ref": "private/LIC-001.pdf",
+            "evidence_file": evidence_file,
+            "evidence_sha256": hashlib.sha256(evidence_path.read_bytes()).hexdigest(),
             "status": "active", "valid_from": "2026-01-01",
             "valid_until": "2027-12-31", "permitted_uses": ["broadcast"],
             "territories": ["IN"],
@@ -84,7 +97,7 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
     def test_enabled_runtime_and_all_current_rights_pass(self):
         result = self.audit()
         self.assertTrue(result["ok"], result)
-        self.assertEqual(result["summary"], {"passed": 15, "failed": 0, "total": 15})
+        self.assertEqual(result["summary"], {"passed": 17, "failed": 0, "total": 17})
         self.assertEqual(result["rights_summary"]["enabled_assets"], 2)
 
     def test_missing_production_approval_blocks_acceptance(self):
