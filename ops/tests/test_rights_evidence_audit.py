@@ -91,6 +91,19 @@ class RightsEvidenceAuditTests(unittest.TestCase):
         self.document.chmod(0o644)
         self.assertFalse(self.audit()["ok"])
 
+    def test_service_group_readable_registry_is_accepted(self):
+        if os.name != "posix":
+            self.skipTest("POSIX permissions are not available")
+        self.registry.chmod(0o640)
+        self.assertTrue(self.audit()["ok"])
+
+    def test_world_readable_registry_is_rejected(self):
+        if os.name != "posix":
+            self.skipTest("POSIX permissions are not available")
+        self.registry.chmod(0o644)
+        with self.assertRaises(PermissionError):
+            self.audit()
+
     def test_non_private_evidence_root_is_rejected(self):
         if os.name != "posix":
             self.skipTest("POSIX permissions are not available")
