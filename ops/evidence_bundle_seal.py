@@ -75,7 +75,7 @@ def _open_relative(root_fd: int, value: str) -> int:
             current_fd = next_fd
         return os.open(
             parts[-1],
-            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0),
+            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0),
             dir_fd=current_fd,
         )
     except OSError as exc:
@@ -115,7 +115,7 @@ def _read_artifact(root_fd: int, relative_path: str) -> tuple[int, str]:
 
 
 def _read_key(path: str) -> bytes:
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
         fd = os.open(path, flags)
     except OSError as exc:
