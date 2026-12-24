@@ -69,7 +69,7 @@ def _open_directory_path(path: Path) -> int:
 def digest_file(root: Path, relative: str) -> str:
     """Hash a root-relative regular file using no-follow directory descriptors."""
     if (not isinstance(relative, str) or not relative or relative.startswith("/")
-            or "\\\\" in relative):
+            or "\\" in relative):
         raise ValueError("evidence_path_outside_root")
     parts = relative.split("/")
     if any(part in {"", ".", ".."} for part in parts):
@@ -125,7 +125,7 @@ def digest_file(root: Path, relative: str) -> str:
 
 def evaluate_manifest(manifest, evidence_root, *, at=None):
     now = parse_time(at, "at") if at else datetime.now(timezone.utc)
-    root = Path(evidence_root).resolve()
+    root = Path(evidence_root).absolute()
     blockers = []
     checks = manifest.get("checks") if isinstance(manifest, dict) else None
     if not isinstance(checks, list):
