@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
-"""Combine Part 8 live launch acceptance and Part 7 newsroom evidence.
+"""Combine Part 8 live launch acceptance and Part 7 evidence under an HMAC seal.
 
-This final gate is read-only. It consumes the exact JSON report emitted by
-ops/launch_acceptance.py plus the Part 7 private evidence manifest. It does
-not run probes, approve content, schedule playback or deploy services.
+This final gate verifies a private HMAC-SHA256 evidence bundle before reading
+the exact Part 8 report and Part 7 manifest. It is read-only and never runs
+probes, approves news, schedules playback or deploys services.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from evidence_bundle_seal import verify_bundle
 from part7_launch_gate import REQUIRED_CHECKS, evaluate_manifest
 
 MAX_REPORT_AGE = timedelta(minutes=30)
@@ -143,14 +145,73 @@ def _validate_section(section, label, now, expected_checks=None, require_artifac
     return counts
 
 
-def evaluate_unified_release(launch_report, part7_manifest, evidence_root, *, at=None):
+def _read_sealed_json(path: Path, root: Path, records: dict, label: str):
+    try:
+        relative = path.resolve().relative_to(root).as_posix()
+    except ValueError as exc:
+        raise ValueError(f"{label}: file is outside the sealed evidence root") from exc
+    record = records.get(relative)
+    if not isinstance(record, dict):
+        raise ValueError(f"{label}: file is not included in the HMAC-sealed bundle")
+    raw = path.read_bytes()
+    digest = hashlib.sha256(raw).hexdigest()
+    if len(raw) != record.get("bytes") or digest != record.get("sha256"):
+        raise ValueError(f"{label}: bytes differ from the verified HMAC-sealed record")
+    try:
+        return json.loads(raw.decode("utf-8")), relative
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"{label}: sealed file is not valid UTF-8 JSON") from exc
+
+
+def evaluate_unified_release(
+    launch_report_path,
+    part7_manifest_path,
+    evidence_root,
+    seal_root,
+    seal_key,
+    *,
+    seal_manifest="evidence-seal.json",
+    at=None,
+):
     now = _time(at, "at") if at else datetime.now(timezone.utc)
     blockers = []
     launch_summary = None
     part7_result = None
     generated_at = None
+    seal_result = None
 
     try:
+        root = Path(seal_root).resolve()
+        key_path = Path(seal_key).resolve()
+        if key_path.is_relative_to(root):
+            raise ValueError("HMAC key must be stored outside the sealed evidence root")
+        seal_result = verify_bundle(str(root), str(key_path), seal_manifest)
+        if seal_result.get("decision") != "VERIFIED" or seal_result.get("ok") is not True:
+            raise ValueError("HMAC evidence bundle verification did not return VERIFIED")
+        _fresh(seal_result.get("created_at"), "evidence_seal.created_at", now)
+        records = {item["path"]: item for item in seal_result.get("artifact_records", [])}
+        if not records:
+            raise ValueError("HMAC seal did not return verified artifact records")
+
+        launch_report, launch_rel = _read_sealed_json(
+            Path(launch_report_path), root, records, "Part 8 launch report"
+        )
+        part7_manifest, manifest_rel = _read_sealed_json(
+            Path(part7_manifest_path), root, records, "Part 7 evidence manifest"
+        )
+        evidence_root_path = Path(evidence_root).resolve()
+        evidence_root_path.relative_to(root)
+
+        if not isinstance(part7_manifest, dict) or not isinstance(part7_manifest.get("checks"), list):
+            raise ValueError("Part 7 evidence manifest must contain a checks list")
+        for index, item in enumerate(part7_manifest["checks"]):
+            if not isinstance(item, dict) or not isinstance(item.get("evidence_file"), str):
+                raise ValueError(f"Part 7 check {index} has no evidence_file")
+            evidence_file = (evidence_root_path / item["evidence_file"]).resolve()
+            relative = evidence_file.relative_to(root).as_posix()
+            if relative not in records:
+                raise ValueError(f"Part 7 evidence file is not HMAC-sealed: {relative}")
+
         if not isinstance(launch_report, dict):
             raise ValueError("Part 8 launch report must be an object")
         if launch_report.get("schema_version") != 2:
@@ -183,12 +244,7 @@ def evaluate_unified_release(launch_report, part7_manifest, evidence_root, *, at
         if not isinstance(revision, str) or not _REVISION.fullmatch(revision):
             raise ValueError("website deployment source revision is missing or malformed")
         launch_summary = top_counts
-    except (KeyError, TypeError, ValueError) as exc:
-        blockers.append("part8_launch_report:" + str(exc))
 
-    try:
-        if not isinstance(part7_manifest, dict) or not isinstance(part7_manifest.get("checks"), list):
-            raise ValueError("Part 7 evidence manifest must contain a checks list")
         supplied_ids = []
         for index, item in enumerate(part7_manifest["checks"]):
             if not isinstance(item, dict) or not isinstance(item.get("check_id"), str):
@@ -199,16 +255,21 @@ def evaluate_unified_release(launch_report, part7_manifest, evidence_root, *, at
         unexpected = set(supplied_ids) - set(REQUIRED_CHECKS)
         if unexpected:
             raise ValueError("Part 7 evidence manifest contains unexpected check IDs: " + ", ".join(sorted(unexpected)))
-        part7_result = evaluate_manifest(part7_manifest, evidence_root, at=now.isoformat())
+        part7_result = evaluate_manifest(part7_manifest, evidence_root_path, at=now.isoformat())
         if part7_result.get("decision") != "GO" or part7_result.get("blockers"):
             blockers.extend("part7_evidence:" + reason for reason in part7_result.get("blockers", ["decision_not_GO"]))
-    except (OSError, TypeError, ValueError) as exc:
-        blockers.append("part7_evidence:" + str(exc))
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        blockers.append("sealed_release_bundle:" + str(exc))
 
     return {
         "schema_version": 1,
         "decision": "GO" if not blockers else "NO-GO",
         "evaluated_at": now.isoformat(),
+        "evidence_seal": {
+            "verified": bool(seal_result and seal_result.get("decision") == "VERIFIED"),
+            "artifact_count": seal_result.get("artifact_count", 0) if seal_result else 0,
+            "created_at": seal_result.get("created_at") if seal_result else None,
+        },
         "part8_launch_report_generated_at": generated_at.isoformat() if generated_at else None,
         "part8_summary": launch_summary,
         "part7_evidence_summary": {
@@ -217,8 +278,8 @@ def evaluate_unified_release(launch_report, part7_manifest, evidence_root, *, at
         },
         "blockers": sorted(set(blockers)),
         "limitations": [
-            "This final gate validates supplied reports and evidence files; it does not execute the live acceptance probes.",
-            "It does not authenticate human identities or independently prove that an operator's evidence statement is truthful.",
+            "This final gate verifies the HMAC-sealed bundle and supplied report structure; it does not execute live acceptance probes.",
+            "HMAC verifies integrity relative to the protected key, not the identity of a human verifier or the truth of a report.",
             "A GO is a cross-part evidence-consistency result, not permission to broadcast or deploy.",
             "The release owner must inspect original evidence and record an explicit human decision.",
         ],
@@ -229,16 +290,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--launch-report", required=True, help="Private JSON report from ops/launch_acceptance.py")
     parser.add_argument("--part7-manifest", required=True, help="Private Part 7 evidence manifest JSON")
-    parser.add_argument("--evidence-root", required=True, help="Directory containing Part 7 evidence files")
+    parser.add_argument("--evidence-root", required=True, help="Private directory containing Part 7 evidence files")
+    parser.add_argument("--seal-root", required=True, help="Private root of the HMAC-sealed release bundle")
+    parser.add_argument("--seal-key", required=True, help="Protected HMAC key stored outside the evidence root")
+    parser.add_argument("--seal-manifest", default="evidence-seal.json", help="Relative HMAC seal manifest name")
     parser.add_argument("--at", help="Optional timezone-aware evaluation timestamp for controlled tests")
     args = parser.parse_args()
-    try:
-        launch = json.loads(Path(args.launch_report).read_text(encoding="utf-8"))
-        manifest = json.loads(Path(args.part7_manifest).read_text(encoding="utf-8"))
-        report = evaluate_unified_release(launch, manifest, args.evidence_root, at=args.at)
-    except (OSError, json.JSONDecodeError, ValueError) as exc:
-        print(json.dumps({"decision": "NO-GO", "error": str(exc)}, indent=2), file=sys.stderr)
-        return 2
+    report = evaluate_unified_release(
+        args.launch_report, args.part7_manifest, args.evidence_root,
+        args.seal_root, args.seal_key, seal_manifest=args.seal_manifest, at=args.at,
+    )
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0 if report["decision"] == "GO" else 2
 
