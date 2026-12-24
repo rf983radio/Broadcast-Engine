@@ -1,7 +1,7 @@
 # RF983 RADIO — Mega Development Launch Readiness Report
 
 **Target:** 26 December 2026, night (Asia/Kolkata)  
-**Snapshot:** 24 December 2026 — refreshed after cross-part integration workflow #1702 passed  
+**Snapshot:** 24 December 2026 — refreshed after cross-part integration workflow #1705 passed  
 **Repositories:** `rf983radio/Broadcast-Engine`, `rf983radio/RF983-Radio`  
 **Scope:** all project parts, repository integration, security, CI evidence and launch decision.
 
@@ -24,7 +24,7 @@ The only confirmed project infrastructure is GitHub. No RF983-controlled product
 - PR #420 remains stacked on a non-default base and has no verified current-head workflow; PR #431 provides a main-based cross-component rehearsal suite with green CI.
 - PR #425's newest head passed all eight CI jobs after the rights-evidence fixture and release-runner test corrections.
 - PR #434's current HMAC evidence-sealing head passed all eight CI jobs after earlier test failures were corrected; it remains open and unmerged.
-- PR #436 is the cross-Part-7/Part-8 integration candidate, targeting main. It now combines the Part 7 evidence gate, Part 8 launch-report contract, HMAC-SHA256 bundle verification, and exact sealed-report/evidence binding. Earlier integration runs #1696–#1701 exposed synthetic GO-path test-fixture issues: a missing HMAC artifact-record hand-off, a future fixed test clock, and a seal-creation timestamp race. These were corrected. The latest main-based candidate workflow #1702 passed all eight Python/Cloud matrix jobs. PR #436 remains open and unmerged, so this is candidate-branch validation, not default-branch integration.
+- PR #436 is the cross-Part-7/Part-8 integration candidate, targeting main. It now combines the Part 7 evidence gate, Part 8 launch-report contract, HMAC-SHA256 bundle verification, and exact sealed-report/evidence binding. Earlier integration runs #1696–#1701 exposed synthetic GO-path test-fixture issues: a missing HMAC artifact-record hand-off, a future fixed test clock, and a seal-creation timestamp race. These were corrected. The HMAC-sealing branch history from PR #434 was then integrated as a second parent on the PR #436 feature branch (not into main). The resulting main-based candidate workflow #1705 passed all eight Python/Cloud matrix jobs. PR #436 remains open and unmerged, so this is candidate-branch validation, not default-branch integration.
 
 ### Listener website
 - PRs #44, #45, #46 and #47 are merged into `RF983-Radio`. This includes the unified single-player shell, feed-runtime cleanup and browser-facing compatibility contracts.
