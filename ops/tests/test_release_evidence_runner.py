@@ -243,6 +243,10 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                         "schema_version":3,"decision":"NO_GO","ok":False,
                         "checks":[{"name":"broadcast_rights_clearance","ok":False}]})
                     return 1
+                if name=="rights_evidence_audit.py":
+                    stdout.write(json.dumps({"schema_version":1,"ok":True,
+                        "summary":{"passed":0,"failed":0,"total":0},"checks":[]}))
+                    return 0
                 flag="--json-out" if "--json-out" in command else "--report"
                 _write_json(Path(command[command.index(flag)+1]),{"ok":True}); return 0
             with patch("release_evidence_runner._run",side_effect=fake):
@@ -357,8 +361,8 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             with patch("release_evidence_runner._run", side_effect=fake) as call:
                 result = run_release_checks(stream_url="https://radio.rf983.in/stream", media_root=media,
                     output_dir=output, audio_seconds=3600, env=_release_env(root))
-            self.assertTrue(result["ok"]); self.assertEqual(call.call_count, 10)
-            self.assertEqual(len(result["steps"]), 9)
+            self.assertTrue(result["ok"]); self.assertEqual(call.call_count, 11)
+            self.assertEqual(len(result["steps"]), 10)
             self.assertTrue(Path(result["decision_report"]).is_file())
             manifest = json.loads(Path(result["integrity_manifest"]).read_text())
             self.assertEqual(manifest["decision"], "GO")
