@@ -23,10 +23,12 @@ class UnifiedLaunchReleaseGateTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
+        self.base = Path(self.tmp.name)
+        self.root = self.base / "bundle"
+        self.root.mkdir(mode=0o700)
         self.evidence_root = self.root / "evidence"
         self.evidence_root.mkdir(mode=0o700)
-        self.key = self.root / "seal.key"
+        self.key = self.base / "seal.key"
         self.key.write_bytes(bytes(range(32)))
         self.key.chmod(0o600)
         self.now = datetime.fromisoformat("2026-12-26T20:00:00+05:30")
@@ -113,10 +115,13 @@ class UnifiedLaunchReleaseGateTests(unittest.TestCase):
         self.assertEqual(report["decision"], "NO-GO")
 
     def test_unexpected_part7_check_is_no_go(self):
+        extra_file = self.evidence_root / "extra.txt"
+        extra_file.write_text("unreviewed extra evidence", encoding="utf-8")
         self.manifest["checks"].append({
             "check_id": "unreviewed_extra", "status": "PASS",
             "observed_at": self.now.isoformat(), "evidence_file": "extra.txt",
-            "sha256": "c" * 64, "verified_by": "reviewer", "verifier_role": "reviewer",
+            "sha256": hashlib.sha256(extra_file.read_bytes()).hexdigest(),
+            "verified_by": "reviewer", "verifier_role": "reviewer",
         })
         self.assertEqual(self.evaluate()["decision"], "NO-GO")
 
