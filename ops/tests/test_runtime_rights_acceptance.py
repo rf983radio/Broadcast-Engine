@@ -100,6 +100,26 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
         self.assertEqual(result["summary"], {"passed": 17, "failed": 0, "total": 17})
         self.assertEqual(result["rights_summary"]["enabled_assets"], 2)
 
+    def test_tampered_rights_evidence_blocks_runtime_acceptance(self):
+        evidence = next(self.evidence_root.iterdir())
+        evidence.write_bytes(b"tampered licence evidence")
+        if os.name == "posix":
+            evidence.chmod(0o600)
+        result = self.audit()
+        self.assertFalse(result["ok"])
+        self.assertFalse(next(
+            item for item in result["checks"]
+            if item["name"] == "rights_evidence_files_integrity"
+        )["ok"])
+
+    def test_missing_rights_evidence_root_blocks_runtime_acceptance(self):
+        self.env_file.write_text(
+            self.env_file.read_text().replace(
+                f"RF983_MEDIA_RIGHTS_EVIDENCE_ROOT={self.evidence_root}\\n", ""
+            )
+        )
+        self.assertFalse(self.audit()["ok"])
+
     def test_missing_production_approval_blocks_acceptance(self):
         self.env_file.write_text(self.env_file.read_text().replace("RF983_PRODUCTION_APPROVED=1\n", ""))
         self.assertFalse(self.audit()["ok"])
