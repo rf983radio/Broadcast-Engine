@@ -125,9 +125,8 @@ class NewsroomLaunchAcceptanceTests(unittest.TestCase):
             "validation_state": "passed",
             "broadcast_state": "not_broadcast",
         }
-        result = inspect_releases(
-            [record], now="2026-12-24T04:02:00Z"
-        )
+        # 10:00 IST is 04:30 UTC. 04:32 UTC is two minutes into the slot.
+        result = inspect_releases([record], now="2026-12-24T04:32:00Z")
         self.assertEqual(result["items"][0]["release_state"], "due_or_in_progress")
         self.assertEqual(result["summary"]["broadcast_confirmed"], 0)
 
@@ -144,6 +143,53 @@ class NewsroomLaunchAcceptanceTests(unittest.TestCase):
         result = inspect_releases([record], now="2026-12-24T05:00:00Z")
         self.assertEqual(result["state"], "blocked")
         self.assertEqual(result["summary"]["missed_or_unconfirmed"], 1)
+
+    def test_off_grid_or_wrong_duration_is_blocked(self):
+        record = {
+            "schedule_id": "synthetic-bad-slot",
+            "news_id": "synthetic-story",
+            "starts_at": "2026-12-24T10:05:00+05:30",
+            "ends_at": "2026-12-24T10:14:00+05:30",
+            "governance_state": "approved",
+            "validation_state": "passed",
+            "broadcast_state": "not_broadcast",
+        }
+        result = inspect_releases([record], now="2026-12-24T04:32:00Z")
+        blockers = result["items"][0]["blockers"]
+        self.assertIn("news_slot_not_on_half_hour_ist_grid", blockers)
+        self.assertIn("bulletin_duration_not_600_seconds", blockers)
+        self.assertEqual(result["state"], "blocked")
+
+    def test_broadcast_claim_with_rejected_governance_is_blocked(self):
+        record = {
+            "schedule_id": "synthetic-inconsistent-slot",
+            "news_id": "synthetic-story",
+            "starts_at": self.slot,
+            "ends_at": "2026-12-24T10:10:00+05:30",
+            "governance_state": "rejected",
+            "validation_state": "passed",
+            "broadcast_state": "broadcast",
+        }
+        result = inspect_releases([record], now="2026-12-24T04:45:00Z")
+        self.assertEqual(result["items"][0]["release_state"], "broadcast_confirmed")
+        self.assertIn(
+            "broadcast_record_has_inconsistent_release_evidence",
+            result["items"][0]["blockers"],
+        )
+        self.assertEqual(result["state"], "blocked")
+
+    def test_duplicate_schedule_identifiers_are_rejected(self):
+        record = {
+            "schedule_id": "same-slot",
+            "news_id": "synthetic-story",
+            "starts_at": self.slot,
+            "ends_at": "2026-12-24T10:10:00+05:30",
+            "governance_state": "approved",
+            "validation_state": "passed",
+            "broadcast_state": "not_broadcast",
+        }
+        with self.assertRaisesRegex(ValueError, "duplicate schedule_id"):
+            inspect_releases([record, dict(record)], now="2026-12-24T04:32:00Z")
 
 
 if __name__ == "__main__":
