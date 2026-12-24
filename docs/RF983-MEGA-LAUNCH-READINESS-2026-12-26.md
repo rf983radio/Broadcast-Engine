@@ -120,3 +120,13 @@ This matrix describes repository implementation and test evidence. It does not c
 This is a repository and CI readiness snapshot, not a production acceptance certificate. A successful CI run proves only that the configured checks passed for that exact commit. It does not prove production availability, legal rights, live audio quality, public reachability, resilience, or permission to launch.
 
 **Recommendation:** continue engineering toward the 26 December night target, but retain NO-GO until the infrastructure, real content, live tests, integrated release and human authorization are all evidenced.
+
+
+## 24 December follow-up — latest integration checks
+
+- PR #440 consolidates the Part 7 newsroom rehearsal/release-report changes overlapping PRs #420 and #431. Its current head `637d983bcf97e9416b64e0de6d6900b319eb3c38` passed all eight Python/Cloud jobs in workflow #51584852305. It remains open and unmerged; compare the full diff against the Part 8 candidate before selecting a merge order.
+- PR #438 remains the strongest checked Part 7/Part 8 candidate among the overlapping unified-gate branches. Its current head passed all eight jobs in workflow #51558546277. PRs #436–#438 touch the same integration surface and must not be merged independently.
+- PR #439's latest head `202c6d8adf831a05bfd81687012114a2f0a0c14d` has workflow #51584937685 queued. The preceding failed run exposed a redundant test that patched a removed module attribute; that duplicate test was removed, while the pre-existing descriptor-based source-mutation regression test remains. Do not call the latest head green until its run completes.
+- Website PR #51 passed static-contract workflow #51559117860. PRs #49–#51 remain separate candidate changes; verify their current merge state before treating them as integrated.
+
+These are PR-head CI results only. No production host, public stream endpoint, licensed media catalogue, real newsroom permissions, actual listener-side decode, 24-hour live soak, independent production restore, or human launch GO has been verified. The production decision remains **NO-GO**.
