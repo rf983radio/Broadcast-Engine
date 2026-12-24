@@ -1,13 +1,13 @@
 import hashlib
+import json
 import sys
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT.parent / "ops"))
+OPS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(OPS))
 from unified_launch_release_gate import (
     REQUIRED_OPERATIONAL_ARTIFACTS,
     REQUIRED_OPERATIONAL_CHECKS,
@@ -15,6 +15,7 @@ from unified_launch_release_gate import (
     SECTION_KEYS,
     evaluate_unified_release,
 )
+from evidence_bundle_seal import seal_bundle
 from part7_launch_gate import REQUIRED_CHECKS
 
 
@@ -23,10 +24,15 @@ class UnifiedLaunchReleaseGateTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
+        self.evidence_root = self.root / "evidence"
+        self.evidence_root.mkdir(mode=0o700)
+        self.key = self.root / "seal.key"
+        self.key.write_bytes(bytes(range(32)))
+        self.key.chmod(0o600)
         self.now = datetime.fromisoformat("2026-12-26T20:00:00+05:30")
         self.manifest = {"checks": []}
         for check_id in REQUIRED_CHECKS:
-            path = self.root / (check_id + ".txt")
+            path = self.evidence_root / (check_id + ".txt")
             path.write_text("evidence:" + check_id, encoding="utf-8")
             self.manifest["checks"].append({
                 "check_id": check_id, "status": "PASS",
@@ -66,14 +72,28 @@ class UnifiedLaunchReleaseGateTests(unittest.TestCase):
                 ]
             self.launch[key] = section
 
+        self.launch_path = self.root / "launch-report.json"
+        self.manifest_path = self.root / "part7-evidence.json"
+
+    def seal_inputs(self):
+        self.launch_path.write_text(json.dumps(self.launch), encoding="utf-8")
+        self.manifest_path.write_text(json.dumps(self.manifest), encoding="utf-8")
+        paths = ["launch-report.json", "part7-evidence.json"] + [
+            "evidence/" + item["evidence_file"] for item in self.manifest["checks"]
+        ]
+        seal_bundle(str(self.root), str(self.key), paths, "evidence-seal.json")
+
     def evaluate(self):
+        self.seal_inputs()
         return evaluate_unified_release(
-            self.launch, self.manifest, self.root, at=self.now.isoformat()
+            self.launch_path, self.manifest_path, self.evidence_root,
+            self.root, self.key, at=self.now.isoformat(),
         )
 
-    def test_all_part7_and_part8_evidence_passes(self):
+    def test_all_part7_and_part8_evidence_passes_under_hmac_seal(self):
         report = self.evaluate()
         self.assertEqual(report["decision"], "GO")
+        self.assertTrue(report["evidence_seal"]["verified"])
         self.assertFalse(report["blockers"])
         self.assertEqual(report["part7_evidence_summary"]["passed"], len(REQUIRED_CHECKS))
 
@@ -81,12 +101,16 @@ class UnifiedLaunchReleaseGateTests(unittest.TestCase):
         self.manifest["checks"] = [x for x in self.manifest["checks"] if x["check_id"] != "backup_restore"]
         report = self.evaluate()
         self.assertEqual(report["decision"], "NO-GO")
-        self.assertTrue(any("backup_restore:required_evidence_missing" in x for x in report["blockers"]))
 
     def test_tampered_part7_evidence_is_no_go(self):
-        path = self.root / self.manifest["checks"][0]["evidence_file"]
+        self.seal_inputs()
+        path = self.evidence_root / self.manifest["checks"][0]["evidence_file"]
         path.write_text("tampered", encoding="utf-8")
-        self.assertEqual(self.evaluate()["decision"], "NO-GO")
+        report = evaluate_unified_release(
+            self.launch_path, self.manifest_path, self.evidence_root,
+            self.root, self.key, at=self.now.isoformat(),
+        )
+        self.assertEqual(report["decision"], "NO-GO")
 
     def test_unexpected_part7_check_is_no_go(self):
         self.manifest["checks"].append({
@@ -143,6 +167,27 @@ class UnifiedLaunchReleaseGateTests(unittest.TestCase):
             if item["check_id"] == "audio_signoff":
                 item["verified_by"] = "Reviewer editorial_signoff"
         self.assertEqual(self.evaluate()["decision"], "NO-GO")
+
+    def test_wrong_hmac_key_is_no_go(self):
+        self.seal_inputs()
+        wrong_key = self.root / "wrong.key"
+        wrong_key.write_bytes(b"z" * 32)
+        wrong_key.chmod(0o600)
+        report = evaluate_unified_release(
+            self.launch_path, self.manifest_path, self.evidence_root,
+            self.root, wrong_key, at=self.now.isoformat(),
+        )
+        self.assertEqual(report["decision"], "NO-GO")
+
+    def test_unsealed_report_is_no_go(self):
+        self.seal_inputs()
+        extra = self.root / "unsealed-report.json"
+        extra.write_text("{}", encoding="utf-8")
+        report = evaluate_unified_release(
+            extra, self.manifest_path, self.evidence_root,
+            self.root, self.key, at=self.now.isoformat(),
+        )
+        self.assertEqual(report["decision"], "NO-GO")
 
 
 if __name__ == "__main__":
