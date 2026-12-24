@@ -178,7 +178,24 @@ def _private_copy(source: Path, directory: Path, prefix: str) -> Path:
             raise
         try:
             with source_stream, target_stream:
-                shutil.copyfileobj(source_stream, target_stream, length=COPY_CHUNK_BYTES)
+                total = 0
+                while True:
+                    chunk = source_stream.read(COPY_CHUNK_BYTES)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    target_stream.write(chunk)
+                after = os.fstat(source_stream.fileno())
+                signature_before = (
+                    source_info.st_dev, source_info.st_ino, source_info.st_size,
+                    source_info.st_mtime_ns, source_info.st_ctime_ns,
+                )
+                signature_after = (
+                    after.st_dev, after.st_ino, after.st_size,
+                    after.st_mtime_ns, after.st_ctime_ns,
+                )
+                if signature_before != signature_after or total != source_info.st_size:
+                    raise ValueError("backup/restore source changed while being copied")
                 target_stream.flush()
                 os.fsync(target_stream.fileno())
             os.chmod(target, 0o600)
