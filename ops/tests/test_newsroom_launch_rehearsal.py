@@ -139,8 +139,8 @@ class LaunchRehearsalTests(unittest.TestCase):
     def test_completed_playout_is_not_public_broadcast_proof(self):
         with self.connect() as db:
             db.execute("""INSERT INTO news_play_state(news_id,status,attempts,completed_at)
-                          VALUES('story-001','completed',1,'2026-12-26T04:08:00+00:00')""")
-        report = self.report(at="2026-12-26T04:20:00+00:00")
+                          VALUES('story-001','completed',1,'2026-12-26T04:38:00+00:00')""")
+        report = self.report(at="2026-12-26T04:50:00+00:00")
         self.assertTrue(report["ok"])
         self.assertEqual(report["summary"]["playout_completed"], 1)
         self.assertFalse(report["broadcast_authorized"])
@@ -148,7 +148,7 @@ class LaunchRehearsalTests(unittest.TestCase):
                             for item in report["limitations"]))
 
     def test_expired_unconfirmed_slot_is_blocked(self):
-        report = self.report(at="2026-12-26T04:20:00+00:00")
+        report = self.report(at="2026-12-26T04:50:00+00:00")
         self.assertFalse(report["ok"])
         self.assertEqual(report["summary"]["missed_or_unconfirmed"], 1)
 
