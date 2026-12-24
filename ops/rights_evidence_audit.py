@@ -59,8 +59,8 @@ def _read_registry(path: Path) -> dict:
             before = os.fstat(descriptor)
             if not stat.S_ISREG(before.st_mode):
                 raise ValueError("rights registry must be a regular file")
-            if stat.S_IMODE(before.st_mode) & 0o077:
-                raise PermissionError("rights registry must not grant group or world access")
+            if stat.S_IMODE(before.st_mode) & 0o027:
+                raise PermissionError("rights registry must not grant group-write or world access")
             if before.st_size > 8 * 1024 * 1024:
                 raise ValueError("rights registry exceeds the 8 MiB safety limit")
             chunks = []
