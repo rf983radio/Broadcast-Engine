@@ -113,7 +113,7 @@ class LaunchAuthorizationTests(unittest.TestCase):
 
     def test_stale_approval_fails(self):
         record = approval_record()
-        record["generated_at"] = (NOW - timedelta(hours=3)).isoformat()
+        record["approvals"][0]["approved_at"] = (NOW - timedelta(hours=3)).isoformat()
         with self.assertRaisesRegex(ValueError, "stale"):
             validate_authorization(
                 launch_report(), record, expected_engine_commit=ENGINE,
