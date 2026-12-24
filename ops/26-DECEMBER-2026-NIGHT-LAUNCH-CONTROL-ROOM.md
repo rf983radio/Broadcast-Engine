@@ -179,7 +179,7 @@ After the fresh machine acceptance report passes `ops/launch_day_gate.py`, run
 requires five distinct GO approvals: release owner, host operator, broadcast
 operator, editorial/rights approver and independent verifier. The record must
 reference the exact acceptance-report timestamp and the exact full Engine and
-Website commit SHAs, and expires within two hours.
+Website commit SHAs, and expires within 30 minutes.
 
 See [LAUNCH-AUTHORIZATION.md](LAUNCH-AUTHORIZATION.md) for the private JSON
 schema and exact command. A missing role, NO_GO, stale timestamp, expired
