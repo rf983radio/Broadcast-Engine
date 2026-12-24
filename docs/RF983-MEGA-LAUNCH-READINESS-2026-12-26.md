@@ -31,7 +31,7 @@ The only confirmed project infrastructure is GitHub. No RF983-controlled product
 - PR #49 adds bounded jitter to browser reconnect retries. Its website workflow #161 passed; the PR remains open.
 - The website still has no verified production stream URL or deployment. Browser-contract tests are not real Chromium, Firefox, WebKit or mobile-device playback tests.
 
-The green CI list above is a set of independent PR-head runs, not one combined end-to-end test on a single merged release commit. Current checked heads #420 (workflow #51530150264), #436 (#51529941045), and #437 (#51529930265) each passed all eight Python/Cloud jobs. PR #438's FIFO hardening workflow is pending. PR #435's preceding report revision passed #51529842121. These independent results do not substitute for a single merged-release end-to-end run.
+The green CI list above is a set of independent PR-head runs, not one combined end-to-end test on a single merged release commit. Current checked heads #420 (workflow #51530150264), #436 (#51529941045), and #437 (#51529930265) each passed all eight Python/Cloud jobs. PR #438's FIFO hardening workflow is in progress; PR #439's backup-restore hardening workflow is queued. PR #435's preceding report revision passed #51529842121. These independent results do not substitute for a single merged-release end-to-end run.
 
 ## Programming contract
 
@@ -56,7 +56,7 @@ News-source acquisition, editorial review, bulletin production, source permissio
 | 3 — Cloud/runtime and stream reliability | Cloud readiness, endpoint/DNS boundaries, HTTPS downgrade rejection, stream soak, listener load and audio decode evidence gates | Security and evidence tooling exists; no live public endpoint or 24-hour production evidence. |
 | 4 — Website and listener experience | Merged #44–#47; #49 reconnect jitter passed CI | One-player contract is integrated; no verified deployment, real stream URL or real-device acceptance. |
 | 5 — Rights, source permissions and newsroom governance | #425 rights-evidence integrity checks; Part 5 readiness and source-permission manifests | Fail-closed tests exist; actual legal grants, territories, source permissions and human editorial approval remain unverified. |
-| 6 — Music library and media operations | #422 multilingual rehearsal; #426 symlink rejection; #428 mutation detection; #429 stable backup snapshot; Part 5/6 content preflight | Catalogue/media safety checks exist; actual licensed production library and independent restore are unverified. |
+| 6 — Music library and media operations | #422 multilingual rehearsal; #426 symlink rejection; #428 mutation detection; #429 stable backup snapshot; #439 bounded restore extraction candidate | Catalogue/media safety checks exist; actual licensed production library and independent restore are unverified. |
 | 7 — Newsroom release and evidence | #420/#431 rehearsal acceptance, #432 release-audit schema correction, #433 evidence-based gate; included in #437 | Synthetic end-to-end rehearsal passes candidate CI; real news sources, bulletin assets and editorial sign-off remain outstanding. |
 | 8 — Operations, recovery and final release | #421 human authorization; #423/#430 operational evidence; #434 HMAC seal; #437 Part 7/8 combined gate and descriptor-pinned evidence reads | Candidate integration #437 passed 8/8; FIFO hardening #438 is pending CI. No production host rehearsal, backup restore, human GO or broadcast authorization. |
 
