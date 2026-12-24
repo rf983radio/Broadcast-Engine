@@ -16,7 +16,7 @@ class StreamIdentityTests(unittest.TestCase):
 
     def test_ipv6_literal_is_canonicalized(self):
         value = endpoint_fingerprint("https://[2606:4700:4700::1111]/live")
-        self.assertEqual(value, endpoint_fingerprint("https://[2606:4700:4700:0:0:0:1111]/live"))
+        self.assertEqual(value, endpoint_fingerprint("https://[2606:4700:4700:0:0:0:0:1111]/live"))
 
     def test_path_is_part_of_endpoint_identity(self):
         self.assertNotEqual(
