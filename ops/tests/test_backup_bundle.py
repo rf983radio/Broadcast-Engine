@@ -239,5 +239,22 @@ class BackupBundleTests(unittest.TestCase):
                 verify_bundle(bad, Path(work))
 
 
+
+    def test_restore_verification_rejects_symlink_archive_input(self):
+        link = self.root / "backup-link.zip"
+        link.symlink_to(self.bundle)
+        with tempfile.TemporaryDirectory() as work:
+            with self.assertRaisesRegex(ValueError, "symlink/special file"):
+                verify_bundle(link, Path(work))
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "FIFO creation is unavailable")
+    def test_restore_verification_rejects_fifo_archive_without_blocking(self):
+        fifo = self.root / "backup.fifo"
+        os.mkfifo(fifo)
+        with tempfile.TemporaryDirectory() as work:
+            with self.assertRaisesRegex(ValueError, "regular file"):
+                verify_bundle(fifo, Path(work))
+
+
 if __name__ == "__main__":
     unittest.main()
