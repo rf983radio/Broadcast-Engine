@@ -1,7 +1,7 @@
 # RF983 RADIO — Mega Development Launch Readiness Report
 
 **Target:** 26 December 2026, night (Asia/Kolkata)  
-**Snapshot:** 24 December 2026 — refreshed after PR #420 workflow #51530150264, PR #431 workflow #51558531140, PR #436 workflow #51558639900, PR #437 workflow #51529930265, PR #438 workflow #51558546277 and PR #435 workflow #51558640650 each passed all eight jobs; website PR #50 workflow #51558554490 passed its static-contract job  
+**Snapshot:** 24 December 2026 — refreshed after PR #420 workflow #51530150264, PR #431 workflow #51558531140, PR #436 workflow #51558639900, PR #437 workflow #51529930265, PR #438 workflow #51558546277, PR #439 workflow #51558759855 and PR #435 workflow #51558640650 each passed all eight jobs; website PR #50 workflow #51558554490 passed its static-contract job  
 **Repositories:** `rf983radio/Broadcast-Engine`, `rf983radio/RF983-Radio`  
 **Scope:** all project parts, repository integration, security, CI evidence and launch decision.
 
@@ -23,7 +23,7 @@ The only confirmed project infrastructure is GitHub. No RF983-controlled product
 - PR #435 contains this documentation-only report. Its latest checked head `fef78950dda013c5ab7269d5e02d2a29aa17e9ea` passed all eight jobs in workflow #51558640650. Documentation CI is not station-readiness evidence.
 - PR #420's current head `e1456e2c13fec3a0eae43048bd30417f1187e2da` passed workflow #51530150264 across all eight Python/Cloud jobs after its synthetic approval-expiry fixture was corrected. It overlaps PRs #431/#432 on `ops/newsroom_release_report.py`, so review the combined diff and merge order carefully rather than assuming independent changes. PR #431's current head passed all eight jobs in #51558531140; PR #432 and #433 also have green eight-job candidate workflows.
 - PR #425's newest head passed all eight CI jobs after the rights-evidence fixture and release-runner test corrections.
-- PR #434's current HMAC evidence-sealing head passed all eight CI jobs after earlier test failures were corrected; it remains open and unmerged.
+- PR #434's current HMAC evidence-sealing head passed all eight CI jobs after earlier test failures were corrected; it remains open and unmerged. PR #439's latest head `462cfa9fa009b40c372649b63c1a6fa817c90f6d` passed all eight jobs in workflow #51558759855. It hardens backup restoration with bounded streaming extraction, archive member limits, no-follow/non-blocking archive opens, exclusive output creation, and symlink/FIFO regression tests.
 - PR #436 is the cross-Part-7/Part-8 integration candidate, targeting main. Its latest head `3f1dd7bbadb5c96828bf1543a98720ca233c53f9` passed workflow #51558639900 across all eight Python/Cloud jobs. PR #437 adds descriptor-pinned no-follow reads for evidence, sealed reports and HMAC key paths, with file type/size and stable-identity checks; its head `caa60811e7d83eb4746643a543d3f04f2c0cdf01` passed workflow #51529930265 across all eight jobs. PR #438 builds on the #437 hardening and adds non-blocking FIFO rejection for evidence artifacts, seal manifests and HMAC key paths; its head `8acbfe8ca08e8645d154954c20e79cc8e47efe6e` passed workflow #51558546277 across all eight jobs. These branches overlap and diverge from the latest #436 head. Do not merge them independently or blindly; select one consolidated integration path after comparing exact revisions. All remain open and unmerged.
 
 ### Listener website
@@ -56,7 +56,7 @@ News-source acquisition, editorial review, bulletin production, source permissio
 | 3 — Cloud/runtime and stream reliability | Cloud readiness, endpoint/DNS boundaries, HTTPS downgrade rejection, stream soak, listener load and audio decode evidence gates | Security and evidence tooling exists; no live public endpoint or 24-hour production evidence. |
 | 4 — Website and listener experience | Merged #44–#47; #49 reconnect jitter passed CI | One-player contract is integrated; no verified deployment, real stream URL or real-device acceptance. |
 | 5 — Rights, source permissions and newsroom governance | #425 rights-evidence integrity checks; Part 5 readiness and source-permission manifests | Fail-closed tests exist; actual legal grants, territories, source permissions and human editorial approval remain unverified. |
-| 6 — Music library and media operations | #422 multilingual rehearsal; #426 symlink rejection; #428 mutation detection; #429 stable backup snapshot; #439 bounded restore extraction candidate | Catalogue/media safety checks exist; actual licensed production library and independent restore are unverified. |
+| 6 — Music library and media operations | #422 multilingual rehearsal; #426 symlink rejection; #428 mutation detection; #429 stable backup snapshot; #439 bounded streaming restore extraction with symlink/FIFO defenses | Catalogue/media safety checks exist; actual licensed production library and independent production restore are unverified. |
 | 7 — Newsroom release and evidence | #420/#431 rehearsal acceptance, #432 release-audit schema correction, #433 evidence-based gate; included in #437 | Synthetic end-to-end rehearsal passes candidate CI; real news sources, bulletin assets and editorial sign-off remain outstanding. |
 | 8 — Operations, recovery and final release | #421 human authorization; #423/#430 operational evidence; #434 HMAC seal; #437 Part 7/8 combined gate and descriptor-pinned evidence reads | Candidate integration #437 passed 8/8; FIFO hardening #438 is pending CI. No production host rehearsal, backup restore, human GO or broadcast authorization. |
 
@@ -93,7 +93,7 @@ This matrix describes repository implementation and test evidence. It does not c
 ## Required integration and release sequence
 
 1. Review current PR heads and merge bases; resolve conflicts without weakening fail-closed checks.
-2. PR #420, #425, #431, #434, #435, #436, #437 and #438 have green checked eight-job CI on their latest verified heads. Website PR #50 has a passing static-contract workflow. PR #438 includes FIFO hardening on top of #437. PR #420 overlaps #431/#432 on newsroom release audit; #436 diverges from the #437/#438 chain. Review overlaps and select one coherent merge path. All require owner review and explicit merge authorization.
+2. PR #420, #425, #431, #434, #435, #436, #437, #438 and #439 have green checked eight-job CI on their latest verified heads. Website PR #50 has a passing static-contract workflow. PR #438 includes FIFO hardening on top of #437. PR #420 overlaps #431/#432 on newsroom release audit; #436 diverges from the #437/#438 chain. Review overlaps and select one coherent merge path. All require owner review and explicit merge authorization.
 3. Run the complete repository test matrix on the exact combined candidate commit, not merely separate green PR branches.
 4. Review the combined Part 5/7/8 evidence schemas, endpoint/revision binding, freshness rules and private evidence handling.
 5. Provision and verify an RF983-controlled host, protected configuration, pinned images, firewall, DNS/TLS, public stream/API endpoint and persistent media storage.
