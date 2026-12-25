@@ -216,6 +216,11 @@ class UnifiedLaunchReleaseGateTests(unittest.TestCase):
         self.assertEqual(report["decision"], "NO-GO")
 
 
+    def test_dotdot_evidence_root_path_is_rejected(self):
+        unsafe_root = self.root.parent / ".." / self.root.name
+        with self.assertRaisesRegex(ValueError, "unsafe component"):
+            verify_bundle(str(unsafe_root), str(self.key), "evidence-seal.json")
+
     def test_symlinked_evidence_root_ancestor_is_no_go(self):
         self.seal_inputs()
         alias = self.base / "bundle-alias"
