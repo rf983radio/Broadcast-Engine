@@ -225,3 +225,20 @@ Website PRs #49, #50 and #51 remain open and unmerged, with GitHub reporting the
 PR #444 is the strongest current combined code candidate from this refresh, but it remains a pull request and has not been merged. The PR test matrix does not prove a configured production host, DNS/TLS deployment, public website/API/stream endpoint, rights-cleared catalogue, real Malayalam newsroom approvals, external listener-side decoding, a 24-hour production soak, an independent production backup restore, or final human authorization.
 
 **Live production launch remains NO-GO.** No merge to `main`, deployment, schedule activation, or broadcast was performed. A human owner must review the complete diff and provide explicit authorization before any merge or production action.
+
+
+## 25 December 2026 — all-parts candidate refresh (12:18 IST)
+
+This section is the latest checked comparison and supersedes earlier candidate-selection statements above where they conflict. Results are exact-head CI only.
+
+- **PR #447 — broad all-parts candidate:** head `5c62cb818a3dace81e9a8538de5bcd3d236282e1`; workflow #51742943118 completed with all eight Python 3.10–3.13 and RF983 Cloud 3.10–3.13 jobs successful. The candidate includes newsroom release auditing and scheduler acceptance tests, unified Part 7/8 evidence gate and HMAC sealing, descriptor-pinned evidence reads, root-ancestor symlink rejection, FIFO rejection, bounded backup restore, and public listener DNS-boundary checks. It remains open and unmerged. Comparison against current `main` shows it is five commits behind and diverged; the passing workflow applies to its exact head only.
+- **PR #446 — current-main all-parts integration candidate:** head `7d823f5c09d3892ffc2c6bd854da0e2b47717dd2`; based on current main `3eb8ade3e6afa945228c1164ce8119cb5f9db546`, zero commits behind, with 56 changed files. Its exact-head workflow #51743518889 has eight jobs queued at this snapshot. It is not yet CI-verified. Review the full 56-file diff before selecting it.
+- **PR #445 — narrower unified Part 7/8 candidate:** head `f7591beaec7f7a0b751b9b447637046c8049af47`; workflow #51742565968 passed 8/8. It is open and unmerged and is superseded in scope by the broader candidates for review.
+- **PR #435 — this readiness report:** head `539fa0e006fd6c8d06e1d32039f3408184c72283`; workflow #51743058768 passed all eight jobs. This validates report CI, not operational readiness.
+- **Website PR #52:** head `76c1a1efefc5a7bf8165f03433733a047807c2a5`; static-contract workflow #51742935584 passed. It remains open and unmerged. No real-browser/device playback or public deployment is proven.
+
+### Integration selection
+
+PR #447 is green but behind current main; PR #446 is current-main based but its exact-head CI is queued. Keep both as alternatives until #446's complete matrix finishes and their full diffs are compared. Do not merge both or merge overlapping source candidates independently. All PRs remain subject to owner review and explicit merge authorization.
+
+**Production decision: NO-GO.** Only GitHub is confirmed as RF983 infrastructure. There is no verified RF983-controlled production host, public stream/API endpoint, DNS/TLS deployment, production media store, independent backup target, real rights-cleared music/news assets, editorial/source approvals, public listener audio decode, 24-hour live soak, production restore, real-browser/device acceptance or final human launch authorization. No production activation, deployment, schedule activation or broadcast has been performed.
