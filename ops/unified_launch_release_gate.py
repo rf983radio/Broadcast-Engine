@@ -17,7 +17,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from evidence_bundle_seal import verify_bundle
+from evidence_bundle_seal import read_artifact_bytes, verify_bundle
 from part7_launch_gate import REQUIRED_CHECKS, evaluate_manifest
 
 MAX_REPORT_AGE = timedelta(minutes=30)
@@ -172,28 +172,12 @@ def _read_sealed_json(path: Path, root: Path, records: dict, label: str):
     record = records.get(relative)
     if not isinstance(record, dict):
         raise ValueError(f"{label}: file is not included in the HMAC-sealed bundle")
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-    try:
-        fd = os.open(str(path), flags)
-    except OSError as exc:
-        raise ValueError(f"{label}: file is missing or is a symlink") from exc
-    try:
-        before = os.fstat(fd)
-        if not stat.S_ISREG(before.st_mode) or before.st_size <= 0 or before.st_size > 16 * 1024 * 1024:
-            raise ValueError(f"{label}: sealed JSON is not a bounded regular file")
-        raw = bytearray()
-        while len(raw) <= 16 * 1024 * 1024:
-            chunk = os.read(fd, min(65536, 16 * 1024 * 1024 + 1 - len(raw)))
-            if not chunk:
-                break
-            raw.extend(chunk)
-        after = os.fstat(fd)
-        signature_before = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns)
-        signature_after = (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)
-        if signature_before != signature_after or len(raw) != before.st_size or len(raw) > 16 * 1024 * 1024:
-            raise ValueError(f"{label}: file changed while being read")
-    finally:
-        os.close(fd)
+    # Keep the path-component checks above, then reopen beneath the pinned
+    # evidence-root descriptor. This closes the check/open race without
+    # weakening the existing path, type, size, or HMAC checks.
+    raw = read_artifact_bytes(str(root), relative)
+    if len(raw) > 16 * 1024 * 1024:
+        raise ValueError(f"{label}: sealed JSON exceeds the size limit")
     digest = hashlib.sha256(raw).hexdigest()
     if len(raw) != record.get("bytes") or digest != record.get("sha256"):
         raise ValueError(f"{label}: bytes differ from the verified HMAC-sealed record")
