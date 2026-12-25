@@ -216,6 +216,17 @@ class UnifiedLaunchReleaseGateTests(unittest.TestCase):
         self.assertEqual(report["decision"], "NO-GO")
 
 
+    def test_symlinked_ancestor_of_evidence_root_is_rejected(self):
+        alias = self.base / "root-alias"
+        alias.symlink_to(self.base, target_is_directory=True)
+        with self.assertRaises(ValueError):
+            seal_bundle(
+                str(alias / "bundle"),
+                str(self.key),
+                ["evidence/" + self.manifest["checks"][0]["evidence_file"]],
+                "evidence-seal.json",
+            )
+
     def test_fifo_artifact_is_rejected_without_blocking(self):
         self.seal_inputs()
         artifact = self.evidence_root / self.manifest["checks"][0]["evidence_file"]
