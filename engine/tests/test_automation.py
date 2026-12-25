@@ -16,7 +16,7 @@ class AutomationTests(unittest.TestCase):
         root = Path(self.tmp.name)
         self.media = root / "media"
         self.media.mkdir()
-        for name in ("a.mp3", "b.mp3", "news.mp3", "fallback.mp3", "intro.mp3"):
+        for name in ("a.mp3", "b.mp3", "album.mp3", "news.mp3", "fallback.mp3", "intro.mp3"):
             (self.media / name).write_bytes(b"fake-audio-fixture")
         self.store = AutomationStore(root / "state.sqlite3", self.media)
         self.a = self.store.add_track("Song A", "Artist A", "en", "pop", "a.mp3", 180)
@@ -28,7 +28,7 @@ class AutomationTests(unittest.TestCase):
 
     def test_album_metadata_round_trips_through_catalogue(self):
         track = self.store.add_track(
-            "Album Track", "Album Artist", "ml", "film", "a.mp3", 180,
+            "Album Track", "Album Artist", "ml", "film", "album.mp3", 180,
             album="Launch Collection",
         )
         listed = {item.id: item for item in self.store.list_tracks()}[track.id]
