@@ -223,6 +223,27 @@ class UnifiedLaunchReleaseGateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_bundle(str(alias / "bundle"), str(self.key), "evidence-seal.json")
 
+    def test_signing_key_inside_bundle_is_rejected(self):
+        internal_key = self.root / "inside.key"
+        internal_key.write_bytes(self.key.read_bytes())
+        internal_key.chmod(0o600)
+        with self.assertRaisesRegex(ValueError, "outside the evidence root"):
+            seal_bundle(str(self.root), str(internal_key), ["launch-report.json"], "evidence-seal.json")
+
+    def test_verification_rejects_key_moved_inside_bundle(self):
+        self.seal_inputs()
+        internal_key = self.root / "inside.key"
+        internal_key.write_bytes(self.key.read_bytes())
+        internal_key.chmod(0o600)
+        with self.assertRaisesRegex(ValueError, "outside the evidence root"):
+            verify_bundle(str(self.root), str(internal_key), "evidence-seal.json")
+
+    def test_hard_linked_signing_key_is_rejected(self):
+        alias = self.base / "seal-key-alias"
+        os.link(self.key, alias)
+        with self.assertRaisesRegex(ValueError, "additional hard links"):
+            seal_bundle(str(self.root), str(self.key), ["launch-report.json"], "evidence-seal.json")
+
     def test_fifo_artifact_is_rejected_without_blocking(self):
         self.seal_inputs()
         artifact = self.evidence_root / self.manifest["checks"][0]["evidence_file"]
