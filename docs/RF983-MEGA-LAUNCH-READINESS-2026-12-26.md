@@ -492,7 +492,7 @@ Current engine main: `aa7fd138561c29ba7f13c4f43c696d665a8cbcf5`.
 - PR #461 exact-head run #51836590622 passed.
 - PR #466 exact-head run #51836787470 passed.
 - PR #471 exact-head run #51837610366 passed.
-- PR #475 schedule-document correction exact-head run #51837844853 passed all eight jobs; PR #475 remains open for review/merge.
+- PR #477 is the current focused schedule-document correction against main; it records the merged PR #461 runtime and exact-head CI evidence. PRs #475 and #476 were closed as superseded to avoid duplicate documentation work.
 
 The FFmpeg test generates local WAV fixtures, uses the production decoder/PCM helpers and one persistent local MP3 encoder, then decodes the output and checks PCM integrity/signal energy. It is not an Icecast handshake or public listener acceptance test.
 
