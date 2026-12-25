@@ -429,7 +429,9 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
             if decision is None or decision.kind != "news":
                 intro_path = os.environ.get("RF983_INTRO_MEDIA_PATH", "").strip()
                 try:
-                    intro_decision = store.intro_decision(decision_at, intro_path)
+                    intro_decision = store.intro_decision(
+                        decision_at, intro_path, exclude_news_ids=suppressed_news_ids
+                    )
                 except Exception as exc:
                     print(f"RF983 intro unavailable; retaining normal playout: {type(exc).__name__}", file=sys.stderr)
                     intro_decision = None
@@ -613,9 +615,12 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                     if (decision.kind == "intro"
                             and now_monotonic - last_news_preemption_check >= 1.0):
                         last_news_preemption_check = now_monotonic
-                        due_items = store.due_items(
-                            __import__("datetime").datetime.now().astimezone()
-                        )
+                        due_items = [
+                            item for item in store.due_items(
+                                __import__("datetime").datetime.now().astimezone()
+                            )
+                            if not (item.kind == "news" and item.id in suppressed_news_ids)
+                        ]
                         if should_preempt_for_news(decision, due_items):
                             preempted = True
                             print(
