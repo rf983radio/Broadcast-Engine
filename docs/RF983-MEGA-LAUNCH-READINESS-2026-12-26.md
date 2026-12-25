@@ -163,3 +163,26 @@ All pull requests remain subject to human review and explicit owner authorizatio
 ### Current release decision
 
 **NO-GO for live public broadcasting remains in force.** Only GitHub is confirmed as project infrastructure. There is still no verified RF983-controlled production host, public stream/API endpoint, DNS/TLS deployment, production media store, independent backup destination, real rights/editorial approvals, public listener audio decode, 24-hour public stream soak, production restore result, real browser/device acceptance, or final human launch authorization. Green candidate CI does not fill any of those gaps. No merge, deployment, production activation, or broadcast was performed by this update.
+
+
+## 25 December 2026 — 12:18 IST integration refresh
+
+This update supersedes older status statements where they conflict. It remains a repository/CI snapshot, not a production acceptance certificate.
+
+### Current candidate status
+
+- **PR #439 — backup restore hardening:** the pre-integration head `202c6d8adf831a05bfd81687012114a2f0a0c14d` passed all eight Python/Cloud jobs in workflow #51584937685. Main had advanced by four commits from PR #418, changing the listener DNS-boundary document and listener-load probe/tests, not the three backup/restore files. Those main changes were incorporated into the feature branch in two-parent merge commit `2b2f7ed9f16d649393bb611c8e841f69d8b84946`. GitHub now reports the PR mergeable. A fresh eight-job matrix is queued for this integrated head; the earlier 8/8 result does not validate the merge commit.
+- **PR #441 — unified Part 7/8 security gate:** checked head `79bfe51e3dc88d373575862fc898ddfb43128d52` passed all eight jobs in workflow #51585109190. It remains open and unmerged.
+- **PR #436 — unified gate candidate:** checked head `0f50832d6ef2d7db67460053eb171951a910bef4` passed all eight jobs in #51584971164.
+- **PR #440 — newsroom consolidation:** checked head `637d983bcf97e9416b64e0de6d6900b319eb3c38` passed all eight jobs in #51584852305.
+- **PRs #434, #437 and #438:** their checked heads passed all eight jobs in workflows #51529797720, #51529930265 and #51558546277 respectively. They remain open/unmerged. Their overlapping evidence-gate hardening should be reviewed through the consolidated #441 integration path rather than merged independently.
+- **Website PR #49, #50 and #51:** checked workflows #51526203252, #51558554490 and #51559117860 passed. All three PRs remain open/unmerged. Website PR #48 is merged.
+- **PR #435 report:** its checked documentation head passed all eight jobs in workflow #51585242481. This proves documentation CI only.
+
+### Integration and release decision
+
+These are independent candidate-branch CI results, not one end-to-end test on a single merged release commit. The integrated #439 merge commit still requires its own complete matrix. The unified gate and newsroom candidates require exact-diff review, deliberate merge ordering and a single coherent release candidate before merge approval.
+
+No PR was merged in this refresh. No production host, public stream/API endpoint, production media store, live DNS/TLS deployment, rights-cleared music library, approved Malayalam news operation, external listener decode, 24-hour production soak or independent production restore has been verified. No station schedule was activated and no broadcast was started.
+
+**Decision: NO-GO for the 26 December night live launch** until the controlled host, real public endpoints, content rights and editorial approvals, real-browser listener acceptance, independent backup/restore, sustained live tests and human owner authorization are all evidenced.
