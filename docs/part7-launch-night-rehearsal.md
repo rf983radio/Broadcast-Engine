@@ -39,3 +39,7 @@ The repository CI also discovers the test through `python -m unittest discover -
 ## Launch-night decision
 
 A failed rehearsal is **NO-GO** for the affected news workflow. Keep the newsroom bulletin disabled and continue only with independently cleared music/continuity. Do not bypass Part 5 or manually mark a bulletin approved to make the report pass.
+
+### Private report output
+
+When using `ops/newsroom_release_report.py --output`, the destination's parent directory must already exist, be owned by the operator, and have private permissions (no group/other access). The report is written atomically through a no-follow file operation; a symlinked parent directory is rejected. Create and secure the evidence directory before running the report.
