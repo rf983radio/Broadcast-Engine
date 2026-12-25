@@ -25,6 +25,10 @@ python3 ops/audio_stream_probe.py --duration 86400 --timeout 86415 --max-silence
 
 Use the actual options supported by the checked-out revision. Each tool reads the configured public endpoint from its documented environment variable. Do not run probes simultaneously against a small host unless the operator has verified that the extra traffic is safe. The listener smoke test is not a capacity benchmark.
 
+## Endpoint identity binding
+
+All three producers calculate the same privacy-preserving endpoint fingerprint from the canonical HTTPS hostname and path. The raw stream URL is never written into a report. The validator rejects missing, malformed or mismatched fingerprints; older reports without this field must be regenerated. A fingerprint match does not authenticate the reports or prove that the endpoint was controlled by RF983.
+
 ## Validate the evidence bundle
 
 ```sh
@@ -35,7 +39,7 @@ Exit status 0 means all supplied reports meet configured thresholds. Exit status
 
 ## Limitations and safety
 
-- The verifier checks report structure, timestamps and measured thresholds; it cannot cryptographically prove reports refer to the same endpoint or deployed revision. Preserve a private operator record tying them to the final candidate.
+- Each probe report includes a SHA-256 fingerprint of the normalized HTTPS endpoint (hostname plus path, with the URL itself withheld). The validator requires all three fingerprints to match before GO, preventing a soak, listener sample and decoded-audio report from being accidentally combined across different public endpoints. This is correlation evidence, not producer authentication: an operator could still fabricate JSON, and the fingerprint does not bind a report to a deployed code revision or prove DNS resolved to the same IP at every instant. Preserve the private source reports and independently record the deployed revision and endpoint change history.
 - The concurrent-listener check is only a smoke test. It never certifies capacity, maximum listeners, bandwidth headroom or expected peak load.
 - HTTP continuity does not decode audio. FFmpeg decodes audio only for its measured sample window.
 - A 24-hour result does not prove indefinite uptime, failover, legal rights, editorial approval, backup restoration, or successful recovery.
