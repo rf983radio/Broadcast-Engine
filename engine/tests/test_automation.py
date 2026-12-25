@@ -48,6 +48,42 @@ class AutomationTests(unittest.TestCase):
         with self.assertRaises(AutomationError):
             self.store.create_playlist("Unknown", ["not-a-track"])
 
+    def test_default_language_rotation_prioritises_malayalam_then_balances_history(self):
+        (self.media / "ml.mp3").write_bytes(b"malayalam-fixture")
+        malayalam = self.store.add_track("Malayalam Song", "Artist ML", "ml", "film", "ml.mp3", 180)
+        playlist = self.store.create_playlist("Language mix", [self.a.id, self.b.id, malayalam.id])
+        first = self.store.choose_track(playlist, cooldown_tracks=0, cooldown_artists=0, rng=random.Random(2))
+        self.assertEqual(first.id, malayalam.id)
+        self.store.record_play(malayalam.id)
+        second = self.store.choose_track(playlist, cooldown_tracks=0, cooldown_artists=0, rng=random.Random(2))
+        self.assertIn(second.language, {"en", "hi"})
+
+    def test_language_rotation_accepts_full_language_names_and_custom_weights(self):
+        (self.media / "ml.mp3").write_bytes(b"malayalam-fixture")
+        malayalam = self.store.add_track("Malayalam Song", "Artist ML", "Malayalam", "film", "ml.mp3", 180)
+        playlist = self.store.create_playlist("Custom language mix", [self.a.id, self.b.id, malayalam.id])
+        chosen = self.store.choose_track(
+            playlist, cooldown_tracks=0, cooldown_artists=0,
+            language_weights={"English": 100, "Malayalam": 0, "Hindi": 0},
+            rng=random.Random(3),
+        )
+        self.assertEqual(chosen.id, self.a.id)
+
+    def test_language_rotation_rejects_invalid_weights(self):
+        with self.assertRaisesRegex(AutomationError, "positive"):
+            self.store.choose_track(self.playlist, language_weights={"ml": 0, "ta": 0})
+        with self.assertRaisesRegex(AutomationError, "positive numbers"):
+            self.store.choose_track(self.playlist, language_weights={"ml": True})
+
+    def test_language_rotation_history_survives_store_restart(self):
+        (self.media / "ml.mp3").write_bytes(b"malayalam-fixture")
+        malayalam = self.store.add_track("Malayalam Song", "Artist ML", "ml", "film", "ml.mp3", 180)
+        playlist = self.store.create_playlist("Restart language mix", [self.a.id, self.b.id, malayalam.id])
+        self.store.record_play(malayalam.id)
+        restarted = AutomationStore(self.store.database, self.media)
+        chosen = restarted.choose_track(playlist, cooldown_tracks=0, cooldown_artists=0, rng=random.Random(2))
+        self.assertIn(chosen.language, {"en", "hi"})
+
     def test_rotation_avoids_recent_track(self):
         self.store.record_play(self.a.id)
         chosen = self.store.choose_track(self.playlist, cooldown_tracks=1, rng=random.Random(4))
