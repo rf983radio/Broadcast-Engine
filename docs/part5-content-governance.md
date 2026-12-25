@@ -7,7 +7,7 @@
 ## Non-negotiable release gates
 
 - No live broadcast until Parts 1–6, content rights, host security, stream decoding, and operational approval are signed off.
-- No recurring station-intro playback. No automatic intro insertion is defined by this plan.
+- The approved station intro is permitted at fixed 15-minute station-clock slots (:00, :15, :30 and :45, Asia/Kolkata), subject to the same recorded broadcast-rights, file-integrity and operator-approval gates as every other asset. It is not a separate listener-facing player or an autoplay website feature.
 - Music may be multilingual. News output and news scripts must be Malayalam only.
 - No media enters production playout without a recorded rights decision covering the actual station, use, territory, term, and platform.
 - No news item is aired as verified without an attributable source, evidence record, editorial review, and publication timestamp.
@@ -111,6 +111,8 @@ A language label is not proof of spoken language. The current engine's `ml` fiel
 
 ## News scheduling and playout
 
+- The approved Malayalam news bulletin has priority over a due station intro. If an intro slot falls during an approved bulletin, play one intro immediately after the bulletin; coalesce missed intro slots rather than queueing multiple intros.
+- An intro must never interrupt an active song or news bulletin. News waits for the current song to finish; a due intro waits for the bulletin to finish.
 - News has priority over music/programme content only when its item is approved, within its scheduled window, unexpired and rights-cleared.
 - Do not interrupt a news bulletin with another bulletin unless an operator explicitly marks an emergency override.
 - On completion, return to the currently active programme playlist at the next safe media boundary.
