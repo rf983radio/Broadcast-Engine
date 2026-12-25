@@ -44,6 +44,20 @@ _OPERATOR_LIMITER = RequestRateLimiter(
 )
 
 
+_LOCK = threading.RLock()
+_DEFAULT = {
+    "playlists": [],
+    "programmes": [],
+    "news": [],
+    "tracks": [],
+    "now_playing": {
+        "title": None, "artist": None, "album": None,
+        "programme": None, "status": "offline", "updated_at": None
+    },
+    "events": []
+}
+
+
 def _open_data_directory() -> int:
     """Open the configured data directory without following symlink components."""
     raw_path = os.path.abspath(os.fspath(DATA_DIR))
