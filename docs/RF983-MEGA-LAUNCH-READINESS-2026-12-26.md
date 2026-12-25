@@ -462,3 +462,61 @@ Part 1 must also decide whether the GitHub Pages deployment is an approved tempo
 **NO-GO for live public broadcasting remains in force.** Green repository CI and a successful GitHub Pages deployment do not establish a production stream, licensed programme inventory, approved editorial operation, resilient hosting or owner authorization.
 
 No Part 8 action changed Cloudflare, DNS, hosting configuration, public stream/API configuration, station scheduling, production media, service activation or broadcast operation.
+
+
+---
+
+## 26 December 2026 — final all-parts integration refresh
+
+This section supersedes earlier candidate-status snapshots above where they conflict. Exact current revisions and workflows below are authoritative.
+
+### Current default-branch revisions and CI
+
+- **Broadcast Engine main:** `aa7fd138561c29ba7f13c4f43c696d665a8cbcf5`. Push workflow **#51837823075** completed successfully with **8/8 jobs passing** (Python 3.10–3.13 and Cloud 3.10–3.13).
+- Each Python matrix job passed **382 Engine tests, 1,340 operations/release-gate tests and 123 Cloud tests**. Dedicated Cloud jobs also passed their 123-test suite on all four Python versions.
+- **Website main:** `546b99790972c0fc463de16bc9c4c5f05a09822d`. Static-contract workflow **#51837471144** completed successfully.
+- Website checks cover JavaScript syntax, the single-player contract, bilingual UI, endpoint validation, public live-status freshness, service-worker shell behaviour, Media Session, reconnection, polling lifecycle, feeds, release assets and the static site contract. They are not real-device playback or public-stream acceptance.
+
+### Completed repository integrations
+
+- Engine **#454** — broad all-parts release candidate — is merged.
+- Engine **#460** — structured Malayalam newsroom workflow — is merged.
+- Engine **#461** — fixed-clock news/intro priority and safe intro-only pre-emption — is merged.
+- Engine **#464** — Malayalam-first multilingual rotation and persistent language history — is merged.
+- Engine **#466** — legacy state persistence hardening and query-string access-log redaction — is merged.
+- Engine **#469** — real FFmpeg continuous-output integration coverage, FFmpeg CI installation and Part 4 validation documentation — is merged. Its exact-head workflow **#51837592085** passed all eight jobs.
+- Engine **#471** — correction of the Part 5 intro/news policy contract — is merged.
+- Engine **#472** — previous readiness snapshot — is merged; this section refreshes it.
+- Website **#52** — listener reconnect, release integrity and fresh ON AIR evidence integration — is merged.
+- Website **#53** — visible playback-error state and bilingual recovery message — is merged.
+
+The older Part 4 PR **#465** was closed without merging. Its distinct FFmpeg integration-test work was carried into #469. A later duplicate extraction PR **#474** was also closed as superseded by #469. No unique code is lost and no duplicate merge is required.
+
+### All-parts status
+
+| Part | Current repository result | Remaining acceptance |
+|---|---|---|
+| 1 — Infrastructure/deployment | Bootstrap, deployment and readiness tooling exist. A GitHub Pages deployment already succeeded at `https://rf983radio.github.io/RF983-Radio/`. | Issue [website #54](https://github.com/rf983radio/RF983-Radio/issues/54) remains open: release owner must decide whether Pages is an approved preview or conflicts with self-hosted-only policy. No production host, DNS/TLS or production service is verified. |
+| 2 — Listener website | Single audio player, bounded reconnect, visible playback errors, bilingual UI and fresh listener-evidence gate are integrated. | Public stream/API remain unconfigured; real-browser/mobile playback and listener decode remain unverified. |
+| 3 — Automation/scheduling | Malayalam-first multilingual rotation, persistent history, news/intro priorities and recovery logic are integrated and covered by CI. | Target-host scheduling and audible transitions remain unverified. |
+| 4 — Audio pipeline | Persistent encoder/decoder path and the real FFmpeg two-item integration test are integrated. CI installs FFmpeg and runs the test on Python 3.10–3.13. | Local file-sink test is not live Icecast publication, wall-clock gapless measurement, external listener decode or a production soak. |
+| 5 — Newsroom/governance | Structured Malayalam newsroom workflow, rights/content-governance checks and approved recurring intro/news policy are integrated. | Actual source permissions, Malayalam editorial approval and rights-cleared bulletin assets remain to be supplied. |
+| 6 — Music library/media | Catalogue, metadata, media validation, rotation and rights-gate code are integrated. | Issue [Engine #463](https://github.com/rf983radio/Broadcast-Engine/issues/463) remains open for actual production catalogue inventory, hashes, full-catalogue preflight and per-asset rights evidence. |
+| 7 — Security/reliability | State-file no-follow/hard-link protections, atomic persistence and access-log query redaction are merged; existing security and operations suites pass. | GitHub security-alert dashboards and branch-protection settings were not fully verifiable through the available integration. Confirm action pinning, dependency monitoring, secret scanning and repository protection in owner settings. |
+| 8 — Release evidence/authorization | Backup/restore tooling, evidence validation, release gates, readiness documentation and explicit human authorization controls are present. | Real off-host restore, alert delivery, named on-call coverage and final human GO remain unverified. |
+
+### Outstanding production blockers
+
+1. **No verified RF983-controlled production host or production service topology.**
+2. Website `config.js` still has empty `streamUrl` and `apiBaseUrl`; there is no verified public radio stream/API.
+3. The prior GitHub Pages deployment is a static website deployment only. Issue [#54](https://github.com/rf983radio/RF983-Radio/issues/54) requires an owner decision; this refresh did not change Pages settings or hosting.
+4. Actual broadcast licences, territory/term/platform scope, rights-cleared music inventory, Malayalam news-source permissions and editorial/audio approvals are not evidenced.
+5. No live public listener decode, real 24-hour stream soak, independent off-host production restore, real-device acceptance, production alert-delivery test or operator-on-call rehearsal is claimed.
+6. Issue [Engine #462](https://github.com/rf983radio/Broadcast-Engine/issues/462) remains open for target-host acceptance of the now-merged intro/news implementation. Its policy correction is merged in #471 and its implementation is merged in #461.
+7. Cloudflare was explicitly excluded from this work: no Cloudflare account, Workers, R2, DNS, hosting or security settings were accessed or changed.
+
+### Release decision and authorization boundary
+
+**NO-GO for live public broadcasting.** Repository integration and CI are substantially complete, including the real local FFmpeg test. This does not establish a production station, approved content rights, live stream availability, real-world recovery or operational authorization.
+
+This refresh is documentation and repository validation only. It does not authorize or perform any additional merge to main, production deployment, service start, schedule activation or broadcast. Those actions require separate explicit owner authorization after the blockers above are evidenced and reviewed.
