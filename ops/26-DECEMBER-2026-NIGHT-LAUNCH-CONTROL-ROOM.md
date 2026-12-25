@@ -186,3 +186,28 @@ schema and exact command. A missing role, NO_GO, stale timestamp, expired
 record, repeated approver or commit mismatch is a hard NO-GO. The verifier does
 not cryptographically authenticate identities; the release owner must verify
 the real approvals. It never deploys or starts broadcasting.
+
+## 11. 25 December 2026 — all-parts integration candidate snapshot
+
+The broad candidate is tracked in pull request
+[ #446 — RF983 mega launch work across newsroom, security and recovery ](https://github.com/rf983radio/Broadcast-Engine/pull/446).
+
+At the pre-update candidate head
+`3e0316630afbf0341c3100e2afb7fd244ecfca18`, the GitHub comparison against
+the current `main` branch reported 69 commits ahead and zero behind. The
+candidate covers the 24-hour rehearsal and automation tests, newsroom
+acceptance, media-rights and catalogue controls, unified Part 7/8 release
+gates, evidence sealing, backup/restore protections, stream probes and
+listener reliability checks.
+
+No Actions workflow run was discoverable for that exact pre-update head when
+this snapshot was recorded. The documentation update itself changes the
+candidate head; require a complete fresh Python/Cloud CI matrix on the new
+exact head before treating this candidate as CI-verified. Re-check the
+comparison against `main` before merge because the default branch may move.
+
+This is a repository integration checkpoint only. It does not establish a
+provisioned RF983 host, deployed website, public stream/API, rights-cleared
+media, approved news operation, public listener decode, 24-hour production
+soak, independent production restore or human GO. Production remains NO-GO
+until the evidence and approvals in this runbook are completed.
