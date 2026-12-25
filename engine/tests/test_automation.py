@@ -16,7 +16,7 @@ class AutomationTests(unittest.TestCase):
         root = Path(self.tmp.name)
         self.media = root / "media"
         self.media.mkdir()
-        for name in ("a.mp3", "b.mp3", "news.mp3", "fallback.mp3", "intro.mp3"):
+        for name in ("a.mp3", "b.mp3", "album.mp3", "news.mp3", "fallback.mp3", "intro.mp3"):
             (self.media / name).write_bytes(b"fake-audio-fixture")
         self.store = AutomationStore(root / "state.sqlite3", self.media)
         self.a = self.store.add_track("Song A", "Artist A", "en", "pop", "a.mp3", 180)
@@ -25,6 +25,59 @@ class AutomationTests(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def test_album_metadata_round_trips_through_catalogue(self):
+        track = self.store.add_track(
+            "Album Track", "Album Artist", "ml", "film", "album.mp3", 180,
+            album="Launch Collection",
+        )
+        listed = {item.id: item for item in self.store.list_tracks()}[track.id]
+        self.assertEqual(track.album, "Launch Collection")
+        self.assertEqual(listed.album, "Launch Collection")
+
+    def test_legacy_catalogue_migrates_album_column_without_losing_tracks(self):
+        import sqlite3
+        legacy_db = Path(self.tmp.name) / "legacy.sqlite3"
+        with sqlite3.connect(legacy_db) as db:
+            db.execute("""CREATE TABLE tracks(
+                id TEXT PRIMARY KEY, title TEXT NOT NULL, artist TEXT NOT NULL,
+                language TEXT NOT NULL, category TEXT NOT NULL, path TEXT NOT NULL UNIQUE,
+                duration_seconds INTEGER NOT NULL CHECK(duration_seconds > 0),
+                enabled INTEGER NOT NULL DEFAULT 1, added_at TEXT NOT NULL
+            )""")
+            db.execute(
+                "INSERT INTO tracks VALUES(?,?,?,?,?,?,?,?,?)",
+                ("legacy-1", "Legacy Song", "Legacy Artist", "ml", "film",
+                 "a.mp3", 180, 1, "2026-12-01T00:00:00+00:00"),
+            )
+        migrated = AutomationStore(legacy_db, self.media)
+        (self.media / "legacy-new.mp3").write_bytes(b"new-legacy-audio-fixture")
+        existing = migrated.list_tracks()[0]
+        self.assertEqual(existing.id, "legacy-1")
+        self.assertEqual(existing.album, "")
+        added = migrated.add_track(
+            "New Album Song", "New Artist", "ta", "film", "legacy-new.mp3", 190,
+            album="New Album",
+        )
+        self.assertEqual(added.album, "New Album")
+        self.assertEqual(len(migrated.list_tracks()), 2)
+
+    def test_large_playlist_exceeds_sqlite_parameter_limit(self):
+        ids = []
+        with self.store._connect() as db:
+            for index in range(1200):
+                track_id = "bulk-" + str(index)
+                ids.append(track_id)
+                db.execute(
+                    """INSERT INTO tracks
+                    (id,title,artist,language,category,path,duration_seconds,enabled,added_at,album)
+                    VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                    (track_id, "Bulk " + str(index), "Various", "ml", "library",
+                     "bulk-" + str(index) + ".mp3", 180, 1,
+                     "2026-12-01T00:00:00+00:00", ""),
+                )
+        playlist_id = self.store.create_playlist("Large catalogue playlist", ids)
+        self.assertEqual(len(self.store.playlist_tracks(playlist_id)), 1200)
 
     def test_catalog_and_playlist_order(self):
         self.assertEqual([x.id for x in self.store.playlist_tracks(self.playlist)], [self.a.id, self.b.id])
@@ -47,6 +100,42 @@ class AutomationTests(unittest.TestCase):
     def test_reject_unknown_track(self):
         with self.assertRaises(AutomationError):
             self.store.create_playlist("Unknown", ["not-a-track"])
+
+    def test_default_language_rotation_prioritises_malayalam_then_balances_history(self):
+        (self.media / "ml.mp3").write_bytes(b"malayalam-fixture")
+        malayalam = self.store.add_track("Malayalam Song", "Artist ML", "ml", "film", "ml.mp3", 180)
+        playlist = self.store.create_playlist("Language mix", [self.a.id, self.b.id, malayalam.id])
+        first = self.store.choose_track(playlist, cooldown_tracks=0, cooldown_artists=0, rng=random.Random(2))
+        self.assertEqual(first.id, malayalam.id)
+        self.store.record_play(malayalam.id)
+        second = self.store.choose_track(playlist, cooldown_tracks=0, cooldown_artists=0, rng=random.Random(2))
+        self.assertIn(second.language, {"en", "hi"})
+
+    def test_language_rotation_accepts_full_language_names_and_custom_weights(self):
+        (self.media / "ml.mp3").write_bytes(b"malayalam-fixture")
+        malayalam = self.store.add_track("Malayalam Song", "Artist ML", "Malayalam", "film", "ml.mp3", 180)
+        playlist = self.store.create_playlist("Custom language mix", [self.a.id, self.b.id, malayalam.id])
+        chosen = self.store.choose_track(
+            playlist, cooldown_tracks=0, cooldown_artists=0,
+            language_weights={"English": 100, "Malayalam": 0, "Hindi": 0},
+            rng=random.Random(3),
+        )
+        self.assertEqual(chosen.id, self.a.id)
+
+    def test_language_rotation_rejects_invalid_weights(self):
+        with self.assertRaisesRegex(AutomationError, "positive"):
+            self.store.choose_track(self.playlist, language_weights={"ml": 0, "ta": 0})
+        with self.assertRaisesRegex(AutomationError, "positive numbers"):
+            self.store.choose_track(self.playlist, language_weights={"ml": True})
+
+    def test_language_rotation_history_survives_store_restart(self):
+        (self.media / "ml.mp3").write_bytes(b"malayalam-fixture")
+        malayalam = self.store.add_track("Malayalam Song", "Artist ML", "ml", "film", "ml.mp3", 180)
+        playlist = self.store.create_playlist("Restart language mix", [self.a.id, self.b.id, malayalam.id])
+        self.store.record_play(malayalam.id)
+        restarted = AutomationStore(self.store.database, self.media)
+        chosen = restarted.choose_track(playlist, cooldown_tracks=0, cooldown_artists=0, rng=random.Random(2))
+        self.assertIn(chosen.language, {"en", "hi"})
 
     def test_rotation_avoids_recent_track(self):
         self.store.record_play(self.a.id)

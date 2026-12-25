@@ -124,13 +124,22 @@ def dispatch(method: str, raw_path: str, body: dict | None = None):
             at = parse_time((params.get("at") or [datetime.now().astimezone().isoformat()])[0])
             fallback = (params.get("fallback_path") or [None])[0]
             cooldown = int((params.get("cooldown_tracks") or ["5"])[0])
-            decision = STORE.next_decision(playlist_id, at, fallback, cooldown)
+            ml_share = int((params.get("language_ml_percent") or ["60"])[0])
+            if not 0 <= ml_share <= 100:
+                raise AutomationError("language_ml_percent must be between 0 and 100")
+            other_share = (100 - ml_share) / 4
+            language_weights = {"ml": ml_share, "ta": other_share, "hi": other_share,
+                                "en": other_share, "te": other_share}
+            decision = STORE.next_decision(
+                playlist_id, at, fallback, cooldown, language_weights=language_weights
+            )
             return 200, {"decision": asdict(decision) if decision else None}
         if method == "POST" and path == "/api/v2/tracks":
             track = STORE.add_track(
                 body.get("title"), body.get("artist"), body.get("language"),
                 body.get("category"), body.get("path"), body.get("duration_seconds"),
-                audit_event=("create", "track", {"fields": ["title", "artist", "language", "category", "path", "duration_seconds"]})
+                audit_event=("create", "track", {"fields": ["title", "artist", "language", "category", "album", "path", "duration_seconds"]}),
+                album=body.get("album", "")
             )
             return 201, {"item": asdict(track)}
         if method == "POST" and path == "/api/v2/playlists":
