@@ -485,7 +485,7 @@ This addendum supersedes earlier PR-status and infrastructure snapshots above wh
 - Engine PR **#466** (state persistence hardening against symlink/hard-link attacks and query-string log leakage) is merged; workflow **#51836787470** passed.
 - Engine PR **#469** (real local FFmpeg continuous-output integration test and CI installation) is merged; workflow **#51837592085** passed. The test decodes generated WAV fixtures, sends both through one persistent local MP3 encoder, and decodes the resulting local file. It does not test an Icecast source or a public listener.
 - Duplicate/stale candidates were closed without merging: #465 (superseded Part 4 candidate), #467 (superseded schedule-document candidate), #470 (stale all-parts branch behind main with duplicate changes), and duplicate schedule-document candidates #475 and #476. No production action was taken.
-- **PR #477** is the selected remaining documentation correction for issue #462. Its exact head is `cad0643bb2c42bad0d0deebc233e05056d06fe58`; workflow **#51837902827** was still running at this snapshot (seven of eight jobs had passed; Python 3.10 remained in progress). Do not call it fully green until that last job completes. It remains open and unmerged pending review.
+- **PR #477** is the selected remaining documentation correction for issue #462. Its exact head is `cad0643bb2c42bad0d0deebc233e05056d06fe58`; workflow **#51837902827** completed successfully with all eight Python/Cloud jobs passing. It remains open and unmerged pending review.
 
 ### Cloudflare / Part 1 account inspection (read-only)
 
