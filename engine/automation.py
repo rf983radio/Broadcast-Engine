@@ -61,6 +61,7 @@ class Track:
     path: str
     duration_seconds: int
     enabled: bool = True
+    album: str = ""
 
 
 @dataclass(frozen=True)
@@ -109,7 +110,8 @@ class AutomationStore:
               id TEXT PRIMARY KEY, title TEXT NOT NULL, artist TEXT NOT NULL,
               language TEXT NOT NULL, category TEXT NOT NULL, path TEXT NOT NULL UNIQUE,
               duration_seconds INTEGER NOT NULL CHECK(duration_seconds > 0),
-              enabled INTEGER NOT NULL DEFAULT 1, added_at TEXT NOT NULL
+              enabled INTEGER NOT NULL DEFAULT 1, added_at TEXT NOT NULL,
+              album TEXT NOT NULL DEFAULT ''
             );
             CREATE TABLE IF NOT EXISTS playlists(
               id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL
@@ -157,6 +159,10 @@ class AutomationStore:
             );
             CREATE INDEX IF NOT EXISTS idx_operator_audit_at ON operator_audit(at);
             """)
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(tracks)")}
+            if "album" not in columns:
+                db.execute("ALTER TABLE tracks ADD COLUMN album TEXT NOT NULL DEFAULT ''")
+
 
     @staticmethod
     def _text(value: str, field: str, limit: int = 200) -> str:
@@ -181,20 +187,25 @@ class AutomationStore:
 
     def add_track(self, title: str, artist: str, language: str, category: str,
                   relative_path: str, duration_seconds: int, track_id: str | None = None,
-                  audit_event: tuple | None = None) -> Track:
+                  audit_event: tuple | None = None, album: str = "") -> Track:
         title = self._text(title, "title")
         artist = self._text(artist, "artist")
         language = self._text(language, "language", 40).lower()
         category = self._text(category, "category", 80).lower()
+        album = album.strip() if isinstance(album, str) else ""
+        if len(album) > 200:
+            raise AutomationError("album must be text up to 200 characters")
         media = self.resolve_media(relative_path)
         if isinstance(duration_seconds, bool) or not isinstance(duration_seconds, int) or duration_seconds <= 0:
             raise AutomationError("duration_seconds must be a positive integer")
         item_id = track_id or str(uuid.uuid4())
         with self._connect() as db:
-            db.execute("""INSERT INTO tracks VALUES(?,?,?,?,?,?,?,?,?)""",
+            db.execute("""INSERT INTO tracks
+                (id,title,artist,language,category,path,duration_seconds,enabled,added_at,album)
+                VALUES(?,?,?,?,?,?,?,?,?,?)""",
                        (item_id, title, artist, language, category,
                         str(media.relative_to(self.media_root)), duration_seconds, 1,
-                        datetime.now(timezone.utc).isoformat()))
+                        datetime.now(timezone.utc).isoformat(), album))
             _append_audit_event(db, audit_event, item_id)
         return Track(item_id, title, artist, language, category,
                      str(media.relative_to(self.media_root)), duration_seconds)
@@ -204,7 +215,7 @@ class AutomationStore:
         with self._connect() as db:
             rows = db.execute(query).fetchall()
         return [Track(r["id"], r["title"], r["artist"], r["language"], r["category"],
-                      r["path"], r["duration_seconds"], bool(r["enabled"])) for r in rows]
+                      r["path"], r["duration_seconds"], bool(r["enabled"]), r["album"]) for r in rows]
 
     def create_playlist(self, name: str, track_ids: Iterable[str], playlist_id: str | None = None,
                         audit_event: tuple | None = None) -> str:
@@ -233,7 +244,7 @@ class AutomationStore:
             rows = db.execute("""SELECT t.* FROM playlist_tracks p JOIN tracks t ON t.id=p.track_id
               WHERE p.playlist_id=? AND t.enabled=1 ORDER BY p.position""", (playlist_id,)).fetchall()
         return [Track(r["id"], r["title"], r["artist"], r["language"], r["category"],
-                      r["path"], r["duration_seconds"], bool(r["enabled"])) for r in rows]
+                      r["path"], r["duration_seconds"], bool(r["enabled"]), r["album"]) for r in rows]
 
     def add_programme(self, title: str, start_at: str, end_at: str, timezone_name: str,
                       playlist_id: str | None = None, description: str = "",
