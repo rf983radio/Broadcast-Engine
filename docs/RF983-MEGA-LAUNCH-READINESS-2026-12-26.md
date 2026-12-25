@@ -186,3 +186,36 @@ These are independent candidate-branch CI results, not one end-to-end test on a 
 No PR was merged in this refresh. No production host, public stream/API endpoint, production media store, live DNS/TLS deployment, rights-cleared music library, approved Malayalam news operation, external listener decode, 24-hour production soak or independent production restore has been verified. No station schedule was activated and no broadcast was started.
 
 **Decision: NO-GO for the 26 December night live launch** until the controlled host, real public endpoints, content rights and editorial approvals, real-browser listener acceptance, independent backup/restore, sustained live tests and human owner authorization are all evidenced.
+
+
+## 25 December 2026 — current-head integration and CI refresh
+
+This section supersedes earlier PR-head and mergeability snapshots above. All results below refer to the exact commit SHA shown; green CI is not production acceptance.
+
+### Consolidated candidate
+
+- **PR #444 — integrated Part 7/8 gate, bounded backup restore and listener DNS checks:** head `3173e7fd6fe42cc6c767df1b8fe86284d493b7fa`; workflow #51742459493 completed with all eight Python/Cloud jobs successful. GitHub reports the PR open, unmerged and mergeable. Its six transplanted backup/listener files were compared against the latest PR #439 branch and their blob SHAs match exactly. This candidate is based on the unified evidence-gate work from #441 and carries the current #439 restore/listener changes.
+- **PR #441 — unified Part 7/8 gate with evidence-path hardening:** head `79bfe51e3dc88d373575862fc898ddfb43128d52`; workflow #51585109190 passed all eight jobs. GitHub currently reports this standalone PR as not mergeable; use the newer, mergeable #444 candidate for combined review rather than assuming #441 can be merged as-is.
+- **PR #439 — bounded backup restore and listener DNS boundary:** latest head `24ac37d335b35271acace838b8d1342cc8c7d38d`; workflow #51742510775 passed all eight jobs; GitHub reports mergeable.
+- **PR #438 — FIFO/special-file rejection:** latest head `c51a2d540b4eb9d2eabe855fa3e1cc07f100a207`; workflow #51742484776 passed all eight jobs; GitHub reports mergeable.
+- **PR #435 — this readiness report:** current pre-update head `bfcbe1ac99f9db3ff0a5435cf46cd44724cfaf5c`; workflow #51742461703 passed all eight jobs. This documentation edit creates a new head and requires its own CI run.
+
+### Other candidate checks
+
+- PR #420 newsroom rehearsal: exact head `e1456e2c13fec3a0eae43048bd30417f1187e2da`, workflow #51530150264 passed 8/8; currently reported not mergeable.
+- PR #431 cross-component newsroom acceptance: exact head `6c6312946898e5ca1447a18da1788049a2b3b3c0`, workflow #51558531140 passed 8/8; currently reported not mergeable.
+- PR #432 newsroom release-audit contract fix: exact head `4a6441b6f144bcd2b2b96cf07e745f5d8a4b04df`, workflow #51526285587 passed 8/8; currently reported not mergeable.
+- PR #436 unified gate: exact head `0f50832d6ef2d7db67460053eb171951a910bef4`, workflow #51584971164 passed 8/8; currently reported not mergeable.
+- PR #437 descriptor-pinned evidence reads: exact head `caa60811e7d83eb4746643a543d3f04f2c0cdf01`, workflow #51529930265 passed 8/8; currently reported not mergeable.
+- PR #440 newsroom consolidation: exact head `637d983bcf97e9416b64e0de6d6900b319eb3c38`, workflow #51584852305 passed 8/8; currently reported not mergeable. Its diff overlaps the #420/#431 newsroom work and is not selected for the release candidate.
+- PRs #418 and #424 also have passing recorded CI on their checked heads, but GitHub currently reports both as not mergeable. Do not assume their changes are included merely because related listener work is present in #444.
+
+### Website candidate status
+
+Website PRs #49, #50 and #51 remain open and unmerged, with GitHub reporting them mergeable. Their checked exact-head CI workflows #51526203252, #51558554490 and #51559117860 all passed. These are static/contract checks; they do not prove real browser/device playback or a public stream.
+
+### Integration and production decision
+
+PR #444 is the strongest current combined code candidate from this refresh, but it remains a pull request and has not been merged. The PR test matrix does not prove a configured production host, DNS/TLS deployment, public website/API/stream endpoint, rights-cleared catalogue, real Malayalam newsroom approvals, external listener-side decoding, a 24-hour production soak, an independent production backup restore, or final human authorization.
+
+**Live production launch remains NO-GO.** No merge to `main`, deployment, schedule activation, or broadcast was performed. A human owner must review the complete diff and provide explicit authorization before any merge or production action.
