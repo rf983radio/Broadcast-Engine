@@ -5,6 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from audio_stream_probe import _silence_metrics, probe_stream
+from stream_identity import endpoint_fingerprint
 
 
 class AudioStreamProbeTests(unittest.TestCase):
@@ -28,6 +29,7 @@ class AudioStreamProbeTests(unittest.TestCase):
         self.assertTrue(report["ok"])
         self.assertTrue(report["audio_decoded"])
         self.assertEqual(report["connections"], 1)
+        self.assertEqual(report["endpoint_fingerprint"], endpoint_fingerprint("https://radio.example/live"))
         self.assertIn("-map", self.command)
         self.assertIn("0:a:0", self.command)
         self.assertEqual(self.kwargs["timeout"], 50)

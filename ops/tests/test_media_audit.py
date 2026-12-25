@@ -57,6 +57,37 @@ class MediaAuditTests(unittest.TestCase):
             self.assertEqual(report["passed"], 1)
             self.assertEqual(report["failed"], 0)
 
+    def test_symlinked_media_file_is_rejected_even_when_target_is_inside_root(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            target = root / "real.mp3"
+            alias = root / "alias.mp3"
+            target.write_bytes(b"fake")
+            try:
+                alias.symlink_to(target)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlink creation is unavailable")
+            with patch("media_audit.inspect_file") as inspect:
+                report = audit_library(root)
+            self.assertEqual(report["total"], 2)
+            rejected = next(item for item in report["files"] if item["path"] == "alias.mp3")
+            self.assertFalse(rejected["ok"])
+            self.assertIn("symlink", rejected["error"])
+            inspect.assert_called_once_with(target, root.resolve(), 180)
+
+    def test_symlinked_media_root_is_rejected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            parent = Path(folder)
+            real = parent / "real"
+            real.mkdir()
+            alias = parent / "alias"
+            try:
+                alias.symlink_to(real, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlink creation is unavailable")
+            with self.assertRaisesRegex(ValueError, "must not be a symlink"):
+                audit_library(alias)
+
     def test_missing_media_root_rejected(self):
         with tempfile.TemporaryDirectory() as folder:
             with self.assertRaises(FileNotFoundError):

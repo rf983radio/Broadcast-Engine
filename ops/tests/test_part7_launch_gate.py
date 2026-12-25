@@ -73,16 +73,27 @@ class LaunchGateTests(unittest.TestCase):
 
     def test_symlinked_evidence_file_is_no_go(self):
         target = self.root / self.by_id["ci"]["evidence_file"]
-        link = self.root / "ci-link.txt"
-        link.symlink_to(target.name)
-        self.by_id["ci"]["evidence_file"] = link.name
+        alias = self.root / "ci-alias.txt"
+        try:
+            alias.symlink_to(target)
+        except OSError as exc:
+            self.skipTest(f"symlink creation unavailable: {exc}")
+        self.by_id["ci"]["evidence_file"] = alias.name
         self.assertIn("ci:evidence_file_unsafe_or_unreadable", self.evaluate()["blockers"])
 
     def test_symlinked_evidence_directory_is_no_go(self):
-        alias = self.root / "alias"
-        alias.symlink_to(self.root, target_is_directory=True)
-        self.by_id["ci"]["evidence_file"] = "alias/" + self.by_id["ci"]["evidence_file"]
-        self.assertIn("ci:evidence_file_unsafe_or_unreadable", self.evaluate()["blockers"])
+        real_dir = self.root / "real"
+        real_dir.mkdir()
+        target = real_dir / "ci.txt"
+        target.write_text("nested evidence", encoding="utf-8")
+        alias_dir = self.root / "alias"
+        try:
+            alias_dir.symlink_to(real_dir, target_is_directory=True)
+        except OSError as exc:
+            self.skipTest(f"symlink creation unavailable: {exc}")
+        self.by_id["ci"]["evidence_file"] = "alias/ci.txt"
+        self.by_id["ci"]["sha256"] = hashlib.sha256(target.read_bytes()).hexdigest()
+        self.assertIn("ci:evidence_file_not_found", self.evaluate()["blockers"])
 
     def test_editor_and_audio_reviewers_must_differ(self):
         self.by_id["audio_signoff"]["verified_by"] = self.by_id["editorial_signoff"]["verified_by"]

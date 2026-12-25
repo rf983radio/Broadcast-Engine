@@ -11,7 +11,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import backup_bundle
 from backup_bundle import create_bundle
-from restore_bundle import restore_bundle, verify_bundle
+from restore_bundle import _private_copy, restore_bundle, verify_bundle
 
 
 class BackupBundleTests(unittest.TestCase):
@@ -207,6 +207,102 @@ class BackupBundleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work:
             verify_bundle(self.bundle, Path(work))
         self.assertEqual(json.loads(self.state.read_text())["now_playing"]["title"], "Test")
+
+
+
+    def test_private_copy_rejects_source_mutation_during_copy(self):
+        source = self.root / "changing-source.json"
+        source.write_bytes(b"original")
+        destination = self.root / "destination"
+        destination.mkdir()
+        real_fstat = os.fstat
+        calls = 0
+
+        def mutate_before_final_check(descriptor):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                with source.open("ab") as changed:
+                    changed.write(b"-changed")
+            return real_fstat(descriptor)
+
+        with patch("restore_bundle.os.fstat", side_effect=mutate_before_final_check):
+            with self.assertRaisesRegex(ValueError, "changed while being copied"):
+                _private_copy(source, destination, ".copy-")
+        self.assertEqual(list(destination.iterdir()), [])
+
+    def test_private_copy_rejects_symlink_source(self):
+        protected = self.root / "protected-source.json"
+        protected.write_text('{"secret": "must-not-be-copied"}', encoding="utf-8")
+        alias = self.root / "source-alias.json"
+        alias.symlink_to(protected)
+        destination = self.root / "destination"
+        destination.mkdir()
+        with self.assertRaisesRegex(ValueError, "regular non-symlink"):
+            _private_copy(alias, destination, ".copy-")
+        self.assertEqual(list(destination.iterdir()), [])
+
+    def test_restore_refuses_symlink_target_without_modifying_target_or_other_store(self):
+        target_state = self.root / "restore" / "state.json"
+        target_db = self.root / "restore" / "automation.sqlite3"
+        target_state.parent.mkdir()
+        target_state.write_text('{"keep": "old-state"}', encoding="utf-8")
+        protected = self.root / "protected-database.sqlite3"
+        protected.write_bytes(b"do-not-touch")
+        target_db.symlink_to(protected)
+        original_state = target_state.read_bytes()
+        with self.assertRaisesRegex(ValueError, "regular file"):
+            restore_bundle(self.bundle, target_state, target_db)
+        self.assertEqual(target_state.read_bytes(), original_state)
+        self.assertEqual(protected.read_bytes(), b"do-not-touch")
+        self.assertTrue(target_db.is_symlink())
+
+
+    def test_restore_verification_streams_members_instead_of_unbounded_read(self):
+        with tempfile.TemporaryDirectory() as work:
+            with patch("zipfile.ZipFile.read", side_effect=AssertionError("unbounded read used")):
+                verify_bundle(self.bundle, Path(work))
+
+    def test_restore_verification_refuses_preexisting_symlink_output(self):
+        with tempfile.TemporaryDirectory() as work:
+            directory = Path(work)
+            protected = self.root / "protected.json"
+            protected.write_text('{"must_remain": true}', encoding="utf-8")
+            (directory / "state.json").symlink_to(protected)
+            with self.assertRaises(OSError):
+                verify_bundle(self.bundle, directory)
+            self.assertEqual(json.loads(protected.read_text(encoding="utf-8")), {"must_remain": True})
+
+    def test_restore_verification_rejects_zip_symlink_member(self):
+        bad = self.root / "symlink-member.zip"
+        with zipfile.ZipFile(self.bundle) as source, zipfile.ZipFile(bad, "w") as target:
+            for name in source.namelist():
+                data = source.read(name)
+                info = zipfile.ZipInfo(name)
+                if name == "state.json":
+                    info.create_system = 3
+                    info.external_attr = (0o120777 << 16)
+                target.writestr(info, data)
+        with tempfile.TemporaryDirectory() as work:
+            with self.assertRaisesRegex(ValueError, "non-regular or special-file"):
+                verify_bundle(bad, Path(work))
+
+
+
+    def test_restore_verification_rejects_symlink_archive_input(self):
+        link = self.root / "backup-link.zip"
+        link.symlink_to(self.bundle)
+        with tempfile.TemporaryDirectory() as work:
+            with self.assertRaisesRegex(ValueError, "symlink/special file"):
+                verify_bundle(link, Path(work))
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "FIFO creation is unavailable")
+    def test_restore_verification_rejects_fifo_archive_without_blocking(self):
+        fifo = self.root / "backup.fifo"
+        os.mkfifo(fifo)
+        with tempfile.TemporaryDirectory() as work:
+            with self.assertRaisesRegex(ValueError, "regular file"):
+                verify_bundle(fifo, Path(work))
 
 
 if __name__ == "__main__":

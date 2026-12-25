@@ -14,18 +14,38 @@ from launch_day_gate import MAX_REPORT_BYTES, REQUIRED_SECTION_CHECKS, _read_rep
 NOW = datetime(2026, 12, 26, 10, 0, tzinfo=timezone.utc)
 
 
+OPERATIONAL_ARTIFACTS = (
+    "host_clock_sync",
+    "readiness",
+    "runtime_rights_acceptance",
+    "backup_freshness",
+    "state_recovery_drill",
+    "media_recovery_drill",
+    "audit_integrity",
+    "incident_sources",
+    "public_audio_watchdog",
+    "public_stream_acceptance",
+)
+
+
 def section(ok=True, names=("check",)):
     if isinstance(names, str):
         names = (names,)
     checks = [{"name": name, "ok": ok, "detail": "test"} for name in names]
     passed = sum(item["ok"] for item in checks)
-    return {
+    report = {
         "ok": ok,
         "decision": "GO" if ok else "NO_GO",
         "summary": {"passed": passed, "failed": len(checks) - passed, "total": len(checks)},
         "checked_at": (NOW - timedelta(minutes=5)).isoformat(),
         "checks": checks,
     }
+    if tuple(names) == tuple(REQUIRED_SECTION_CHECKS["operational_acceptance"]):
+        report["artifacts"] = [
+            {"name": name, "bytes": 32, "sha256": "a" * 64}
+            for name in OPERATIONAL_ARTIFACTS
+        ]
+    return report
 
 
 def launch_report(generated=None, website=True, live=True, operational=True,
@@ -72,6 +92,27 @@ class LaunchDayGateTests(unittest.TestCase):
                     "passed": passed, "failed": len(checks) - passed, "total": len(checks)
                 }
                 with self.assertRaisesRegex(ValueError, "missing required acceptance checks"):
+                    validate_launch_report(report, now=NOW)
+
+    def test_operational_gate_requires_complete_artifact_manifest(self):
+        mutations = ("missing", "empty", "zero_bytes", "bad_digest", "unexpected", "duplicate")
+        for mutation in mutations:
+            with self.subTest(mutation=mutation):
+                report = launch_report()
+                artifacts = report["operational_acceptance"]["artifacts"]
+                if mutation == "missing":
+                    report["operational_acceptance"].pop("artifacts")
+                elif mutation == "empty":
+                    report["operational_acceptance"]["artifacts"] = []
+                elif mutation == "zero_bytes":
+                    artifacts[0]["bytes"] = 0
+                elif mutation == "bad_digest":
+                    artifacts[0]["sha256"] = "not-a-sha256"
+                elif mutation == "unexpected":
+                    artifacts[0]["name"] = "synthetic_green"
+                else:
+                    artifacts[1]["name"] = artifacts[0]["name"]
+                with self.assertRaises(ValueError):
                     validate_launch_report(report, now=NOW)
 
     def test_single_green_operational_check_cannot_stand_in_for_full_acceptance(self):

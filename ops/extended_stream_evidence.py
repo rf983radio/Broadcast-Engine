@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Validate long-soak, concurrent-listener and decoded-audio evidence."""
 from __future__ import annotations
-import argparse, json, math, sys
+import argparse, json, math, re, sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -9,6 +9,7 @@ OPS = Path(__file__).resolve().parent
 if str(OPS) not in sys.path:
     sys.path.insert(0, str(OPS))
 from launch_day_gate import _read_report
+from stream_identity import endpoint_fingerprint
 
 DEFAULT_MINIMUM_DURATION_SECONDS = 86400
 DEFAULT_MINIMUM_LISTENERS = 5
@@ -62,6 +63,19 @@ def validate_extended_evidence(soak, listeners, audio, *, now=None,
     current = current.astimezone(timezone.utc)
     if any(not isinstance(item, dict) for item in (soak, listeners, audio)):
         raise ValueError("all three evidence reports must be JSON objects")
+
+    # A GO must describe one identical public listener endpoint across all
+    # three independent producers. The fingerprint reveals no raw URL.
+    fingerprints = [
+        soak.get("endpoint_fingerprint"),
+        listeners.get("endpoint_fingerprint"),
+        audio.get("endpoint_fingerprint"),
+    ]
+    if any(not isinstance(value, str) or re.fullmatch(r"[0-9a-f]{64}", value) is None
+           for value in fingerprints):
+        raise ValueError("all reports must contain a valid endpoint fingerprint")
+    if len(set(fingerprints)) != 1:
+        raise ValueError("stream evidence reports do not identify the same endpoint")
 
     soak_at = _fresh(soak, "generated_at", "stream soak", current, max_age_seconds)
     listener_at = _fresh(listeners, "generated_at", "listener smoke", current, max_age_seconds)
@@ -119,6 +133,7 @@ def validate_extended_evidence(soak, listeners, audio, *, now=None,
         "summary": {"passed": sum(item["ok"] for item in checks),
             "failed": sum(not item["ok"] for item in checks), "total": 3},
         "checks": checks,
+        "endpoint_fingerprint": fingerprints[0],
         "evidence_timestamps": {"stream_soak": soak_at.isoformat(),
             "listener_smoke": listener_at.isoformat(), "audio_decode": audio_at.isoformat()},
         "policy": {"minimum_duration_seconds": minimum_duration_seconds,
