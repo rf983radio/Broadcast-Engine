@@ -1,0 +1,199 @@
+# RF983 RADIO — Mega Development Launch Readiness Report
+
+**Target:** 26 December 2026, night (Asia/Kolkata)  
+**Snapshot:** 25 December 2026, 12:18 IST — PR #441 exact head `79bfe51e3dc88d373575862fc898ddfb43128d52` passed all eight Python/Cloud jobs in workflow #51585109190; PR #439 head `202c6d8adf831a05bfd81687012114a2f0a0c14d` passed all eight jobs in #51584937685; PR #435 report head `5aa10e93a3127a3aa09f22f70816116525289414` passed all eight jobs in #51585242481; website PR #49/#50/#51 latest checked heads passed workflows #51526203252/#51558554490/#51559117860 respectively. Main push workflow #51742296330 is still running and is not yet a pass.
+**Repositories:** `rf983radio/Broadcast-Engine`, `rf983radio/RF983-Radio`  
+**Scope:** all project parts, repository integration, security, CI evidence and launch decision.
+
+## Executive decision
+
+**Status: NO-GO for a live public launch at this snapshot.**
+
+Substantial engineering is merged or under review, including scheduler recovery, stream-evidence gates, the single-player listener experience, rights governance, newsroom acceptance, media integrity, backup handling and final authorization controls. Green pull-request workflows prove only the tests run for those exact commits. They do not prove that the full system is deployed, connected to a public stream, operated for 24 hours, or authorized to broadcast.
+
+The only confirmed project infrastructure is GitHub. No RF983-controlled production host, public stream endpoint, production DNS/TLS, deployed media store or independent production backup destination has been confirmed. This report therefore makes no claim of live service, public listener reachability, actual audio decoding, production backup/restore, or 24-hour uptime.
+
+## Confirmed integration on the default branches
+
+### Broadcast Engine
+- PR #416 is merged: scheduler recovery and extended stream launch-gate integration.
+- PR #417 is merged: strict full-duration audio decode evidence.
+- PRs #418 and #419 have successful checked CI runs for listener-probe DNS boundaries and HTTPS downgrade rejection.
+- PRs #421–#424 and #426–#433 have successful checked CI runs on their listed heads, covering human authorization, multilingual rehearsal, operational evidence, endpoint binding, media symlink rejection, listener decode, media mutation detection, stable backup snapshots, artifact validation, newsroom rehearsal, release-audit schema correction and Part 7 evidence-based launch gating.
+- PR #435 contains this documentation-only report. Its previous checked commit `627373d637cd7098e7211f8c3238bb525eac97f2` passed all eight Python/Cloud jobs in workflow #51559329333; current report head `61e1129e439f0741f40def1435f2321861b3341f` passed all eight jobs in #51585086806. Documentation CI is not station-readiness evidence.
+- PR #440 consolidates the overlapping Part 7 newsroom changes proposed in #420, #431 and #432 into one main-based candidate, including the Part 5 media/language binding fields and the cross-component scheduler/newsroom acceptance suites. Its head `637d983bcf97e9416b64e0de6d6900b319eb3c38` passed all eight Python/Cloud jobs in workflow #51584852305. PRs #420, #431 and #432 remain open; do not merge their overlapping changes independently alongside #440. The consolidated PR remains open and unmerged.
+- PR #425's newest head passed all eight CI jobs after the rights-evidence fixture and release-runner test corrections.
+- PR #434's current HMAC evidence-sealing head passed all eight CI jobs after earlier test failures were corrected; it remains open and unmerged. PR #439's earlier head `462cfa9fa009b40c372649b63c1a6fa817c90f6d` passed all eight jobs in workflow #51558759855. A later revision failed because a regression test still patched the removed `restore_bundle.shutil.copyfileobj` symbol after the implementation had moved to descriptor-based copying. The subsequent commit `22e94eb578ec6d97f2156cb77df0b7eef6b18a0e` removed the stale test and passed all eight jobs in #51584859266. The latest head `202c6d8adf831a05bfd81687012114a2f0a0c14d` restored a descriptor-based source-mutation regression test and passed all eight Python/Cloud jobs in #51584937685. The PR hardens backup restoration with bounded streaming extraction, archive member limits, no-follow/non-blocking archive opens, exclusive output creation, and symlink/FIFO regression tests.
+- PR #436 is the cross-Part-7/Part-8 integration candidate, targeting main. Its earlier heads passed workflows #51558639900 and #51584909392; the newest head `0f50832d6ef2d7db67460053eb171951a910bef4` passed all eight Python/Cloud jobs in workflow #51584971164. It remains open and unmerged. PR #437 adds descriptor-pinned no-follow reads for evidence, sealed reports and HMAC key paths, with file type/size and stable-identity checks; its head `caa60811e7d83eb4746643a543d3f04f2c0cdf01` passed workflow #51529930265 across all eight jobs. PR #438 builds on the #437 hardening and adds non-blocking FIFO rejection for evidence artifacts, seal manifests and HMAC key paths; its head `8acbfe8ca08e8645d154954c20e79cc8e47efe6e` passed workflow #51558546277 across all eight jobs. These branches overlap and diverge from the latest #436 head. Do not merge them independently or blindly; select one consolidated integration path after comparing exact revisions. All remain open and unmerged.
+
+### Listener website
+- PRs #44, #45, #46 and #47 are merged into `RF983-Radio`. This includes the unified single-player shell, feed-runtime cleanup and browser-facing compatibility contracts.
+- PR #49 adds bounded jitter to browser reconnect retries. Its website workflow #161 passed; the PR remains open. PR #50 adds release asset, offline precache and CI test-inventory integrity contracts; its head `e401d417015f16d8c2531cc99b39e8ae8c0eeb6f` passed workflow #51558554490. PR #51 independently checks freshness of playout and listener-probe timestamps before displaying ON AIR; its head `e1cae49d1b9081d510b5ffc554cddac822f5dda6` passed static-contract workflow #51559117860. Neither PR proves real production audio or availability.
+- The website still has no verified production stream URL or deployment. Browser-contract tests are not real Chromium, Firefox, WebKit or mobile-device playback tests.
+
+The green CI list above is a set of independent PR-head runs, not one combined end-to-end test on a single merged release commit. Consolidated newsroom PR #440 passed all eight jobs in #51584852305. PR #436's current head passed #51584971164. PR #437 (#51529930265), #438 (#51558546277), PR #440 (#51584852305), PR #439's current head (#51584937685) and report head (#51585086806) passed their configured eight-job matrices. Website PR #50 passed its static-contract job in #51558554490, and PR #51 passed its static-contract job in #51559117860. These independent results do not substitute for a single merged-release end-to-end run.
+
+## Programming contract
+
+- One station and one continuous stream.
+- Music languages: Malayalam primary, plus Tamil, Hindi, English and Telugu.
+- Malayalam news bulletins every 30 minutes at :00 and :30, planned duration 10 minutes.
+- Station intro is scheduled at fixed quarter-hour boundaries :00, :15, :30 and :45.
+- News takes priority. An intro coinciding with news waits until the bulletin completes; missed intro slots coalesce to the latest quarter-hour boundary rather than building an unbounded backlog.
+- Songs play between news and intro items.
+
+The current `engine/tests/test_clock_intro.py` explicitly tests all four quarter-hour intro slots. The earlier claim of an unresolved :15/:45 versus :00/:15/:30/:45 discrepancy is withdrawn; it is not supported by the current default-branch tests. This verifies scheduler decision logic, not actual audio handoff or audible output.
+
+News-source acquisition, editorial review, bulletin production, source permissions and reuse rights for actual content remain separate operational requirements. Synthetic rehearsal fixtures do not establish those approvals.
+
+
+## All-parts engineering coverage
+
+| Part | Repository evidence | Current assessment |
+|---|---|---|
+| 1 — Infrastructure and deployment foundation | Host bootstrap, self-hosted preflight, firewall, DNS/TLS, systemd and secret-permission audits | Tooling exists; no owned production host or deployment has been confirmed. |
+| 2 — Automation and playout scheduling | UTC overdue-news recovery, retry/completion tests, fixed-clock intro/news priority tests | Scheduler logic is covered by CI; real playout and audible handoff are unverified. |
+| 3 — Cloud/runtime and stream reliability | Cloud readiness, endpoint/DNS boundaries, HTTPS downgrade rejection, stream soak, listener load and audio decode evidence gates | Security and evidence tooling exists; no live public endpoint or 24-hour production evidence. |
+| 4 — Website and listener experience | Merged #44–#47; #49 reconnect jitter; #50 release asset/offline precache/CI inventory integrity tests; #51 browser-side live-evidence freshness gate | One-player contract is integrated; no verified deployment, real stream URL or real-device acceptance. |
+| 5 — Rights, source permissions and newsroom governance | #425 rights-evidence integrity checks; Part 5 readiness and source-permission manifests | Fail-closed tests exist; actual legal grants, territories, source permissions and human editorial approval remain unverified. |
+| 6 — Music library and media operations | #422 multilingual rehearsal; #426 symlink rejection; #428 mutation detection; #429 stable backup snapshot; #439 bounded streaming restore extraction with symlink/FIFO defenses | Catalogue/media safety checks exist; actual licensed production library and independent production restore are unverified. |
+| 7 — Newsroom release and evidence | #420/#431 rehearsal acceptance, #432 release-audit schema correction, #433 evidence-based gate; included in #437 | Synthetic end-to-end rehearsal passes candidate CI; real news sources, bulletin assets and editorial sign-off remain outstanding. |
+| 8 — Operations, recovery and final release | #421 human authorization; #423/#430 operational evidence; #434 HMAC seal; #437 Part 7/8 combined gate and descriptor-pinned evidence reads; #438 FIFO hardening | Candidate integration #437 passed 8/8 and FIFO hardening #438 passed 8/8. No production host rehearsal, verified production backup restore, human GO or broadcast authorization. |
+
+This matrix describes repository implementation and test evidence. It does not claim every Part is deployed or production-accepted.
+
+## Engineering and security coverage
+
+### Scheduler and newsroom
+- UTC-normalized overdue bulletin handling and retry/completion lifecycle have dedicated tests.
+- News remains higher priority than intro and music.
+- Part 7 rehearsal and evidence gates use synthetic fixtures; they do not fetch external news, synthesize real bulletins, or approve editorial content.
+- PR #436 combines Part 7 evidence validation, Part 8 operational acceptance and HMAC-sealed evidence. PR #437 adds descriptor-pinned no-follow reads to prevent symlink/replacement races; PR #438 adds non-blocking FIFO rejection. Both security PRs passed their checked eight-job matrices. PR #436's newest revision is still under CI validation. The separate newsroom overlap is now consolidated in #440, which passed all eight jobs. Candidates remain open pending owner review and merge authorization.
+
+### Rights and content governance
+- Rights registry and private evidence-file integrity checks are designed to fail closed.
+- SHA-256 file integrity proves the bytes match a recorded digest; it does not prove a licence is legally valid or grants the necessary territories, media, term or rights.
+- Real agreements, source permissions, attribution, editorial sign-off and audio review must be supplied and independently checked.
+
+### Media and backup
+- Catalogue audits reject unsafe symlinks and detect media changes during integrity checks.
+- Backup creation hardening checks stable source-file identity and archive integrity.
+- CI fixtures are not a backup of the real production media library. No production restore to a separate destination has been demonstrated.
+
+### Stream and cloud
+- Extended stream evidence, endpoint binding, listener audio decode and 24-hour rehearsal gates exist in repository work.
+- A listener smoke test is not capacity certification. A synthetic or local report is not evidence of a public endpoint.
+- No actual public listener decode, continuous 24-hour public stream soak, reboot/recovery rehearsal or production host installation has been verified.
+
+### Final authorization
+- The human launch gate requires separate approvals bound to exact Engine and Website revisions and fresh machine evidence.
+- The verifier does not authenticate human identities; the responsible owner must verify each approver and the scope of their approval.
+- No final human GO authorization has been granted.
+
+## Required integration and release sequence
+
+1. Review current PR heads and merge bases; resolve conflicts without weakening fail-closed checks.
+2. Consolidated newsroom PR #440 passed all eight jobs and replaces the overlapping #420/#431/#432 candidate path for review; those older PRs remain open and must not be merged alongside #440. PR #436's current head passed workflow #51584971164. PR #437 and #438 have green checked eight-job matrices. PR #439's current head passed #51584937685, including the restored source-mutation regression test. This report's previous head passed workflow #51585086806. Website PR #50 and PR #51 have passing static-contract workflows. Select one coherent Part 7/8 security integration path after exact-head review. All require owner review and explicit merge authorization.
+3. Run the complete repository test matrix on the exact combined candidate commit, not merely separate green PR branches.
+4. Review the combined Part 5/7/8 evidence schemas, endpoint/revision binding, freshness rules and private evidence handling.
+5. Provision and verify an RF983-controlled host, protected configuration, pinned images, firewall, DNS/TLS, public stream/API endpoint and persistent media storage.
+6. Populate and audit real music/news media and actual rights/source-permission records.
+7. Run an approved non-production rehearsal, public listener audio decode, the required 24-hour soak and reboot/recovery checks.
+8. Create a real backup and restore it to an independent destination; verify the restored media and database.
+9. Complete desktop/mobile real-browser acceptance using the actual verified RF983 stream.
+10. Obtain all required human approvals and explicit owner GO authorization only after every machine and live operational gate passes.
+
+## Launch blockers
+
+- No confirmed RF983-controlled production host or hosting arrangement.
+- No verified public stream/API endpoint, production DNS or deployed TLS.
+- No live listener decode, capacity or uptime evidence.
+- No completed production 24-hour stream soak or reboot/recovery rehearsal.
+- No verified production media library, independent backup destination or restore result.
+- Real music/news rights and newsroom source/editorial approvals remain unverified.
+- Real browser/device playback acceptance remains outstanding.
+- Current launch PRs are not yet one fully validated, merged release candidate. PR #440 consolidates the overlapping newsroom work and passed CI; current heads of #436 and #439 and the latest report revision have also passed their eight-job matrices. All PRs remain open pending review and authorized integration.
+- Final human launch authorization has not been granted.
+
+## Meaning of this report
+
+This is a repository and CI readiness snapshot, not a production acceptance certificate. A successful CI run proves only that the configured checks passed for that exact commit. It does not prove production availability, legal rights, live audio quality, public reachability, resilience, or permission to launch.
+
+**Recommendation:** continue engineering toward the 26 December night target, but retain NO-GO until the infrastructure, real content, live tests, integrated release and human authorization are all evidenced.
+
+
+## 24 December follow-up — latest integration checks
+
+- PR #440 consolidates the Part 7 newsroom rehearsal/release-report changes overlapping PRs #420 and #431. Its current head `637d983bcf97e9416b64e0de6d6900b319eb3c38` passed all eight Python/Cloud jobs in workflow #51584852305. It remains open and unmerged; compare the full diff against the Part 8 candidate before selecting a merge order.
+- PR #438 remains the strongest checked Part 7/Part 8 candidate among the overlapping unified-gate branches. Its current head passed all eight jobs in workflow #51558546277. PRs #436–#438 touch the same integration surface and must not be merged independently.
+- PR #439's latest head `202c6d8adf831a05bfd81687012114a2f0a0c14d` passed all eight Python/Cloud jobs in workflow #51584937685. The preceding failed run exposed a redundant test that patched a removed module attribute; that duplicate test was removed, while the pre-existing descriptor-based source-mutation regression test remains.
+- Website PR #51 passed static-contract workflow #51559117860. PRs #49–#51 remain separate candidate changes; verify their current merge state before treating them as integrated.
+
+These are PR-head CI results only. No production host, public stream endpoint, licensed media catalogue, real newsroom permissions, actual listener-side decode, 24-hour live soak, independent production restore, or human launch GO has been verified. The production decision remains **NO-GO**.
+
+
+## Latest CI and integration refresh — 24 December 2026, 17:56 IST
+
+This refresh records the latest checked candidate heads. It is not a production acceptance certificate.
+
+- PR #420 newsroom rehearsal current head `e1456e2c13fec3a0eae43048bd30417f1187e2da`: all eight Python/Cloud jobs passed in workflow #51530150264.
+- PR #436 unified Part 7/Part 8 gate current head `08be1c93da72a7de7ad17eeb38f790e0f039e2aa`: all eight jobs passed in workflow #51584931047.
+- PR #437 descriptor-pinned evidence reads and PR #438 FIFO rejection each passed their eight-job candidate workflows (#51529930265 and #51558546277).
+- PR #439 bounded streaming backup restore current head `202c6d8adf831a05bfd81687012114a2f0a0c14d`: all eight jobs passed in workflow #51584937685.
+- Website PR #50 release asset/CI inventory integrity passed workflow #51558554490; PR #51 ON AIR freshness checks passed workflow #51559117860.
+- PR #441 is a new integration candidate based on the current PR #436 head and transplants the five gate/sealing implementation and test files from the FIFO-safe PR #438 branch; its exact combined-head matrix #51585109190 passed 8/8. It is open and unmerged. Its exact combined-head workflow #51585109190 completed with all eight Python/Cloud jobs passing.
+- PR #435's report update is itself subject to its own documentation CI workflow and is not treated as operational evidence.
+
+### Integration rule
+
+PR #437 and #438 are not being merged independently into the default branch. Their overlapping hardening is being reviewed through PR #441, which combines it with the current unified gate and must pass a fresh complete matrix on its own exact head. PR #439 is a separate backup/restore hardening candidate; its green CI proves only its repository tests, not a production restore. PR #420 still overlaps newsroom release-audit work in #431/#432 and requires a deliberate combined-diff review before any merge sequence.
+
+All pull requests remain subject to human review and explicit owner authorization. No merge to `main`, production deployment, schedule activation or broadcast has been performed.
+
+
+## 25 December 2026 follow-up — 12:18 IST
+
+- **Unified launch integration:** PR #441 head `79bfe51e3dc88d373575862fc898ddfb43128d52` combines the unified Part 7/8 launch gate with descriptor-pinned no-follow reads and non-blocking FIFO rejection. Its exact-head workflow #51585109190 completed with all eight Python/Cloud jobs successful. PR #441 remains open and unmerged. This is a candidate integration test result, not a production launch pass.
+- **Backup restore security:** PR #439 head `202c6d8adf831a05bfd81687012114a2f0a0c14d` passed all eight jobs in workflow #51584937685. The archive extraction and rollback protections have not been exercised against a production backup or independent restore target.
+- **Readiness report:** this report's preceding head `5aa10e93a3127a3aa09f22f70816116525289414` passed all eight jobs in workflow #51585242481. This follow-up is a new documentation revision and requires its own CI run.
+- **Website:** PR #49 reconnect jitter, PR #50 release asset/CI inventory checks, and PR #51 ON AIR freshness checks each have passing static-contract workflows on their recorded heads (#51526203252, #51558554490, #51559117860). PRs #49–#51 remain open and unmerged; no browser-engine/device acceptance or public stream playback is established.
+- **Default branch:** Broadcast Engine main advanced to `adbf7eccaffa894d4be32046d75c491a765f4b6f`; its push workflow #51742296330 was still running at this snapshot (some jobs passed, Python matrix jobs remained in progress/queued). Do not treat the main push as green until the exact run completes successfully.
+- **Integration discipline:** PR #441 is the consolidated Part 7/8 security candidate and should be reviewed as a single integration path rather than merging overlapping #436–#438 independently. PR #440 is the newsroom consolidation; PR #439 is separate backup/restore hardening. All remain open and require owner review and explicit merge authorization.
+
+### Current release decision
+
+**NO-GO for live public broadcasting remains in force.** Only GitHub is confirmed as project infrastructure. There is still no verified RF983-controlled production host, public stream/API endpoint, DNS/TLS deployment, production media store, independent backup destination, real rights/editorial approvals, public listener audio decode, 24-hour public stream soak, production restore result, real browser/device acceptance, or final human launch authorization. Green candidate CI does not fill any of those gaps. No merge, deployment, production activation, or broadcast was performed by this update.
+
+
+## 25 December 2026 — 12:18 IST integration refresh
+
+This update supersedes older status statements where they conflict. It remains a repository/CI snapshot, not a production acceptance certificate.
+
+### Current candidate status
+
+- **PR #439 — backup restore hardening:** the pre-integration head `202c6d8adf831a05bfd81687012114a2f0a0c14d` passed all eight Python/Cloud jobs in workflow #51584937685. Main had advanced by four commits from PR #418, changing the listener DNS-boundary document and listener-load probe/tests, not the three backup/restore files. Those main changes were incorporated into the feature branch in two-parent merge commit `2b2f7ed9f16d649393bb611c8e841f69d8b84946`. GitHub now reports the PR mergeable. A fresh eight-job matrix is queued for this integrated head; the earlier 8/8 result does not validate the merge commit.
+- **PR #441 — unified Part 7/8 security gate:** checked head `79bfe51e3dc88d373575862fc898ddfb43128d52` passed all eight jobs in workflow #51585109190. It remains open and unmerged.
+- **PR #436 — unified gate candidate:** checked head `0f50832d6ef2d7db67460053eb171951a910bef4` passed all eight jobs in #51584971164.
+- **PR #440 — newsroom consolidation:** checked head `637d983bcf97e9416b64e0de6d6900b319eb3c38` passed all eight jobs in #51584852305.
+- **PRs #434, #437 and #438:** their checked heads passed all eight jobs in workflows #51529797720, #51529930265 and #51558546277 respectively. They remain open/unmerged. Their overlapping evidence-gate hardening should be reviewed through the consolidated #441 integration path rather than merged independently.
+- **Website PR #49, #50 and #51:** checked workflows #51526203252, #51558554490 and #51559117860 passed. All three PRs remain open/unmerged. Website PR #48 is merged.
+- **PR #435 report:** its checked documentation head passed all eight jobs in workflow #51585242481. This proves documentation CI only.
+
+### Integration and release decision
+
+These are independent candidate-branch CI results, not one end-to-end test on a single merged release commit. The integrated #439 merge commit still requires its own complete matrix. The unified gate and newsroom candidates require exact-diff review, deliberate merge ordering and a single coherent release candidate before merge approval.
+
+No PR was merged in this refresh. No production host, public stream/API endpoint, production media store, live DNS/TLS deployment, rights-cleared music library, approved Malayalam news operation, external listener decode, 24-hour production soak or independent production restore has been verified. No station schedule was activated and no broadcast was started.
+
+**Decision: NO-GO for the 26 December night live launch** until the controlled host, real public endpoints, content rights and editorial approvals, real-browser listener acceptance, independent backup/restore, sustained live tests and human owner authorization are all evidenced.
+
+
+## 25 December 2026 — combined release-candidate update
+
+- PR #442, `integrate/newsroom-plus-unified-release-gate-20261225`, combines the Part 7 newsroom acceptance and release-audit implementation from #440 with the FIFO-safe unified Part 7/Part 8 gate from #441. The combined candidate changes twelve files across the gate, sealing, newsroom report, acceptance tests and documentation. Its exact head `0ca3e75a90b138ced1fbf00fe6e5d1bdc48e7db1` has a fresh eight-job Python/Cloud workflow #51742383252 in progress. No result is claimed until all eight jobs complete successfully.
+- The source candidates #440 (workflow #51584852305) and #441 (workflow #51585109190) each passed their own eight-job matrices. These separate runs do not replace #442's combined-head validation.
+- Backup restore PR #439 current head `202c6d8adf831a05bfd81687012114a2f0a0c14d` passed all eight jobs in #51584937685.
+- Documentation PR #435 current head `5aa10e93a3127a3aa09f22f70816116525289414` passed all eight jobs in #51585242481.
+- Website PR #49 reconnect jitter passed #51526203252; #50 release-asset/CI inventory integrity passed #51558554490; #51 ON AIR evidence freshness passed #51559117860. These are separate website candidates and all remain open/unmerged at this snapshot; no combined website-head test has been run.
+
+**Integration status:** the cross-component candidate is now assembled, but its own CI is still running. PR #442 is open and unmerged. No production host, public stream endpoint, real licensed media/news source approvals, live listener decode, production 24-hour soak, independent production restore, or final human GO has been evidenced. The launch decision remains **NO-GO**.
