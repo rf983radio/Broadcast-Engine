@@ -51,11 +51,12 @@ class AutomationTests(unittest.TestCase):
                  "a.mp3", 180, 1, "2026-12-01T00:00:00+00:00"),
             )
         migrated = AutomationStore(legacy_db, self.media)
+        (self.media / "legacy-new.mp3").write_bytes(b"new-legacy-audio-fixture")
         existing = migrated.list_tracks()[0]
         self.assertEqual(existing.id, "legacy-1")
         self.assertEqual(existing.album, "")
         added = migrated.add_track(
-            "New Album Song", "New Artist", "ta", "film", "b.mp3", 190,
+            "New Album Song", "New Artist", "ta", "film", "legacy-new.mp3", 190,
             album="New Album",
         )
         self.assertEqual(added.album, "New Album")
