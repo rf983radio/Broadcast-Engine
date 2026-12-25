@@ -598,6 +598,17 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                         break
                     if not chunk:
                         break
+                    # A newly due bulletin may take over an intro, but never a
+                    # song. The chunk has not reached the encoder yet, so this
+                    # transition cannot truncate already-published music audio.
+                    if decision.kind == "intro":
+                        newly_due = store.due_items(
+                            __import__("datetime").datetime.now().astimezone()
+                        )
+                        if should_preempt_for_news(decision, newly_due):
+                            preempted = True
+                            _terminate(decoder)
+                            break
                     decoder_output_bytes += len(chunk)
                     command_file, result_file = command_paths(status.path if status else None)
                     if consume_command(current_item_id=decision.item_id, command_path=command_file, result_path=result_file):
