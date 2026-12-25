@@ -26,6 +26,41 @@ class AutomationTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_album_metadata_round_trips_through_catalogue(self):
+        track = self.store.add_track(
+            "Album Track", "Album Artist", "ml", "film", "a.mp3", 180,
+            album="Launch Collection",
+        )
+        listed = {item.id: item for item in self.store.list_tracks()}[track.id]
+        self.assertEqual(track.album, "Launch Collection")
+        self.assertEqual(listed.album, "Launch Collection")
+
+    def test_legacy_catalogue_migrates_album_column_without_losing_tracks(self):
+        import sqlite3
+        legacy_db = Path(self.tmp.name) / "legacy.sqlite3"
+        with sqlite3.connect(legacy_db) as db:
+            db.execute("""CREATE TABLE tracks(
+                id TEXT PRIMARY KEY, title TEXT NOT NULL, artist TEXT NOT NULL,
+                language TEXT NOT NULL, category TEXT NOT NULL, path TEXT NOT NULL UNIQUE,
+                duration_seconds INTEGER NOT NULL CHECK(duration_seconds > 0),
+                enabled INTEGER NOT NULL DEFAULT 1, added_at TEXT NOT NULL
+            )""")
+            db.execute(
+                "INSERT INTO tracks VALUES(?,?,?,?,?,?,?,?,?)",
+                ("legacy-1", "Legacy Song", "Legacy Artist", "ml", "film",
+                 "a.mp3", 180, 1, "2026-12-01T00:00:00+00:00"),
+            )
+        migrated = AutomationStore(legacy_db, self.media)
+        existing = migrated.list_tracks()[0]
+        self.assertEqual(existing.id, "legacy-1")
+        self.assertEqual(existing.album, "")
+        added = migrated.add_track(
+            "New Album Song", "New Artist", "ta", "film", "b.mp3", 190,
+            album="New Album",
+        )
+        self.assertEqual(added.album, "New Album")
+        self.assertEqual(len(migrated.list_tracks()), 2)
+
     def test_catalog_and_playlist_order(self):
         self.assertEqual([x.id for x in self.store.playlist_tracks(self.playlist)], [self.a.id, self.b.id])
 
