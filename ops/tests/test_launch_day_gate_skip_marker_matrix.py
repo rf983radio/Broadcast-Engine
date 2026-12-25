@@ -17,19 +17,38 @@ GATES = {
     "operational_acceptance": "full_operational_acceptance",
 }
 
+OPERATIONAL_ARTIFACTS = (
+    "host_clock_sync",
+    "readiness",
+    "runtime_rights_acceptance",
+    "backup_freshness",
+    "state_recovery_drill",
+    "media_recovery_drill",
+    "audit_integrity",
+    "incident_sources",
+    "public_audio_watchdog",
+    "public_stream_acceptance",
+)
+
 
 def _section(section_name):
     checks = [
         {"name": name, "ok": True, "detail": "matrix fixture passed"}
         for name in REQUIRED_SECTION_CHECKS[section_name]
     ]
-    return {
+    report = {
         "ok": True,
         "decision": "GO",
         "summary": {"passed": len(checks), "failed": 0, "total": len(checks)},
         "checked_at": (NOW - timedelta(minutes=5)).isoformat(),
         "checks": checks,
     }
+    if section_name == "operational_acceptance":
+        report["artifacts"] = [
+            {"name": name, "bytes": 32, "sha256": "a" * 64}
+            for name in OPERATIONAL_ARTIFACTS
+        ]
+    return report
 
 
 def _report():
