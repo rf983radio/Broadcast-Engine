@@ -7,7 +7,7 @@
 ## Non-negotiable release gates
 
 - No live broadcast until Parts 1–6, content rights, host security, stream decoding, and operational approval are signed off.
-- The station intro is part of the owner-approved fixed schedule at :00, :15, :30 and :45 in Asia/Kolkata. It is a separately rights-gated station asset, not a news item or an unscheduled fallback. Part 6 owns its clock/priority decision and Part 4 owns playout; Part 5 must not prohibit recurring intro playback.
+- The approved station intro is permitted at fixed 15-minute station-clock slots (:00, :15, :30 and :45, Asia/Kolkata), subject to the same recorded broadcast-rights, file-integrity and operator-approval gates as every other asset. It is not a separate listener-facing player or an autoplay website feature.
 - Music may be multilingual. News output and news scripts must be Malayalam only.
 - No media enters production playout without a recorded rights decision covering the actual station, use, territory, term, and platform.
 - No news item is aired as verified without an attributable source, evidence record, editorial review, and publication timestamp.
@@ -111,11 +111,9 @@ A language label is not proof of spoken language. The current engine's `ml` fiel
 
 ## News scheduling and playout
 
-- News has priority over a due station intro and the normal music/programme rotation only when its item is approved, within its scheduled window, unexpired and rights-cleared.
-- The approved news clock is station-local :00 and :30, with a 600-second target. Part 6 owns this schedule; Part 5 supplies only eligible bulletins.
-- News never interrupts an active song. The scheduler waits until the song reaches its normal media boundary.
-- If news becomes due during an intro, Part 4/6 may perform the approved intro-only pre-emption at a safe decoder/PCM boundary. The interrupted intro is not recorded as completed and is reconsidered after the bulletin. This must not truncate music or programme songs.
-- If news and intro are due together, news plays first; the intro follows the bulletin. Missed intro slots coalesce and do not queue repeated jingles.
+- The approved Malayalam news bulletin has priority over a due station intro. If an intro slot falls during an approved bulletin, play one intro immediately after the bulletin; coalesce missed intro slots rather than queueing multiple intros.
+- An intro must never interrupt an active song or news bulletin. News waits for the current song to finish; a due intro waits for the bulletin to finish.
+- News has priority over music/programme content only when its item is approved, within its scheduled window, unexpired and rights-cleared.
 - Do not interrupt a news bulletin with another bulletin unless an operator explicitly marks an emergency override.
 - On completion, return to the currently active programme playlist at the next safe media boundary.
 - Expired, withdrawn, unverified, non-Malayalam or rights-unclear items must not play.
