@@ -26,10 +26,10 @@ Use `ops/content_governance_admin.py` for local asset, rights and Malayalam-news
 Run the consolidated Part 5 launch readiness check on the RF983-controlled host before release assessment:
 
 ```sh
-python3 ops/part5_launch_readiness.py \\
-  --database /var/lib/rf983/automation.sqlite3 \\
-  --media-root /var/lib/rf983/media \\
-  --rights-registry /etc/rf983/media-rights.json \\
+python3 ops/part5_launch_readiness.py \
+  --database /var/lib/rf983/automation.sqlite3 \
+  --media-root /var/lib/rf983/media \
+  --rights-registry /etc/rf983/media-rights.json \
   --territory IN --within-days 14
 ```
 A passing Part 5 report is not whole-project launch approval and never starts playout.
@@ -135,9 +135,9 @@ RF983 RADIO is designed for servers RF983 owns or directly administers. The targ
 
 ## Part 3 operations kit
 
-See [Part 3 Operations Runbook](ops/PART3-OPERATIONS.md) for persistent data paths, fail-closed deployment preflight, hardened systemd startup, scheduled integrity-checked backups, verify-only restore, single-connection stream soak testing and bounded concurrent-listener smoke tests.
+See [Part 3 Operations Runbook](ops/PART3-OPERATIONS.md) for persistent data paths, fail-closed deployment preflight, hardened systemd startup, scheduled integrity-checked backups, verify-only restore, single-connection stream soak testing, bounded concurrent-listener smoke tests and the [independent public audio decode probe](ops/STREAM-AUDIO-DECODE-PROBE.md).
 
-The state backup bundle includes JSON state and SQLite data; the separate weekly media archive covers the media library. Both are local to RF983-controlled storage and do not provide off-host disaster recovery. Stream soak and listener smoke checks measure byte delivery only; they do not decode audio or certify listener capacity. These tools do not constitute a live stream or a completed deployment.
+The state backup bundle includes JSON state and SQLite data; the separate weekly media archive covers the media library. Both are local to RF983-controlled storage and do not provide off-host disaster recovery. Stream soak and listener smoke checks measure byte delivery only; the audio decode probe checks only a bounded sample and does not certify the full programme, listener capacity or uptime. These tools do not constitute a live stream or a completed deployment.
 
 ## Part 3 operations kit
 
@@ -149,11 +149,11 @@ See [Part 3 Operations Runbook](ops/PART3-OPERATIONS.md) for:
 - Backup verification and controlled restore.
 - Daily systemd backup timer and hardened one-shot service.
 - A bounded, single-connection stream soak-test utility for use after a real listener URL exists.
+- A bounded, independent FFmpeg decode check for a real public listener URL.
 
 These are host-readiness tools, not an audio broadcaster or a completed cloud deployment. Media backup is handled separately by the weekly local archive; it does not replace a separately controlled off-host disaster-recovery plan.
 
 Run `python3 ops/media_preflight.py /var/lib/rf983/media` before enabling a new media batch. The optional FFprobe check detects supported files that do not contain a plausible audio stream; see [Media Integrity Preflight](docs/media-integrity-preflight.md). It does not verify language, rights, audio quality or public listener playback.
-
 
 ## Tests
 
@@ -173,12 +173,12 @@ GitHub Actions runs engine and operations tests on Python 3.10–3.13.
 - Schedule conflict reports are advisory; operators must resolve overlapping programmes.
 - The optional FFprobe preflight validates audio-stream structure when installed, but the normal catalogue still performs filesystem checks only. It does not prove that content is the intended language or that the file will play correctly through the live encoder.
 - No crossfade, loudness normalization, operator pause/resume controls or distributed single-publisher enforcement. Operator skip is available, but still needs real-host workflow validation. Dynamic Icecast metadata requires host-configured admin credentials and validation against the actual server. PCM silence and clipping monitoring are local decoded-PCM diagnostics, not external listener measurements; they do not normalise gain or repair clipped source audio. Publisher restart backoff is process-local and still needs real-host failure testing.
-- Health and incident history are recorded on authenticated health polls; there is no background alerting or listener-side stream decoder. Aggregate listener intelligence is an opt-in local Icecast counter sampler, not unique-listener analytics or a capacity certificate.
+- Health and incident history are recorded on authenticated health polls; there is no background alerting. The independent listener decode probe is opt-in, bounded and requires a real public listener URL plus local FFmpeg; it is not continuous listener-side monitoring. Aggregate listener intelligence is an opt-in local Icecast counter sampler, not unique-listener analytics or a capacity certificate.
 - News language is an operator-supplied `ml` label; audio-language verification is not implemented.
 - SQLite is intended for one local engine process; multi-process concurrency and backup/restore need operational testing.
 - The API uses a shared bearer token, not a full session system. HTTPS, secret rotation, browser-session protections and security review are required before network exposure. The built-in operator rate limiter is process-local; configure equivalent limits at the reverse proxy or edge, especially when requests arrive through a shared proxy address.
 - The JSON/SQLite state bundle is separate from the weekly SHA-256-verified media archive. Both remain on the RF983-controlled host and do not provide off-host disaster recovery.
-- The stream probe checks a bounded sample for HTTP delivery and basic container framing; it does not decode audio or certify capacity. The operations soak and listener tools check byte delivery only.
+- The stream probe checks a bounded sample for HTTP delivery and basic container framing; it does not decode audio or certify capacity. The operations soak and listener tools check byte delivery only; the new independent decode probe is the only one of these three that asks FFmpeg to decode a bounded public-listener sample.
 - systemd units, timer behaviour, backup restore and stream tests still require validation on the actual target host.
 
 Passing domain/API/operations tests is not proof of an actual Icecast handshake, listener audio, gapless transitions or 24/7 reliability. Cloud deployment and production launch remain gated by target-host validation and website integration.
