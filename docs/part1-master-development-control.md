@@ -58,15 +58,15 @@ Any proposed change to these contracts requires explicit project-owner approval 
 
 ## Launch-critical dependency order
 
-1. Confirm a continuously powered RF983-controlled host exists and is available independently of the user's Windows computer.
-2. Confirm host bootstrap, storage layout, clock synchronization, local Icecast and service supervision.
-3. Confirm protected environment configuration and private control API.
-4. Populate and validate the music catalogue; independently verify broadcast rights for every enabled asset.
-5. Establish authorized news sources, original Malayalam scripts, human editorial review and approved speech assets.
-6. Validate scheduler and stream publisher on the target host.
-7. Configure actual RF983-controlled DNS, TLS, public website, public API and one public listener endpoint.
-8. Run host, rights, content-governance, public website/API/feed, audio decode, silence, listener, soak, recovery and backup-restore acceptance.
-9. Review the complete evidence bundle and record a human GO/NO-GO decision.
+1. **Part 1 — Infrastructure:** inspect the owner-approved Cloudflare account/resources and establish the actual hosting, storage, deployment, network and DNS/TLS interfaces. Do not assume a resource exists or enable a paid service without approval.
+2. **Part 3 — Music library:** define the catalogue and rotation, then populate the actual media root only with independently rights-cleared assets; record inventory, hashes and full-decode results.
+3. **Part 5 — Malayalam newsroom:** verify source permissions and claim evidence, prepare original Malayalam scripts, obtain editorial and independent audio review, and register approved ten-minute bulletin assets.
+4. **Part 6 — Scheduling:** validate the :00/:30 news and :00/:15/:30/:45 intro clock, news priority, missed-slot coalescing and song-safe transition rules.
+5. **Part 4 — Broadcast engine:** integrate the approved catalogue, newsroom decisions and scheduler into one continuous decoder/encoder/publisher process; test recovery and actual audio handoff.
+6. **Part 7 — Security:** review all workstreams for filesystem, state, API, secrets, logging, network, backup and release-gate risks; close high-severity findings without weakening controls.
+7. **Part 2 — Website:** connect the single listener player only to verified public stream/status endpoints; preserve the approved design and complete real-browser/device acceptance.
+8. **Part 8 — Integration/release:** run the complete combined CI and target-host rehearsal, independent listener decode, sustained soak, reboot/recovery and independent backup/restore; bind evidence to exact revisions.
+9. The release owner reviews the full evidence bundle, rights/editorial approvals, operational coverage and risks, then records a human GO/NO-GO decision.
 10. Launch only after explicit approval; keep the rollback operator and monitoring active.
 
 The sequence is dependency guidance, not a claim that any prerequisite is currently satisfied.
@@ -86,7 +86,7 @@ Open PRs are not approved releases. Refresh PR state, head SHA, mergeability and
 
 ## Eight-part status snapshot format
 
-Part owners should maintain a private JSON status snapshot matching schema version 2 consumed by `ops/project_coordination.py`. Each part must list its exact approved upstream dependencies: Part 3 depends on Part 2; Part 4 depends on Parts 3 and 5; Parts 5, 6 and 7 depend on Part 2; Part 8 depends on Parts 2–7; Parts 1 and 2 have no declared prerequisites. It requires exactly eight unique part reports, timezone-aware timestamps, explicit status, blockers, the approved cross-part dependency map, PR head SHAs/CI state, acceptance state and evidence references.
+Part owners should maintain a private JSON status snapshot matching schema version 2 consumed by `ops/project_coordination.py`. Each part must list its exact approved upstream dependencies: Part 1 has none; Part 2 depends on Parts 1 and 4; Part 3 depends on Parts 1 and 5; Part 4 depends on Parts 1, 3, 5 and 6; Part 5 depends on Part 1; Part 6 depends on Parts 3 and 5; Part 7 depends on Parts 1–6; Part 8 depends on Parts 1–7. It requires exactly eight unique part reports, timezone-aware timestamps, explicit status, blockers, the approved cross-part dependency map, PR head SHAs/CI state, acceptance state and evidence references.
 
 Example shape (illustrative metadata only; not actual project status):
 
