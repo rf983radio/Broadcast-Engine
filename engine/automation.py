@@ -227,9 +227,17 @@ class AutomationStore:
             raise AutomationError("track IDs must be strings")
         item_id = playlist_id or str(uuid.uuid4())
         with self._connect() as db:
-            existing = {r[0] for r in db.execute(
-                f"SELECT id FROM tracks WHERE id IN ({','.join('?' for _ in ids)})", ids
-            )} if ids else set()
+            existing = set()
+            # Keep each IN query below SQLite's conservative bind-parameter
+            # limit so large station playlists are not capped at ~999 tracks.
+            for offset in range(0, len(ids), 500):
+                batch = ids[offset:offset + 500]
+                placeholders = ",".join("?" for _ in batch)
+                existing.update(
+                    row[0] for row in db.execute(
+                        f"SELECT id FROM tracks WHERE id IN ({placeholders})", batch
+                    )
+                )
             if existing != set(ids):
                 raise AutomationError("playlist references an unknown track")
             db.execute("INSERT INTO playlists VALUES(?,?,?)",
