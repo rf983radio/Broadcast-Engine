@@ -208,7 +208,8 @@ class AutomationStore:
                         datetime.now(timezone.utc).isoformat(), album))
             _append_audit_event(db, audit_event, item_id)
         return Track(item_id, title, artist, language, category,
-                     str(media.relative_to(self.media_root)), duration_seconds)
+                     str(media.relative_to(self.media_root)), duration_seconds,
+                     enabled=True, album=album)
 
     def list_tracks(self, enabled_only: bool = True) -> list[Track]:
         query = "SELECT * FROM tracks" + (" WHERE enabled=1" if enabled_only else "") + " ORDER BY title"
