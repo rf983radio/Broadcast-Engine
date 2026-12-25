@@ -25,6 +25,8 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import urlsplit
 
+from stream_identity import endpoint_fingerprint
+
 READ_BYTES = 8192
 _AUDIO_APPLICATION_TYPES = {"application/ogg", "application/x-ogg"}
 DEFAULT_MIN_KBIT_S = 16.0
@@ -149,6 +151,7 @@ def measure_stream(url: str, duration: float, timeout: float,
         raise ValueError("stream average throughput is below the configured minimum")
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
+        "endpoint_fingerprint": endpoint_fingerprint(url),
         "ok": True,
         "http_status": status,
         "content_type": content_type,

@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import stat
 import sys
 from datetime import datetime, timedelta, timezone
@@ -22,6 +23,20 @@ REQUIRED_CHECKS = {
     "public_schedule_and_malayalam_news",
     "full_operational_acceptance",
 }
+
+REQUIRED_OPERATIONAL_ARTIFACTS = {
+    "host_clock_sync",
+    "readiness",
+    "runtime_rights_acceptance",
+    "backup_freshness",
+    "state_recovery_drill",
+    "media_recovery_drill",
+    "audit_integrity",
+    "incident_sources",
+    "public_audio_watchdog",
+    "public_stream_acceptance",
+}
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 # A top-level GO is not sufficient: each detailed section must contain the
 # concrete checks produced by its real probe. This prevents a hand-crafted
@@ -98,6 +113,7 @@ def _gate(
     max_age_seconds: int,
     future_skew_seconds: int,
     required_checks: set[str] | None = None,
+    required_artifacts: set[str] | None = None,
 ) -> bool:
     if not isinstance(report, dict):
         raise ValueError(label + " section must be an object")
@@ -140,6 +156,22 @@ def _gate(
     ok = expected["failed"] == 0 and not skipped
     if report.get("ok") is not ok or report.get("decision") != ("GO" if ok else "NO_GO"):
         raise ValueError(label + " decision contradicts its checks")
+    if required_artifacts is not None:
+        artifacts = report.get("artifacts")
+        if not isinstance(artifacts, list):
+            raise ValueError(label + " artifact manifest is missing or invalid")
+        artifact_names: set[str] = set()
+        for artifact in artifacts:
+            if not isinstance(artifact, dict) or set(artifact) != {"name", "bytes", "sha256"}:
+                raise ValueError(label + " artifact manifest entry is malformed")
+            name, size, digest = artifact.get("name"), artifact.get("bytes"), artifact.get("sha256")
+            if (not isinstance(name, str) or not name or name in artifact_names
+                    or isinstance(size, bool) or not isinstance(size, int) or size <= 0
+                    or not isinstance(digest, str) or not _SHA256.fullmatch(digest)):
+                raise ValueError(label + " artifact manifest entry is malformed")
+            artifact_names.add(name)
+        if artifact_names != required_artifacts:
+            raise ValueError(label + " artifact manifest is incomplete or unexpected")
     return ok and not skipped
 
 
@@ -234,6 +266,7 @@ def validate_launch_report(
         operational, "operational acceptance", now=current, report_generated_at=generated,
         max_age_seconds=max_age_seconds, future_skew_seconds=future_skew_seconds,
         required_checks=REQUIRED_SECTION_CHECKS["operational_acceptance"],
+        required_artifacts=REQUIRED_OPERATIONAL_ARTIFACTS,
     )
 
     detailed = {

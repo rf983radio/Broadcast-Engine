@@ -11,15 +11,19 @@ def _release_env(root):
     registry=Path(root)/"rights.json"
     registry.write_text("{}",encoding="utf-8")
     if os.name=="posix": registry.chmod(0o600)
-    evidence = Path(root) / "content-evidence"
-    evidence.mkdir(mode=0o700)
-    manifest = evidence / "source-permissions.json"
+    rights_evidence = Path(root) / "rights-evidence"
+    rights_evidence.mkdir(mode=0o700)
+    if os.name=="posix": rights_evidence.chmod(0o700)
+    c_evidence = Path(root) / "content-evidence"
+    c_evidence.mkdir(mode=0o700)
+    manifest = c_evidence / "source-permissions.json"
     manifest.write_text('{"schema_version":1,"sources":[]}', encoding="utf-8")
     if os.name=="posix": manifest.chmod(0o600)
     return {"PATH":os.environ.get("PATH",""),"RF983_REQUIRE_MEDIA_RIGHTS":"1", "RF983_REQUIRE_CONTENT_GOVERNANCE":"1",
             "RF983_REQUIRE_MEDIA_PROBE":"1",
             "RF983_MEDIA_RIGHTS_REGISTRY":str(registry),"RF983_MEDIA_RIGHTS_TERRITORY":"IN",
-            "RF983_CONTENT_EVIDENCE_ROOT":str(evidence),
+            "RF983_MEDIA_RIGHTS_EVIDENCE_ROOT":str(rights_evidence),
+            "RF983_CONTENT_EVIDENCE_ROOT":str(c_evidence),
             "RF983_SOURCE_PERMISSIONS_MANIFEST":"source-permissions.json"}
 
 
@@ -58,6 +62,41 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             *valid["checks"][:-1], {"name": "public_audio_decode", "ok": False}]}))
         self.assertFalse(_valid_go_report({**valid, "checks": [
             *valid["checks"][:-1], {"name": "unexpected_check", "ok": True}]}))
+
+    def test_release_requires_private_rights_evidence_root(self):
+        with tempfile.TemporaryDirectory() as root:
+            media=Path(root)/"media"; media.mkdir()
+            env=_release_env(root)
+            env.pop("RF983_MEDIA_RIGHTS_EVIDENCE_ROOT")
+            with self.assertRaisesRegex(ValueError,"RF983_MEDIA_RIGHTS_EVIDENCE_ROOT"):
+                run_release_checks(stream_url="https://radio.rf983.in/stream",
+                    media_root=media,output_dir=Path(root)/"out",env=env)
+
+    def test_release_requires_owner_only_rights_evidence_root(self):
+        if os.name!="posix":
+            self.skipTest("POSIX permission bits")
+        with tempfile.TemporaryDirectory() as root:
+            media=Path(root)/"media"; media.mkdir()
+            env=_release_env(root)
+            Path(env["RF983_MEDIA_RIGHTS_EVIDENCE_ROOT"]).chmod(0o755)
+            with self.assertRaisesRegex(PermissionError,"owner-only"):
+                run_release_checks(stream_url="https://radio.rf983.in/stream",
+                    media_root=media,output_dir=Path(root)/"out",env=env)
+
+    def test_release_rejects_symlinked_rights_evidence_root(self):
+        with tempfile.TemporaryDirectory() as root:
+            media=Path(root)/"media"; media.mkdir()
+            env=_release_env(root)
+            actual=Path(env["RF983_MEDIA_RIGHTS_EVIDENCE_ROOT"])
+            linked=Path(root)/"linked-rights-evidence"
+            try:
+                linked.symlink_to(actual,target_is_directory=True)
+            except (OSError,NotImplementedError):
+                self.skipTest("directory symlinks are unavailable")
+            env["RF983_MEDIA_RIGHTS_EVIDENCE_ROOT"]=str(linked)
+            with self.assertRaisesRegex(PermissionError,"symbolic links"):
+                run_release_checks(stream_url="https://radio.rf983.in/stream",
+                    media_root=media,output_dir=Path(root)/"out",env=env)
 
     def test_release_requires_protected_part5_content_evidence_root(self):
         with tempfile.TemporaryDirectory() as root:
@@ -204,6 +243,10 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                         "schema_version":3,"decision":"NO_GO","ok":False,
                         "checks":[{"name":"broadcast_rights_clearance","ok":False}]})
                     return 1
+                if name=="rights_evidence_audit.py":
+                    stdout.write(json.dumps({"schema_version":1,"ok":True,
+                        "summary":{"passed":0,"failed":0,"total":0},"checks":[]}))
+                    return 0
                 flag="--json-out" if "--json-out" in command else "--report"
                 _write_json(Path(command[command.index(flag)+1]),{"ok":True}); return 0
             with patch("release_evidence_runner._run",side_effect=fake):
@@ -287,6 +330,10 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                             "part5_catalogue_preflight", "content_evidence_provenance",
                             "rights_news_expiry_watch")}}))
                     return 0
+                if name == "rights_evidence_audit.py":
+                    stdout.write(json.dumps({"schema_version":1,"ok":True,
+                        "summary":{"passed":1,"failed":0,"total":1},
+                        "checks":[{"ok":True,"code":"verified"}]})); return 0
                 if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 0
                 if name == "content_governance_preflight.py":
@@ -314,8 +361,8 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
             with patch("release_evidence_runner._run", side_effect=fake) as call:
                 result = run_release_checks(stream_url="https://radio.rf983.in/stream", media_root=media,
                     output_dir=output, audio_seconds=3600, env=_release_env(root))
-            self.assertTrue(result["ok"]); self.assertEqual(call.call_count, 10)
-            self.assertEqual(len(result["steps"]), 9)
+            self.assertTrue(result["ok"]); self.assertEqual(call.call_count, 11)
+            self.assertEqual(len(result["steps"]), 10)
             self.assertTrue(Path(result["decision_report"]).is_file())
             manifest = json.loads(Path(result["integrity_manifest"]).read_text())
             self.assertEqual(manifest["decision"], "GO")
@@ -350,6 +397,10 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                             "part5_catalogue_preflight", "content_evidence_provenance",
                             "rights_news_expiry_watch")}}))
                     return 0
+                if name == "rights_evidence_audit.py":
+                    stdout.write(json.dumps({"schema_version":1,"ok":True,
+                        "summary":{"passed":1,"failed":0,"total":1},
+                        "checks":[{"ok":True,"code":"verified"}]})); return 0
                 if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 0
                 if name == "content_governance_preflight.py":
@@ -392,6 +443,10 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                             "part5_catalogue_preflight", "content_evidence_provenance",
                             "rights_news_expiry_watch")}}))
                     return 0
+                if name == "rights_evidence_audit.py":
+                    stdout.write(json.dumps({"schema_version":1,"ok":True,
+                        "summary":{"passed":1,"failed":0,"total":1},
+                        "checks":[{"ok":True,"code":"verified"}]})); return 0
                 if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 0
                 if name == "content_governance_preflight.py":
@@ -432,6 +487,10 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                             "part5_catalogue_preflight", "content_evidence_provenance",
                             "rights_news_expiry_watch")}}))
                     return 0
+                if name == "rights_evidence_audit.py":
+                    stdout.write(json.dumps({"schema_version":1,"ok":True,
+                        "summary":{"passed":1,"failed":0,"total":1},
+                        "checks":[{"ok":True,"code":"verified"}]})); return 0
                 if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 0
                 if name == "content_governance_preflight.py":
@@ -462,6 +521,10 @@ class ReleaseEvidenceRunnerTests(unittest.TestCase):
                             "part5_catalogue_preflight", "content_evidence_provenance",
                             "rights_news_expiry_watch")}}))
                     return 0
+                if name == "rights_evidence_audit.py":
+                    stdout.write(json.dumps({"schema_version":1,"ok":True,
+                        "summary":{"passed":1,"failed":0,"total":1},
+                        "checks":[{"ok":True,"code":"verified"}]})); return 0
                 if name == "host_acceptance.py":
                     stdout.write(json.dumps({"ok": True, "checks": []})); return 1
                 if name == "content_governance_preflight.py":
