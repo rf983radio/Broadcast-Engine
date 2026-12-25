@@ -59,6 +59,18 @@ class ProjectCoordinationTests(unittest.TestCase):
             "part-8": "Integration, Operational Release Gates & Launch",
         })
 
+    def test_dependency_map_matches_current_workstream_contract(self):
+        self.assertEqual(DEPENDENCIES, {
+            "part-1": (),
+            "part-2": ("part-1", "part-4"),
+            "part-3": ("part-1", "part-5"),
+            "part-4": ("part-1", "part-3", "part-5", "part-6"),
+            "part-5": ("part-1",),
+            "part-6": ("part-3", "part-5"),
+            "part-7": ("part-1", "part-2", "part-3", "part-4", "part-5", "part-6"),
+            "part-8": ("part-1", "part-2", "part-3", "part-4", "part-5", "part-6", "part-7"),
+        })
+
     def test_current_dependency_map_is_acyclic(self):
         visiting = set()
         visited = set()
