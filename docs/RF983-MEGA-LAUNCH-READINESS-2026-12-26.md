@@ -410,3 +410,15 @@ This addendum supersedes all earlier PR #446/#454 candidate-selection statements
 PR #446's repository tests validate the combined software/test tree, not the production station. HMAC sealing protects evidence integrity but does not prove the underlying evidence is true. Rights-document SHA-256 checks prove byte integrity, not licence validity or territorial/scope coverage. The five-role authorization validator checks distinct approver labels but does not cryptographically authenticate people; the owner must independently verify identities and authority. The 24-hour multilingual rehearsal is synthetic scheduler coverage, not a live 24-hour broadcast. DNS preflight and endpoint fingerprints do not pin the eventual socket destination or prove the stream's actual audio/capacity.
 
 **Production decision remains NO-GO.** Only GitHub is confirmed as available RF983 infrastructure. No RF983-controlled production host, deployed website, real public stream/API endpoint, production DNS/TLS, licensed production media, approved Malayalam news source/bulletins, public listener audio result, 24-hour live soak, independent production restore, real-browser/device acceptance or final human GO has been verified. PR #446 and PR #52 remain unmerged review candidates. No deployment, schedule activation, service start or broadcast has been performed.
+
+
+## 25 December 2026 — exact-head completion correction (latest)
+
+This entry supersedes the immediately preceding candidate SHAs where they differ:
+
+- **PR #446** latest head is now `a663271c9cd9c64a242bce94c5275362bdb531e4`, with 68 changed files (the added file is the consolidated release-candidate scope document). It is 80 commits ahead and zero behind current `main` `3eb8ade3e6afa945228c1164ce8119cb5f9db546`, and remains open, unmerged and mergeable. Its exact-head workflow **#51745584744 passed all eight jobs**: Python 3.10–3.13 and RF983 Cloud 3.10–3.13.
+- **PR #454** latest head is `84427c065a2292381f97774e05bdc6075747c7b1`; its exact-head workflow **#51745510119 passed all eight jobs**. It remains five commits behind and diverged from current `main`, so #446 remains the preferred current-main candidate. Both are alternatives; do not merge both.
+- **Website PR #52** remains at `76c1a1efefc5a7bf8165f03433733a047807c2a5`; combined static-contract workflow #51742935584 passed. It is 9 commits ahead and zero behind website `main`, open and unmerged.
+- **This report PR #435** head `3792f0b54ce1cb28096df2afefa3380e460f0d28` passed all eight Python/Cloud jobs in workflow **#51745541523**.
+
+The current-main code candidate and website candidate still require owner review and explicit merge authorization. All CI evidence above is repository-only. Production remains **NO-GO** until an RF983-controlled always-on host, deployed website and public stream/API, DNS/TLS, real licensed media and approved Malayalam news, live listener decode, 24-hour production soak, independent restore, real-device acceptance and human GO are verified. No merge, deployment, schedule activation or broadcast was performed.
