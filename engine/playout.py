@@ -528,6 +528,9 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
             started_recorded = False
             decoder_output_bytes = 0
             preempted = False
+            # Check for a newly due Malayalam bulletin while an intro is playing.
+            # Songs and other programme media remain uninterrupted until EOF.
+            last_news_preemption_check = time.monotonic()
             decoder_stalled = False
             decoder_pcm_invalid = False
             artist = ""
@@ -605,6 +608,23 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                         print(f"Skipping current item {decision.item_id} on operator command", file=sys.stderr)
                         _terminate(decoder)
                         break
+                    # A bulletin that becomes due during an intro takes priority.
+                    # Poll at a bounded cadence; never pre-empt music/news/programmes.
+                    now_monotonic = time.monotonic()
+                    if (decision.kind == "intro"
+                            and now_monotonic - last_news_preemption_check >= 1.0):
+                        last_news_preemption_check = now_monotonic
+                        due_items = store.due_items(
+                            __import__("datetime").datetime.now().astimezone()
+                        )
+                        if should_preempt_for_news(decision, due_items):
+                            preempted = True
+                            print(
+                                f"Pre-empting intro {decision.item_id}: Malayalam news is due",
+                                file=sys.stderr,
+                            )
+                            _terminate(decoder)
+                            break
                     encoder_timeout = float(os.environ.get(
                         "RF983_ENCODER_STALL_TIMEOUT_SECONDS", "30"
                     ))
