@@ -543,3 +543,11 @@ The following are still not verified:
 **Decision: NO-GO for live public broadcasting at this snapshot.** The 26 December night remains the target, not permission to waive missing infrastructure, content rights, live acceptance or human approval. Green main-branch CI proves the tested repository tree; it does not establish a live station.
 
 No Cloudflare resources were provisioned or changed. No production service was activated, no public stream endpoint was invented, and no broadcast was started.
+
+
+### Coordination-map correction
+
+- **PR #484** updates the master coordination document and `ops/project_coordination.py` to the current owner-assigned Part 1–8 split (Cloudflare/infrastructure; website; music library; broadcast engine; Malayalam newsroom; scheduling; security/state hardening; integration/release gates).
+- The coordination validator now uses an acyclic integration dependency map and schema version 2. Legacy v1 status snapshots are rejected rather than silently reinterpreted under the new ownership numbering.
+- Exact PR head `1a8a3b7882e636fe2ccdfc211dea1e1d76b93e59`; workflow **#51838590262** completed successfully with all eight Python/Cloud jobs passing. PR #484 remains open and unmerged pending review.
+- Additional duplicate report/document candidates #478, #479, #481 and #482 were closed without merging in favour of the canonical report PR #480 and schedule-document PR #477. Redundant README PR #483 was closed because it repeated the same FFmpeg test paragraph. No unique implementation was discarded.
