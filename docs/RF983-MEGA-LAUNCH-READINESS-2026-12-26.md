@@ -462,3 +462,80 @@ Part 1 must also decide whether the GitHub Pages deployment is an approved tempo
 **NO-GO for live public broadcasting remains in force.** Green repository CI and a successful GitHub Pages deployment do not establish a production stream, licensed programme inventory, approved editorial operation, resilient hosting or owner authorization.
 
 No Part 8 action changed Cloudflare, DNS, hosting configuration, public stream/API configuration, station scheduling, production media, service activation or broadcast operation.
+
+
+---
+
+## 26 December 2026 — RF983-MEGA-DEV current all-parts snapshot
+
+**Target:** 26 December 2026 night (Asia/Kolkata).  
+**Engine main:** `aa7fd138561c29ba7f13c4f43c696d665a8cbcf5`.  
+**Website main:** `546b99790972c0fc463de16bc9c4c5f05a09822d`.
+
+This addendum supersedes earlier PR-status and infrastructure snapshots above wherever they differ.
+
+### Exact default-branch integration and CI
+
+- **Broadcast-Engine main** at `aa7fd138561c29ba7f13c4f43c696d665a8cbcf5`: push workflow **#51837823075** completed successfully, all eight jobs passed (Python 3.10–3.13 and Cloud 3.10–3.13).
+- **RF983-Radio main** at `546b99790972c0fc463de16bc9c4c5f05a09822d`: website checks workflow **#51837471144** passed; Pages build/deployment workflow **#51837469738** completed successfully.
+- Website PR **#53** (playback error visibility and bilingual recovery messages) is merged; its PR workflow **#51836200044** passed.
+- Engine PR **#460** (structured Malayalam newsroom workflow and intake schema) is merged; workflow **#51836296375** passed.
+- Engine PR **#461** (fixed-clock schedule and intro-only news pre-emption) is merged; workflow **#51836590622** passed.
+- Engine PR **#464** (Malayalam-first language rotation, album metadata migration and large-playlist support) is merged; workflow **#51837006805** passed.
+- Engine PR **#466** (state persistence hardening against symlink/hard-link attacks and query-string log leakage) is merged; workflow **#51836787470** passed.
+- Engine PR **#469** (real local FFmpeg continuous-output integration test and CI installation) is merged; workflow **#51837592085** passed. The test decodes generated WAV fixtures, sends both through one persistent local MP3 encoder, and decodes the resulting local file. It does not test an Icecast source or a public listener.
+- Duplicate/stale candidates were closed without merging: #465 (superseded Part 4 candidate), #467 (superseded schedule-document candidate), #470 (stale all-parts branch behind main with duplicate changes), and duplicate schedule-document candidates #475 and #476. No production action was taken.
+- **PR #477** is the selected remaining documentation correction for issue #462. Its exact head is `cad0643bb2c42bad0d0deebc233e05056d06fe58`; workflow **#51837902827** was still running at this snapshot (seven of eight jobs had passed; Python 3.10 remained in progress). Do not call it fully green until that last job completes. It remains open and unmerged pending review.
+
+### Cloudflare / Part 1 account inspection (read-only)
+
+The connected Cloudflare session exposes one account. Read-only inspection found:
+- zero Worker scripts;
+- zero Cloudflare Pages projects;
+- zero DNS zones;
+- no configured `workers.dev` subdomain;
+- R2 bucket listing returned HTTP 403 with Cloudflare error 10042, instructing that R2 must first be enabled in the dashboard; no R2 bucket was available to inspect.
+
+No Cloudflare resources were created, enabled, paid for, deployed, or modified. This is an account/resource inspection only. Part 1 therefore has no confirmed RF983 production hosting, storage or DNS resources available for the launch.
+
+### Part-by-part current assessment
+
+| Part | Current verified position | Remaining acceptance |
+|---|---|---|
+| 1 — Cloud / infrastructure | Cloudflare account connected; no Workers, Pages projects, DNS zones, workers.dev subdomain or accessible R2 buckets found. | Owner-approved hosting model, RF983-controlled always-on host, storage, DNS/TLS and real deployment interfaces. |
+| 2 — Website / listener experience | Website PR #53 merged; current website checks and Pages deployment succeeded. One listener player remains the intended design. | Owner decision on GitHub Pages versus self-hosted-only policy; actual stream and API endpoints; real browser/device audio acceptance. |
+| 3 — Music catalogue / rotation | Malayalam-first default language weighting and persistent history are integrated; legacy album metadata migrates; large playlists are supported. | Actual populated production catalogue, full decode/integrity audit, per-asset rights and approved media root. |
+| 4 — Continuous audio playout | Persistent encoder/decoder path is integrated; intro-only news pre-emption is in main; local FFmpeg multi-track integration CI is merged. | Real Icecast handshake, independent listener decode, wall-clock track-boundary/gapless measurement, network/host recovery rehearsal, sustained production soak. Crossfade and loudness normalization are not implemented. |
+| 5 — Newsroom / governance | Structured Malayalam newsroom intake workflow and schema are integrated. Runtime governance remains fail-closed. | Actual source permissions, verified facts, approved Malayalam scripts/audio, independent audio review and release records. The workflow does not fetch news or provide configured TTS. |
+| 6 — Station scheduling / media operations | Fixed Asia/Kolkata schedule and intro/news priority are integrated and CI-tested. | Actual enabled catalogue and rights evidence; target-host rehearsal of :00/:30 news, quarter-hour intros and song-safe transitions. |
+| 7 — State / newsroom evidence | Newsroom records, evidence schema and cross-part schedule contracts are present. | Real newsroom operation, private evidence retention, approved bulletins and live hand-off validation. |
+| 8 — Security / operations | Legacy state file protections, atomic writes, symlink/hard-link rejection and query-string log redaction are merged and CI-tested. | Production host hardening, independent backup/restore, real recovery rehearsal, monitoring/alert destination and human release sign-off. |
+
+### Current website and release-owner decisions
+
+The checked-in `config.js` on website main still has both `streamUrl: ""` and `apiBaseUrl: ""`. The website deployment at [https://rf983radio.github.io/RF983-Radio/](https://rf983radio.github.io/RF983-Radio/) is therefore a website deployment only, not a configured live radio stream.
+
+Website issue **#54** remains open: the release owner must decide whether GitHub Pages is an explicitly approved temporary preview or conflicts with the self-hosted-only publication policy. No Pages settings or deployment configuration were changed during this inspection.
+
+Engine issue **#462** records the owner-approved station policy: news at :00/:30 for 600 seconds; intro at :00/:15/:30/:45; eligible news before intro; news never truncates a song or another bulletin; newly due news may pre-empt only an intro. PR #477 is the selected documentation correction. The issue remains open for target-host acceptance.
+
+Engine issue **#463** remains open: no production multilingual music catalogue, enabled-asset inventory/hashes, full-catalogue decode preflight or complete per-asset rights evidence has been supplied.
+
+### Production blockers and release decision
+
+The following are still not verified:
+- RF983-controlled always-on production host and service supervisor;
+- approved storage and actual production media root;
+- public Icecast source, listener-facing stream URL and API endpoint;
+- production DNS/TLS and approved hosting/publication model;
+- real, rights-cleared multilingual music inventory;
+- approved Malayalam news sources, scripts and final ten-minute bulletin audio;
+- actual source, music and intro permissions for the relevant territories/platforms/term;
+- independent listener-side decoding of the real public stream;
+- 24-hour live stream soak, reboot/recovery and listener-capacity evidence;
+- backup and restore to an independent destination;
+- final owner/operator GO authorization.
+
+**Decision: NO-GO for live public broadcasting at this snapshot.** The 26 December night remains the target, not permission to waive missing infrastructure, content rights, live acceptance or human approval. Green main-branch CI proves the tested repository tree; it does not establish a live station.
+
+No Cloudflare resources were provisioned or changed. No production service was activated, no public stream endpoint was invented, and no broadcast was started.
