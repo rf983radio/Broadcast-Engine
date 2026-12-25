@@ -434,7 +434,8 @@ This section supersedes earlier PR-status and deployment snapshots in this docum
 
 - Website PR #53 (playback error visibility and bilingual recovery message) is merged. Current website main: `546b99790972c0fc463de16bc9c4c5f05a09822d`.
 - Engine PR #460 (structured Malayalam newsroom workflow) is merged.
-- Engine PR #464 (Malayalam-first multilingual rotation, persistent language history and backward-compatible album metadata) is merged. Current engine main: `f8a35ff109de8b443eae8ecd477518d641dd8083`.
+- Engine PR #464 (Malayalam-first multilingual rotation, persistent language history and backward-compatible album metadata) is merged.
+- Engine PR #466 (legacy-state persistence security hardening, symlink/hard-link protections and access-log query-secret redaction) is merged. Current engine main at this follow-up: `d493c8c50de7c8de3632b76d407faabbb92e73e6`.
 - Engine main push run #51837450577 passed all eight Python/Cloud jobs.
 - Website static-contract run #51837471144 passed.
 - Website Pages build/deploy run #51837469738 completed successfully and reports `https://rf983radio.github.io/RF983-Radio/`. This was an automatic Pages deployment after the main-branch update; it is not proof of owner approval or production-station readiness.
