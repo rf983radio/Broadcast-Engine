@@ -186,14 +186,3 @@ These are independent candidate-branch CI results, not one end-to-end test on a 
 No PR was merged in this refresh. No production host, public stream/API endpoint, production media store, live DNS/TLS deployment, rights-cleared music library, approved Malayalam news operation, external listener decode, 24-hour production soak or independent production restore has been verified. No station schedule was activated and no broadcast was started.
 
 **Decision: NO-GO for the 26 December night live launch** until the controlled host, real public endpoints, content rights and editorial approvals, real-browser listener acceptance, independent backup/restore, sustained live tests and human owner authorization are all evidenced.
-
-
-## 25 December 2026 — combined release-candidate update
-
-- PR #442, `integrate/newsroom-plus-unified-release-gate-20261225`, combines the Part 7 newsroom acceptance and release-audit implementation from #440 with the FIFO-safe unified Part 7/Part 8 gate from #441. The combined candidate changes twelve files across the gate, sealing, newsroom report, acceptance tests and documentation. Its exact head `0ca3e75a90b138ced1fbf00fe6e5d1bdc48e7db1` has a fresh eight-job Python/Cloud workflow #51742383252 in progress. No result is claimed until all eight jobs complete successfully.
-- The source candidates #440 (workflow #51584852305) and #441 (workflow #51585109190) each passed their own eight-job matrices. These separate runs do not replace #442's combined-head validation.
-- Backup restore PR #439 current head `202c6d8adf831a05bfd81687012114a2f0a0c14d` passed all eight jobs in #51584937685.
-- Documentation PR #435 current head `5aa10e93a3127a3aa09f22f70816116525289414` passed all eight jobs in #51585242481.
-- Website PR #49 reconnect jitter passed #51526203252; #50 release-asset/CI inventory integrity passed #51558554490; #51 ON AIR evidence freshness passed #51559117860. These are separate website candidates and all remain open/unmerged at this snapshot; no combined website-head test has been run.
-
-**Integration status:** the cross-component candidate is now assembled, but its own CI is still running. PR #442 is open and unmerged. No production host, public stream endpoint, real licensed media/news source approvals, live listener decode, production 24-hour soak, independent production restore, or final human GO has been evidenced. The launch decision remains **NO-GO**.
