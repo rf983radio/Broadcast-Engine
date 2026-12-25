@@ -501,7 +501,7 @@ class FFmpegContinuousOutputIntegrationTests(unittest.TestCase):
             output.setframerate(sample_rate)
             output.writeframes(bytes(samples))
 
-    def test_two_real_media_items_share_one_mp3_encoder_without_silent_boundary(self):
+    def test_two_real_media_items_share_one_mp3_encoder_without_pcm_silence(self):
         import math
         import struct
         import subprocess
@@ -581,7 +581,7 @@ class FFmpegContinuousOutputIntegrationTests(unittest.TestCase):
                 rms = math.sqrt(sum(value * value for value in window) / len(window))
                 levels.append(rms)
             self.assertGreaterEqual(len(levels), 8)
-            self.assertGreater(min(levels), 1000.0, "unexpected silent gap in continuous MP3 output")
+            self.assertGreater(min(levels), 1000.0, "unexpected silent PCM window in encoded output")
 
 
 if __name__ == "__main__":
