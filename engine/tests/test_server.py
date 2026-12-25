@@ -1,4 +1,6 @@
 import json
+from contextlib import redirect_stderr
+from io import StringIO
 import os
 import stat
 import sys
@@ -517,6 +519,20 @@ class EngineApiTests(unittest.TestCase):
         self.assertFalse(any(x["type"] == "overlapping_news_bulletins" for x in report["conflicts"]))
         self.assertTrue(report["notices"])
         self.assertNotIn("fixture.mp3", json.dumps(report))
+
+
+
+    def test_request_logging_redacts_query_string_values(self):
+        captured = StringIO()
+        with redirect_stderr(captured):
+            status, _payload = self.request(
+                "/api/v2/monitor/status?access_token=do-not-log-this-value"
+            )
+        self.assertEqual(status, 200)
+        output = captured.getvalue()
+        self.assertIn("/api/v2/monitor/status", output)
+        self.assertNotIn("do-not-log-this-value", output)
+        self.assertNotIn("access_token=", output)
 
 
     def test_state_loader_rejects_symlinked_state_file(self):
