@@ -1,5 +1,8 @@
 import json
+from contextlib import redirect_stderr
+from io import StringIO
 import os
+import stat
 import sys
 import tempfile
 import threading
@@ -516,6 +519,94 @@ class EngineApiTests(unittest.TestCase):
         self.assertFalse(any(x["type"] == "overlapping_news_bulletins" for x in report["conflicts"]))
         self.assertTrue(report["notices"])
         self.assertNotIn("fixture.mp3", json.dumps(report))
+
+
+
+    def test_request_logging_redacts_query_string_values(self):
+        captured = StringIO()
+        with redirect_stderr(captured):
+            status, _payload = self.request(
+                "/api/v2/monitor/status?access_token=do-not-log-this-value"
+            )
+        self.assertEqual(status, 200)
+        output = captured.getvalue()
+        self.assertIn("/api/v2/monitor/status", output)
+        self.assertNotIn("do-not-log-this-value", output)
+        self.assertNotIn("access_token=", output)
+
+
+    def test_state_loader_rejects_symlinked_state_file(self):
+        with tempfile.TemporaryDirectory() as root:
+            base = Path(root)
+            data_dir = base / "data"
+            data_dir.mkdir(mode=0o700)
+            outside = base / "outside.json"
+            outside.write_text(json.dumps({"operator_token": "must-not-be-read"}), encoding="utf-8")
+            state_file = data_dir / "state.json"
+            state_file.symlink_to(outside)
+            previous_dir, previous_file = self.server_module.DATA_DIR, self.server_module.DATA_FILE
+            self.server_module.DATA_DIR, self.server_module.DATA_FILE = data_dir, state_file
+            try:
+                with self.assertRaisesRegex(RuntimeError, "Cannot load broadcast state"):
+                    self.server_module._load_state()
+            finally:
+                self.server_module.DATA_DIR, self.server_module.DATA_FILE = previous_dir, previous_file
+            self.assertTrue(state_file.is_symlink())
+            self.assertIn("must-not-be-read", outside.read_text(encoding="utf-8"))
+
+    def test_state_writer_replaces_destination_symlink_without_following_it(self):
+        with tempfile.TemporaryDirectory() as root:
+            base = Path(root)
+            data_dir = base / "data"
+            data_dir.mkdir(mode=0o700)
+            outside = base / "outside.json"
+            outside.write_text('{"preserve":true}', encoding="utf-8")
+            state_file = data_dir / "state.json"
+            state_file.symlink_to(outside)
+            previous_dir, previous_file = self.server_module.DATA_DIR, self.server_module.DATA_FILE
+            self.server_module.DATA_DIR, self.server_module.DATA_FILE = data_dir, state_file
+            try:
+                self.server_module._save_state({"safe": True})
+            finally:
+                self.server_module.DATA_DIR, self.server_module.DATA_FILE = previous_dir, previous_file
+            self.assertFalse(state_file.is_symlink())
+            self.assertEqual(json.loads(state_file.read_text(encoding="utf-8")), {"safe": True})
+            self.assertEqual(outside.read_text(encoding="utf-8"), '{"preserve":true}')
+            self.assertEqual(stat.S_IMODE(state_file.stat().st_mode), 0o600)
+
+    def test_state_writer_rejects_symlinked_data_directory(self):
+        with tempfile.TemporaryDirectory() as root:
+            base = Path(root)
+            real_dir = base / "real"
+            real_dir.mkdir(mode=0o700)
+            linked_dir = base / "linked"
+            linked_dir.symlink_to(real_dir, target_is_directory=True)
+            previous_dir, previous_file = self.server_module.DATA_DIR, self.server_module.DATA_FILE
+            self.server_module.DATA_DIR, self.server_module.DATA_FILE = linked_dir, linked_dir / "state.json"
+            try:
+                with self.assertRaises(OSError):
+                    self.server_module._save_state({"safe": True})
+            finally:
+                self.server_module.DATA_DIR, self.server_module.DATA_FILE = previous_dir, previous_file
+            self.assertFalse((real_dir / "state.json").exists())
+
+    def test_state_loader_rejects_hard_linked_state_file(self):
+        with tempfile.TemporaryDirectory() as root:
+            base = Path(root)
+            data_dir = base / "data"
+            data_dir.mkdir(mode=0o700)
+            state_file = data_dir / "state.json"
+            state_file.write_text(json.dumps({"safe": True}), encoding="utf-8")
+            alias = base / "alias.json"
+            os.link(state_file, alias)
+            previous_dir, previous_file = self.server_module.DATA_DIR, self.server_module.DATA_FILE
+            self.server_module.DATA_DIR, self.server_module.DATA_FILE = data_dir, state_file
+            try:
+                with self.assertRaisesRegex(RuntimeError, "Cannot load broadcast state"):
+                    self.server_module._load_state()
+            finally:
+                self.server_module.DATA_DIR, self.server_module.DATA_FILE = previous_dir, previous_file
+
 
 if __name__ == "__main__":
     unittest.main()
