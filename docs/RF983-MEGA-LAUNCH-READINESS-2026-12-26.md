@@ -326,3 +326,16 @@ The source PRs used by #453 each had a passing recorded 8-job CI on their checke
 The code now includes a bounded public audio decode probe, but it has not been run against an actual configured RF983 public stream endpoint. No production DNS/TLS/host, licensed music catalogue, real editorial permissions, external listener decode, 24-hour live soak, independent off-host restore, monitoring/alert destination or final human GO has been verified.
 
 **Decision remains NO-GO for live public broadcasting.** These PRs are unmerged review candidates. No merge to `main`, deployment, schedule activation or broadcast has been performed. A human owner must review the complete candidate diff and explicitly authorize any merge or production action.
+
+
+## 25 December 2026 — extended candidate exact-head CI completion
+
+The previous entry listed PR #453's CI as queued. This update supersedes that status:
+
+- **PR #453** exact head `a07f3bd5ff49bbdd8d82726f7f5cb7da0ae07a24`: workflow #51744186988 completed with all eight Python/Cloud jobs successful. This validates the combined newsroom, Part 7/8 evidence gates, backup restore, listener DNS checks, bounded FFmpeg audio decode probe, Cloud HTTPS downgrade protection, media symlink rejection and media mutation detection in one repository CI matrix.
+- **PR #452** exact head `45bb86789ebb75fc3d9645f9c02b2b38535e2dbf`: workflow #51744030813 passed 8/8.
+- **PR #451** exact head `bb410db7daa1f4a6dea66652206acd6e2cfb0092`: workflow #51743824847 passed 8/8.
+
+PR #453 is the broadest combined candidate from this development pass and remains open/unmerged. Its green CI is repository test evidence only. It does not prove production DNS/TLS, actual public stream audio, rights-cleared media, approved live news, a 24-hour soak, independent off-host recovery or human authorization.
+
+**Production decision remains NO-GO.** No merge to `main`, deployment, schedule activation or broadcast was performed. The extended candidate requires human code review and separate real-host acceptance before any production decision.
