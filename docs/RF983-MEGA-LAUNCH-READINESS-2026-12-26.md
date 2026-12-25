@@ -1,7 +1,13 @@
 # RF983 RADIO — Mega Development Launch Readiness Report
 
 **Target:** 26 December 2026, night (Asia/Kolkata)  
-**Snapshot:** 25 December 2026, 12:18 IST — PR #441 exact head `79bfe51e3dc88d373575862fc898ddfb43128d52` passed all eight Python/Cloud jobs in workflow #51585109190; PR #439 head `202c6d8adf831a05bfd81687012114a2f0a0c14d` passed all eight jobs in #51584937685; PR #435 report head `5aa10e93a3127a3aa09f22f70816116525289414` passed all eight jobs in #51585242481; website PR #49/#50/#51 latest checked heads passed workflows #51526203252/#51558554490/#51559117860 respectively. Main push workflow #51742296330 is still running and is not yet a pass.
+**Snapshot:** 25 December 2026 — broad all-parts candidate PR #447 head `5c62cb818a3dace81e9a8538de5bcd3d236282e1` is undergoing its exact combined workflow #51742943118 (not yet complete); source newsroom/gate PR #442 passed all eight jobs in #51742383252; source backup/listener PR #444 passed all eight jobs in #51742459493; backup restore PR #439 latest head `24ac37d335b35271acace838b8d1342cc8c7d38d` passed all eight jobs in #51742510775; FIFO/security PR #438 latest head `c51a2d540b4eb9d2eabe855fa3e1cc07f100a207` passed all eight jobs in #51742484776; narrower Part 7/8 gate PR #445 head `f7591beaec7f7a0b751b9b447637046c8049af47` passed all eight jobs in #51742565968; newsroom consolidation PR #440 passed all eight jobs in #51584852305; website PRs #49 and #51 passed their respective static-contract workflows. All listed PR candidates remain unmerged; these are independent CI results, not proof of a live station.
+
+
+## 25 December integration update
+
+The broader review found that newsroom, Part 7/8 evidence, backup restore and listener-DNS work had been split across several parallel PRs. PR #447 combines the non-overlapping changes into one 18-file candidate based on the root-ancestor-hardened Part 7/8 gate. It also retains the HMAC key-outside-bundle and hard-link protections added during review. Its own full CI run is mandatory; green source-PR workflows are not a substitute. PRs #440–#445 and source PRs #438–#444 remain open unless explicitly merged by the repository owner. Do not merge overlapping candidates independently alongside #447.
+
 **Repositories:** `rf983radio/Broadcast-Engine`, `rf983radio/RF983-Radio`  
 **Scope:** all project parts, repository integration, security, CI evidence and launch decision.
 
