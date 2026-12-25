@@ -300,3 +300,29 @@ The integration candidates remain unmerged. No production host, public stream/AP
 - **Engine PR #446** latest head `eef85d8e4451e3ae4fbcf2ce6f9b07419924b82d`: all eight jobs passed in workflow #51743992356 (Python 3.10–3.13 and Cloud 3.10–3.13). The current-main comparison is 79 commits ahead, zero behind; 67 files changed. The passing head includes atomic no-follow newsroom report output, endpoint identity binding, and dot-dot evidence-root rejection.
 - **Website PR #52** exact head `76c1a1efefc5a7bf8165f03433733a047807c2a5`: combined static-contract workflow #51742935584 passed.
 - PR #446 and PR #52 remain open and unmerged. No production infrastructure, public stream, rights-cleared media, external listener decode, 24-hour production soak, independent production restore or human GO has been verified. The production decision remains **NO-GO**.
+
+
+## 25 December 2026 — extended full-parts candidate refresh
+
+This section supersedes earlier candidate status snapshots where they conflict. CI results are exact-head repository checks, not production acceptance.
+
+### Combined candidate progression
+
+- **PR #451 — newsroom + Part 7/8 + backup/listener security:** exact head `bb410db7daa1f4a6dea66652206acd6e2cfb0092`; workflow #51743824847 completed successfully, all 8 Python/Cloud jobs passed. The PR remains open and unmerged.
+- **PR #452 — PR #451 plus bounded public listener audio-decode probe:** exact head `45bb86789ebb75fc3d9645f9c02b2b38535e2dbf`; workflow #51744030813 completed successfully, all 8 jobs passed. The new probe uses a bounded in-memory HTTPS sample and local FFmpeg, with mocked CI tests. It is not a whole-stream or capacity certification.
+- **PR #453 — extended full-parts security candidate:** exact head `a07f3bd5ff49bbdd8d82726f7f5cb7da0ae07a24`; workflow #51744186988 has been created and was queued at this snapshot. It combines #452 with the following changes; do not claim this extended tree passed until its own eight-job run completes:
+  - PR #419: reject HTTPS-to-HTTP downgrade redirects in Cloud readiness checks.
+  - PR #426: reject symlinked media roots/files and non-regular paths in media audit.
+  - PR #428: detect media identity/size/timestamp changes during catalogue decode and hashing; changed media fails closed and receives no trusted digest.
+- **PR #444** remains a tested source candidate; exact head #444 workflow #51742459493 passed 8/8.
+- **PR #435** is the readiness report PR; its earlier candidate head has its own CI and this appended report revision requires a fresh documentation workflow.
+
+### Source hardening CI
+
+The source PRs used by #453 each had a passing recorded 8-job CI on their checked heads: #419 workflow #51525066105, #426 workflow #51525321717, #428 workflow #51525563242, and #427 workflow #51525677935. The combined #453 workflow is still the required acceptance check for the complete tree.
+
+### Current production boundary
+
+The code now includes a bounded public audio decode probe, but it has not been run against an actual configured RF983 public stream endpoint. No production DNS/TLS/host, licensed music catalogue, real editorial permissions, external listener decode, 24-hour live soak, independent off-host restore, monitoring/alert destination or final human GO has been verified.
+
+**Decision remains NO-GO for live public broadcasting.** These PRs are unmerged review candidates. No merge to `main`, deployment, schedule activation or broadcast has been performed. A human owner must review the complete candidate diff and explicitly authorize any merge or production action.
