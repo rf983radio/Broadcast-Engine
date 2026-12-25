@@ -79,7 +79,7 @@ class LaunchGateTests(unittest.TestCase):
         except OSError as exc:
             self.skipTest(f"symlink creation unavailable: {exc}")
         self.by_id["ci"]["evidence_file"] = alias.name
-        self.assertIn("ci:evidence_file_not_found", self.evaluate()["blockers"])
+        self.assertIn("ci:evidence_file_unsafe_or_unreadable", self.evaluate()["blockers"])
 
     def test_symlinked_evidence_directory_is_no_go(self):
         real_dir = self.root / "real"
