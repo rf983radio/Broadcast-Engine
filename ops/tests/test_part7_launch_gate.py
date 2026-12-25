@@ -93,7 +93,7 @@ class LaunchGateTests(unittest.TestCase):
             self.skipTest(f"symlink creation unavailable: {exc}")
         self.by_id["ci"]["evidence_file"] = "alias/ci.txt"
         self.by_id["ci"]["sha256"] = hashlib.sha256(target.read_bytes()).hexdigest()
-        self.assertIn("ci:evidence_file_not_found", self.evaluate()["blockers"])
+        self.assertIn("ci:evidence_file_unsafe_or_unreadable", self.evaluate()["blockers"])
 
     def test_editor_and_audio_reviewers_must_differ(self):
         self.by_id["audio_signoff"]["verified_by"] = self.by_id["editorial_signoff"]["verified_by"]

@@ -120,7 +120,7 @@ class EvidenceBundleSealTests(unittest.TestCase):
     def test_symlinked_evidence_root_is_rejected(self):
         link = self.base / "root-link"
         link.symlink_to(self.root, target_is_directory=True)
-        with self.assertRaisesRegex(ValueError, "non-symlink"):
+        with self.assertRaisesRegex(ValueError, "symlink or non-directory"):
             seal_bundle(str(link), str(self.key), ["host.json"], "evidence-seal.json")
 
     def test_group_accessible_evidence_root_is_rejected(self):
