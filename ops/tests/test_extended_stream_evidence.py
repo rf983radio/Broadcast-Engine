@@ -4,19 +4,21 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from extended_stream_evidence import validate_extended_evidence
+from stream_identity import endpoint_fingerprint
 
 NOW = datetime(2026, 12, 26, 18, 0, tzinfo=timezone.utc)
 
 
 def reports():
     stamp = (NOW - timedelta(minutes=5)).isoformat()
+    fingerprint = "a" * 64
     return (
-        {"generated_at": stamp, "ok": True, "duration_seconds": 86420,
+        {"generated_at": stamp, "endpoint_fingerprint": fingerprint, "ok": True, "duration_seconds": 86420,
          "connections": 1, "audio_decoded": False},
-        {"generated_at": stamp, "ok": True, "attempted_listeners": 5,
+        {"generated_at": stamp, "endpoint_fingerprint": fingerprint, "ok": True, "attempted_listeners": 5,
          "successful_listeners": 5, "failed_listeners": 0,
          "connections_opened": 5, "audio_decoded": False, "capacity_certified": False},
-        {"checked_at": stamp, "ok": True, "duration_requested_seconds": 86400,
+        {"checked_at": stamp, "endpoint_fingerprint": fingerprint, "ok": True, "duration_requested_seconds": 86400,
          "duration_decoded_seconds": 86400, "audio_decoded": True,
          "silence_checked": True, "max_silence_seconds": 0.2, "connections": 1})
 
@@ -26,6 +28,20 @@ class ExtendedStreamEvidenceTests(unittest.TestCase):
         result = validate_extended_evidence(*reports(), now=NOW)
         self.assertEqual(result["decision"], "GO")
         self.assertEqual(result["summary"], {"passed": 3, "failed": 0, "total": 3})
+
+    def test_mismatched_endpoint_fingerprints_fail_closed(self):
+        soak, listeners, audio = reports()
+        audio["endpoint_fingerprint"] = "b" * 64
+        with self.assertRaisesRegex(ValueError, "same endpoint"):
+            validate_extended_evidence(soak, listeners, audio, now=NOW)
+
+    def test_missing_or_malformed_endpoint_fingerprint_fails_closed(self):
+        for value in (None, "not-a-hash", "A" * 64):
+            with self.subTest(value=value):
+                soak, listeners, audio = reports()
+                listeners["endpoint_fingerprint"] = value
+                with self.assertRaisesRegex(ValueError, "valid endpoint fingerprint"):
+                    validate_extended_evidence(soak, listeners, audio, now=NOW)
 
     def test_short_soak_fails(self):
         soak, listeners, audio = reports()
