@@ -22,6 +22,8 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import urlsplit
 
+from stream_identity import endpoint_fingerprint
+
 
 def _progress_seconds(output: str) -> float:
     """Read FFmpeg's machine-readable out_time_us progress field."""
@@ -135,6 +137,7 @@ def probe_stream(
     return {
         "ok": audible_ok,
         "checked_at": datetime.now(timezone.utc).isoformat(),
+        "endpoint_fingerprint": endpoint_fingerprint(url),
         "duration_requested_seconds": duration,
         "duration_decoded_seconds": round(decoded, 3),
         "elapsed_seconds": round(elapsed, 3),

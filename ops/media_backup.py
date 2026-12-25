@@ -20,12 +20,80 @@ MAX_FILES = 100_000
 MAX_TOTAL_BYTES = 2 * 1024**4
 
 
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(CHUNK_SIZE), b""):
+def _file_identity(info: os.stat_result) -> tuple[int, int, int, int, int, int]:
+    return (
+        info.st_dev, info.st_ino, info.st_size,
+        info.st_mtime_ns, info.st_ctime_ns, stat.S_IMODE(info.st_mode),
+    )
+
+
+def _open_media_file(path: Path) -> tuple[int, tuple[int, int, int, int, int, int]]:
+    """Open one regular media file without following a final-component symlink."""
+    before = path.lstat()
+    if not stat.S_ISREG(before.st_mode):
+        raise ValueError(f"media source changed to a non-regular file: {path.name}")
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    descriptor = os.open(path, flags)
+    try:
+        opened = os.fstat(descriptor)
+        identity = _file_identity(opened)
+        if not stat.S_ISREG(opened.st_mode) or identity != _file_identity(before):
+            raise ValueError(f"media source changed while opening: {path.name}")
+        return descriptor, identity
+    except Exception:
+        os.close(descriptor)
+        raise
+
+
+def _stable_media_digest(path: Path) -> tuple[str, int, tuple[int, int, int, int, int, int]]:
+    descriptor, identity = _open_media_file(path)
+    try:
+        digest = hashlib.sha256()
+        size = 0
+        while True:
+            chunk = os.read(descriptor, CHUNK_SIZE)
+            if not chunk:
+                break
             digest.update(chunk)
-    return digest.hexdigest()
+            size += len(chunk)
+        after = os.fstat(descriptor)
+        current_path = path.lstat()
+        if (_file_identity(after) != identity
+                or _file_identity(current_path) != identity
+                or size != after.st_size):
+            raise ValueError(f"media source changed while hashing: {path.name}")
+        return digest.hexdigest(), size, identity
+    finally:
+        os.close(descriptor)
+
+
+def _add_stable_media_file(
+    archive: tarfile.TarFile,
+    path: Path,
+    arcname: str,
+    expected_identity: tuple[int, int, int, int, int, int],
+) -> None:
+    """Archive the same regular file that was hashed for the manifest."""
+    descriptor, identity = _open_media_file(path)
+    try:
+        if identity != expected_identity:
+            raise ValueError(f"media source was replaced after hashing: {path.name}")
+        info = os.fstat(descriptor)
+        member = tarfile.TarInfo(arcname)
+        member.size = info.st_size
+        member.mode = stat.S_IMODE(info.st_mode)
+        member.mtime = int(info.st_mtime)
+        with os.fdopen(os.dup(descriptor), "rb") as stream:
+            archive.addfile(member, stream)
+        after = os.fstat(descriptor)
+        current_path = path.lstat()
+        if (_file_identity(after) != expected_identity
+                or _file_identity(current_path) != expected_identity):
+            raise ValueError(f"media source changed while archiving: {path.name}")
+    finally:
+        os.close(descriptor)
 
 
 def _media_files(source: Path) -> tuple[Path, list[Path]]:
@@ -61,6 +129,35 @@ def _media_files(source: Path) -> tuple[Path, list[Path]]:
     if total > MAX_TOTAL_BYTES:
         raise ValueError("media library exceeds the 2 TiB safety limit")
     return root, files
+
+
+def _media_tree_identity(root: Path) -> tuple[tuple[str, str, tuple[int, int, int, int, int, int]], ...]:
+    """Capture every directory and file identity in the media tree."""
+    entries: list[tuple[str, str, tuple[int, int, int, int, int, int]]] = []
+    root_info = root.lstat()
+    if not stat.S_ISDIR(root_info.st_mode):
+        raise ValueError("media root changed to a non-directory")
+    entries.append(("d", ".", _file_identity(root_info)))
+    def walk_error(error: OSError) -> None:
+        raise error
+
+    for current, directories, names in os.walk(root, followlinks=False, onerror=walk_error):
+        current_path = Path(current)
+        directories.sort()
+        names.sort()
+        for name in directories:
+            path = current_path / name
+            info = path.lstat()
+            if not stat.S_ISDIR(info.st_mode):
+                raise ValueError(f"media directory changed during backup: {path.relative_to(root)}")
+            entries.append(("d", path.relative_to(root).as_posix(), _file_identity(info)))
+        for name in names:
+            path = current_path / name
+            info = path.lstat()
+            if not stat.S_ISREG(info.st_mode):
+                raise ValueError(f"media file changed during backup: {path.relative_to(root)}")
+            entries.append(("f", path.relative_to(root).as_posix(), _file_identity(info)))
+    return tuple(entries)
 
 
 def _safe_member_name(name: str) -> bool:
@@ -148,6 +245,13 @@ def create_media_backup(source: Path, destination: Path, keep: int = 4) -> Path:
     if keep < 1:
         raise ValueError("keep must be at least 1")
     root, files = _media_files(source)
+    initial_tree_identity = _media_tree_identity(root)
+    listed_files = {path.relative_to(root).as_posix() for path in files}
+    snapshotted_files = {
+        name for kind, name, _identity in initial_tree_identity if kind == "f"
+    }
+    if listed_files != snapshotted_files:
+        raise ValueError("media file inventory changed before backup snapshot")
     if destination.is_symlink():
         raise ValueError("media backup destination must not be a symbolic link")
     destination_root = destination.resolve()
@@ -155,12 +259,15 @@ def create_media_backup(source: Path, destination: Path, keep: int = 4) -> Path:
         raise ValueError("media backup destination must be outside the media source")
     destination.mkdir(parents=True, exist_ok=True)
     entries = []
+    source_identities = []
     for path in files:
+        digest, size, identity = _stable_media_digest(path)
         entries.append({
             "path": "media/" + path.relative_to(root).as_posix(),
-            "sha256": _sha256(path),
-            "bytes": path.stat().st_size,
+            "sha256": digest,
+            "bytes": size,
         })
+        source_identities.append(identity)
     manifest = {
         "format": FORMAT,
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -175,8 +282,8 @@ def create_media_backup(source: Path, destination: Path, keep: int = 4) -> Path:
     temporary = Path(temporary_name)
     try:
         with tarfile.open(temporary, mode="w", format=tarfile.PAX_FORMAT) as archive:
-            for path, item in zip(files, entries):
-                archive.add(path, arcname=item["path"], recursive=False)
+            for path, item, identity in zip(files, entries, source_identities):
+                _add_stable_media_file(archive, path, item["path"], identity)
             raw_manifest = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
             info = tarfile.TarInfo("manifest.json")
             info.size = len(raw_manifest)
@@ -184,8 +291,14 @@ def create_media_backup(source: Path, destination: Path, keep: int = 4) -> Path:
             info.mtime = int(datetime.now(timezone.utc).timestamp())
             archive.addfile(info, io.BytesIO(raw_manifest))
         os.chmod(temporary, 0o600)
+        # Reject additions, removals, renames, directory changes or file
+        # replacement during the backup window before publishing any archive.
+        if _media_tree_identity(root) != initial_tree_identity:
+            raise ValueError("media tree changed while backup was being created")
         # Verify the actual archive before publishing it atomically.
         verify_media_backup(temporary)
+        if _media_tree_identity(root) != initial_tree_identity:
+            raise ValueError("media tree changed while backup archive was being verified")
         os.replace(temporary, target)
     finally:
         temporary.unlink(missing_ok=True)

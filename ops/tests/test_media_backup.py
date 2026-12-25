@@ -5,8 +5,10 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import media_backup
 from media_backup import create_media_backup, restore_media_backup, verify_media_backup
 
 
@@ -77,6 +79,93 @@ class MediaBackupTests(unittest.TestCase):
             archive.addfile(info, io.BytesIO(raw))
         with self.assertRaisesRegex(ValueError, "unsafe"):
             verify_media_backup(bad)
+
+    def test_file_added_between_inventory_and_snapshot_is_rejected(self):
+        original = media_backup._media_tree_identity
+        inserted = False
+
+        def add_file_before_snapshot(root):
+            nonlocal inserted
+            if not inserted:
+                (self.media / "between-inventory-and-snapshot.mp3").write_bytes(b"late file")
+                inserted = True
+            return original(root)
+
+        with patch.object(
+            media_backup, "_media_tree_identity", side_effect=add_file_before_snapshot
+        ):
+            with self.assertRaisesRegex(ValueError, "inventory changed"):
+                create_media_backup(self.media, self.backups)
+        self.assertEqual(list(self.backups.glob("rf983-media-*.tar")), [])
+
+    def test_source_mutation_between_hash_and_archive_is_rejected(self):
+        original = media_backup._add_stable_media_file
+
+        def mutate_then_archive(archive, path, arcname, identity):
+            path.write_bytes(path.read_bytes() + b" changed")
+            return original(archive, path, arcname, identity)
+
+        with patch.object(
+            media_backup, "_add_stable_media_file", side_effect=mutate_then_archive
+        ):
+            with self.assertRaisesRegex(ValueError, "replaced after hashing"):
+                create_media_backup(self.media, self.backups)
+        self.assertEqual(list(self.backups.glob("rf983-media-*.tar")), [])
+
+    def test_new_file_during_backup_prevents_archive_publication(self):
+        original = media_backup._add_stable_media_file
+        inserted = False
+
+        def add_file_during_backup(archive, path, arcname, identity):
+            nonlocal inserted
+            result = original(archive, path, arcname, identity)
+            if not inserted:
+                (self.media / "late-arrival.mp3").write_bytes(b"late media")
+                inserted = True
+            return result
+
+        with patch.object(
+            media_backup, "_add_stable_media_file", side_effect=add_file_during_backup
+        ):
+            with self.assertRaisesRegex(ValueError, "media tree changed"):
+                create_media_backup(self.media, self.backups)
+        self.assertEqual(list(self.backups.glob("rf983-media-*.tar")), [])
+
+    def test_empty_directory_change_during_backup_is_detected(self):
+        original = media_backup._add_stable_media_file
+        inserted = False
+
+        def add_directory_during_backup(archive, path, arcname, identity):
+            nonlocal inserted
+            result = original(archive, path, arcname, identity)
+            if not inserted:
+                (self.media / "new-empty-folder").mkdir()
+                inserted = True
+            return result
+
+        with patch.object(
+            media_backup, "_add_stable_media_file", side_effect=add_directory_during_backup
+        ):
+            with self.assertRaisesRegex(ValueError, "media tree changed"):
+                create_media_backup(self.media, self.backups)
+        self.assertEqual(list(self.backups.glob("rf983-media-*.tar")), [])
+
+    def test_symlink_swap_between_hash_and_archive_is_rejected(self):
+        original = media_backup._add_stable_media_file
+        song = self.media / "albums" / "test" / "song.mp3"
+        held = song.with_suffix(".held")
+
+        def replace_then_archive(archive, path, arcname, identity):
+            path.rename(held)
+            path.symlink_to(self.media / "news.wav")
+            return original(archive, path, arcname, identity)
+
+        with patch.object(
+            media_backup, "_add_stable_media_file", side_effect=replace_then_archive
+        ):
+            with self.assertRaises((OSError, ValueError)):
+                create_media_backup(self.media, self.backups)
+        self.assertEqual(list(self.backups.glob("rf983-media-*.tar")), [])
 
     def test_symbolic_links_are_rejected(self):
         link = self.media / "link.mp3"

@@ -19,6 +19,7 @@ FFmpeg and ffprobe must be installed. The database is opened read-only. The repo
 
 - Every track and Malayalam news entry points to a non-empty file inside the configured media root.
 - Supported audio files are probed and fully decoded using the existing FFmpeg media audit implementation.
+- File identity, size and filesystem change timestamps are compared before and after decode and hashing; a file modified during the audit fails closed and receives no trusted hash.
 - SHA-256 hashes identify byte-identical files, including duplicates with different filenames.
 - Unreferenced audio files are listed as orphan candidates.
 - Track catalogue durations are compared with probed durations; mismatches are warnings using the larger of the configured tolerance or 2% of the catalogue duration.

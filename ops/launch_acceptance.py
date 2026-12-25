@@ -30,6 +30,34 @@ from full_operational_acceptance import run_operational_acceptance
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _CHECK_NAME = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,127}$")
 
+# The full operational producer is a release boundary.  A syntactically valid
+# report is not sufficient: every required safety domain and its evidence file
+# must be represented before the orchestrator can accept operational GO.
+_REQUIRED_OPERATIONAL_CHECKS = frozenset({
+    "host_clock_synchronization",
+    "host_runtime_readiness",
+    "runtime_broadcast_rights",
+    "backup_freshness",
+    "state_backup_recovery",
+    "media_backup_recovery",
+    "operator_audit_integrity",
+    "incident_source_availability",
+    "public_audio_watchdog_health",
+    "public_stream_release_gate",
+})
+_REQUIRED_OPERATIONAL_ARTIFACTS = frozenset({
+    "host_clock_sync",
+    "readiness",
+    "runtime_rights_acceptance",
+    "backup_freshness",
+    "state_recovery_drill",
+    "media_recovery_drill",
+    "audit_integrity",
+    "incident_sources",
+    "public_audio_watchdog",
+    "public_stream_acceptance",
+})
+
 
 def _validated_checks(report: dict, label: str) -> tuple[list[dict], dict, bool]:
     """Validate gate arithmetic and status instead of trusting summary flags."""
@@ -86,11 +114,20 @@ def _summary(report: dict) -> dict:
             raise ValueError("operational acceptance artifact entry is invalid")
         name, size, digest = item.get("name"), item.get("bytes"), item.get("sha256")
         if (not isinstance(name, str) or not name or name in seen_names
-                or isinstance(size, bool) or not isinstance(size, int) or size < 0
+                or isinstance(size, bool) or not isinstance(size, int) or size <= 0
                 or not isinstance(digest, str) or not _SHA256.fullmatch(digest)):
             raise ValueError("operational acceptance artifact entry is malformed")
         seen_names.add(name)
         safe_artifacts.append({"name": name, "bytes": size, "sha256": digest})
+    check_names = {item["name"] for item in safe_checks}
+    if check_names != _REQUIRED_OPERATIONAL_CHECKS:
+        raise ValueError(
+            "operational acceptance report does not contain the complete required check set"
+        )
+    if seen_names != _REQUIRED_OPERATIONAL_ARTIFACTS:
+        raise ValueError(
+            "operational acceptance report does not contain the complete required artifact set"
+        )
     return {
         "ok": ok,
         "decision": "GO" if ok else "NO_GO",

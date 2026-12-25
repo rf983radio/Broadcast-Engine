@@ -69,6 +69,11 @@ def _sha256(path: Path) -> str:
             digest.update(chunk)
     return digest.hexdigest()
 
+def _file_signature(path: Path) -> tuple[int, int, int, int, int]:
+    """Return identity and change metadata used to detect mutation during audit."""
+    info = path.stat()
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
 
 def audit_catalogue(database: Path, media_root: Path, *, timeout: int = 180,
                     max_files: int = 10000, duration_tolerance_seconds: float = 3.0) -> dict:
@@ -140,26 +145,39 @@ def audit_catalogue(database: Path, media_root: Path, *, timeout: int = 180,
         except ValueError:
             result = {"path": relative, "ok": False, "error": "symlink escapes media root"}
         else:
-            raw_result = inspect_file(resolved, root, timeout)
-            result = {
-                "path": relative,
-                "ok": bool(raw_result.get("ok")),
-                "duration_seconds": raw_result.get("duration_seconds"),
-                "codec": raw_result.get("codec"),
-                "sample_rate": raw_result.get("sample_rate"),
-                "channels": raw_result.get("channels"),
-                "bit_rate": raw_result.get("bit_rate"),
-                # Do not copy raw FFmpeg stderr: it may contain absolute host paths.
-                "error": None if raw_result.get("ok") else "media probe or full decode failed",
-            }
             try:
-                if resolved.is_file() and resolved.stat().st_size > 0:
-                    digest = _sha256(resolved)
+                before = _file_signature(resolved)
+                raw_result = inspect_file(resolved, root, timeout)
+                result = {
+                    "path": relative,
+                    "ok": bool(raw_result.get("ok")),
+                    "duration_seconds": raw_result.get("duration_seconds"),
+                    "codec": raw_result.get("codec"),
+                    "sample_rate": raw_result.get("sample_rate"),
+                    "channels": raw_result.get("channels"),
+                    "bit_rate": raw_result.get("bit_rate"),
+                    # Do not copy raw FFmpeg stderr: it may contain absolute host paths.
+                    "error": None if raw_result.get("ok") else "media probe or full decode failed",
+                }
+                if before[2] <= 0:
+                    raise OSError("empty media file")
+                digest = _sha256(resolved)
+                after = _file_signature(resolved)
+                if before != after:
+                    result["ok"] = False
+                    result["error"] = "media file changed during audit"
+                    result.pop("sha256", None)
+                    add("error", "media_changed_during_audit",
+                        "Media file identity, size or timestamps changed during probe/decode and hashing.", relative)
+                else:
                     hashes[digest].append(relative)
                     result["sha256"] = digest
             except OSError:
-                result["ok"] = False
-                result["error"] = "media file could not be hashed"
+                result = {
+                    "path": relative,
+                    "ok": False,
+                    "error": "media file could not be inspected and hashed consistently",
+                }
         file_results.append(result)
         if result.get("ok"):
             passed += 1

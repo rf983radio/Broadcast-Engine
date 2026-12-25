@@ -20,7 +20,8 @@ GO_CHECKS = (
 )
 PRODUCER_STEPS = (
     "host_acceptance", "broadcast_rights_clearance",
-    "content_governance_clearance", "part5_content_evidence_clearance", "monitor", "soak", "listeners", "media", "audio",
+    "rights_evidence_file_integrity", "content_governance_clearance",
+    "part5_content_evidence_clearance", "monitor", "soak", "listeners", "media", "audio",
 )
 ARTIFACTS = (
     "host", "monitor", "soak", "listeners", "media", "rights",
