@@ -6,7 +6,6 @@ import argparse
 import hashlib
 import json
 import os
-import shutil
 import sqlite3
 import stat
 import tempfile
@@ -15,29 +14,99 @@ from pathlib import Path
 
 EXPECTED = {"state.json", "automation.sqlite3", "manifest.json"}
 MAX_MEMBER_BYTES = 2 * 1024 * 1024 * 1024
+MEMBER_LIMITS = {
+    "manifest.json": 1024 * 1024,
+    "state.json": 64 * 1024 * 1024,
+    "automation.sqlite3": MAX_MEMBER_BYTES,
+}
+COPY_CHUNK_BYTES = 1024 * 1024
 
 
 def _digest(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+        for chunk in iter(lambda: stream.read(COPY_CHUNK_BYTES), b""):
             digest.update(chunk)
     return digest.hexdigest()
 
 
-def verify_bundle(bundle: Path, work: Path) -> tuple[Path, Path]:
-    with zipfile.ZipFile(bundle) as archive:
-        infos = archive.infolist()
-        names = [info.filename for info in infos]
-        if len(names) != len(EXPECTED) or set(names) != EXPECTED:
-            raise ValueError("backup archive has unexpected or missing members")
-        if any(info.file_size > MAX_MEMBER_BYTES for info in infos):
-            raise ValueError("backup member exceeds 2 GiB safety limit")
-        work.mkdir(parents=True, exist_ok=True)
-        # The exact allow-listed names above prevent archive path traversal.
-        for name in EXPECTED:
-            (work / name).write_bytes(archive.read(name))
+def _extract_member_bounded(
+    archive: zipfile.ZipFile, info: zipfile.ZipInfo, target: Path, limit: int
+) -> None:
+    """Stream one allow-listed regular member to disk without an unbounded read."""
+    if info.flag_bits & 0x1:
+        raise ValueError("backup archive contains an encrypted member")
+    if info.is_dir():
+        raise ValueError("backup archive contains a directory member")
+    mode = (info.external_attr >> 16) & 0o170000
+    if mode not in (0, stat.S_IFREG):
+        raise ValueError("backup archive contains a non-regular or special-file member")
+    if info.file_size < 0 or info.file_size > limit:
+        raise ValueError(f"backup member exceeds its {limit}-byte safety limit: {info.filename}")
 
+    total = 0
+    with archive.open(info, "r") as source, target.open("xb") as destination:
+        while True:
+            chunk = source.read(COPY_CHUNK_BYTES)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > limit:
+                raise ValueError(f"backup member exceeds its {limit}-byte safety limit: {info.filename}")
+            destination.write(chunk)
+    if total != info.file_size:
+        raise ValueError(f"backup member size does not match ZIP metadata: {info.filename}")
+
+
+def _open_backup_archive(path: Path):
+    """Open only a regular, non-symlink backup file without blocking on FIFOs."""
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_RDONLY | nofollow | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    try:
+        descriptor = os.open(path, flags)
+    except OSError as exc:
+        raise ValueError("backup archive is missing or is a symlink/special file") from exc
+    try:
+        opened = os.fstat(descriptor)
+        if not stat.S_ISREG(opened.st_mode):
+            raise ValueError("backup archive must be a regular file, not a symlink or special file")
+        if not nofollow:
+            current = os.lstat(path)
+            if (
+                not stat.S_ISREG(current.st_mode)
+                or (current.st_dev, current.st_ino) != (opened.st_dev, opened.st_ino)
+            ):
+                raise ValueError("backup archive path changed or is not a regular file")
+        return os.fdopen(descriptor, "rb")
+    except Exception:
+        os.close(descriptor)
+        raise
+
+
+def verify_bundle(bundle: Path, work: Path) -> tuple[Path, Path]:
+    with _open_backup_archive(bundle) as archive_file:
+        with zipfile.ZipFile(archive_file) as archive:
+            infos = archive.infolist()
+            names = [info.filename for info in infos]
+            if len(names) != len(EXPECTED) or set(names) != EXPECTED:
+                raise ValueError("backup archive has unexpected or missing members")
+    
+            # Refuse a symlink/non-directory work root. Files are created exclusively
+            # so a pre-existing path (including a symlink) can never be overwritten.
+            try:
+                work_info = work.lstat()
+            except FileNotFoundError:
+                work.mkdir(parents=True, exist_ok=False)
+                work_info = work.lstat()
+            if not stat.S_ISDIR(work_info.st_mode):
+                raise ValueError("restore work path must be a real directory, not a symlink or special file")
+    
+            by_name = {info.filename: info for info in infos}
+            for name in sorted(EXPECTED):
+                _extract_member_bounded(
+                    archive, by_name[name], work / name, MEMBER_LIMITS[name]
+                )
+    
     manifest = json.loads((work / "manifest.json").read_text(encoding="utf-8"))
     if not isinstance(manifest, dict) or manifest.get("format") != "rf983-backup-v1":
         raise ValueError("unsupported backup manifest")
@@ -54,8 +123,6 @@ def verify_bundle(bundle: Path, work: Path) -> tuple[Path, Path]:
         metadata = files[name]
         if not isinstance(metadata, dict):
             raise ValueError(f"invalid manifest metadata: {name}")
-        # Verify content before size so changed-length tampering is reported
-        # consistently as an integrity failure.
         if _digest(path) != metadata.get("sha256"):
             raise ValueError(f"checksum mismatch: {name}")
         if metadata.get("bytes") != path.stat().st_size:
@@ -72,23 +139,74 @@ def verify_bundle(bundle: Path, work: Path) -> tuple[Path, Path]:
 
 
 def _private_copy(source: Path, directory: Path, prefix: str) -> Path:
-    """Copy a file to a private temporary file on the destination filesystem."""
-    descriptor, name = tempfile.mkstemp(prefix=prefix, dir=directory)
-    target = Path(name)
+    """Copy a regular, non-symlink source to a private destination-side temp file."""
+    source_flags = (
+        os.O_RDONLY
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+        | getattr(os, "O_BINARY", 0)
+    )
     try:
-        with source.open("rb") as source_stream, os.fdopen(descriptor, "wb") as target_stream:
-            shutil.copyfileobj(source_stream, target_stream, length=1024 * 1024)
-            target_stream.flush()
-            os.fsync(target_stream.fileno())
-        os.chmod(target, 0o600)
-        return target
-    except Exception:
+        source_fd = os.open(source, source_flags)
+    except OSError as exc:
+        raise ValueError("backup/restore source must be a regular non-symlink file") from exc
+    try:
+        source_info = os.fstat(source_fd)
+        if not stat.S_ISREG(source_info.st_mode):
+            raise ValueError("backup/restore source must be a regular non-symlink file")
+        if not getattr(os, "O_NOFOLLOW", 0):
+            current = os.lstat(source)
+            if (
+                not stat.S_ISREG(current.st_mode)
+                or (current.st_dev, current.st_ino) != (source_info.st_dev, source_info.st_ino)
+            ):
+                raise ValueError("backup/restore source path changed or is not a regular file")
+
+        descriptor, name = tempfile.mkstemp(prefix=prefix, dir=directory)
+        target = Path(name)
+        source_stream = os.fdopen(source_fd, "rb")
+        source_fd = -1
         try:
-            os.close(descriptor)
-        except OSError:
-            pass
-        target.unlink(missing_ok=True)
-        raise
+            target_stream = os.fdopen(descriptor, "wb")
+            descriptor = -1
+        except Exception:
+            source_stream.close()
+            if descriptor >= 0:
+                os.close(descriptor)
+            target.unlink(missing_ok=True)
+            raise
+        try:
+            with source_stream, target_stream:
+                total = 0
+                while True:
+                    chunk = source_stream.read(COPY_CHUNK_BYTES)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    target_stream.write(chunk)
+                after = os.fstat(source_stream.fileno())
+                signature_before = (
+                    source_info.st_dev, source_info.st_ino, source_info.st_size,
+                    source_info.st_mtime_ns, source_info.st_ctime_ns,
+                )
+                signature_after = (
+                    after.st_dev, after.st_ino, after.st_size,
+                    after.st_mtime_ns, after.st_ctime_ns,
+                )
+                if signature_before != signature_after or total != source_info.st_size:
+                    raise ValueError("backup/restore source changed while being copied")
+                target_stream.flush()
+                os.fsync(target_stream.fileno())
+            os.chmod(target, 0o600)
+            return target
+        except Exception:
+            if descriptor >= 0:
+                os.close(descriptor)
+            target.unlink(missing_ok=True)
+            raise
+    finally:
+        if source_fd >= 0:
+            os.close(source_fd)
 
 
 def _sync_directory(directory: Path) -> None:
@@ -132,8 +250,6 @@ def restore_bundle(bundle: Path, state_target: Path, database_target: Path) -> N
                 database, database_target.parent, f".{database_target.name}.rf983-stage-"
             )
 
-        # Preserve the previous files before the first live replacement. These
-        # private copies let us roll back if a later replacement fails.
         for target in (database_target, state_target):
             if _validate_target(target):
                 rollback[target] = _private_copy(
@@ -143,8 +259,6 @@ def restore_bundle(bundle: Path, state_target: Path, database_target: Path) -> N
                 rollback[target] = None
 
         try:
-            # Replace the database first, then state. The service must remain
-            # stopped throughout this operation.
             for target in (database_target, state_target):
                 os.replace(staged[target], target)
                 staged.pop(target, None)
