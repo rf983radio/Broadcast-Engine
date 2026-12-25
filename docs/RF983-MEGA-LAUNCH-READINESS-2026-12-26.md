@@ -462,3 +462,61 @@ Part 1 must also decide whether the GitHub Pages deployment is an approved tempo
 **NO-GO for live public broadcasting remains in force.** Green repository CI and a successful GitHub Pages deployment do not establish a production stream, licensed programme inventory, approved editorial operation, resilient hosting or owner authorization.
 
 No Part 8 action changed Cloudflare, DNS, hosting configuration, public stream/API configuration, station scheduling, production media, service activation or broadcast operation.
+
+
+---
+
+## Part 8 follow-up snapshot 2 — 26 December 2026
+
+This is the latest repository-state snapshot and supersedes earlier PR-state and deployment notes in the historical sections above.
+
+### Integrated main-branch work
+
+The following focused changes are now merged:
+
+- Website PR #53 — listener playback-error visibility and bilingual recovery feedback. Website main: `546b99790972c0fc463de16bc9c4c5f05a09822d`.
+- Engine PR #460 — structured Malayalam newsroom workflow.
+- Engine PR #464 — Malayalam-first multilingual music rotation, persistent language history and backward-compatible album metadata.
+- Engine PR #461 — fixed-clock schedule priority, intro-only pre-emption and rejected-news suppression.
+- Engine PR #466 — legacy-state persistence hardening, symlink/hard-link protections and access-log query-secret redaction.
+- Engine PR #471 — owner-approved recurring-intro policy correction.
+- Engine PR #469 — real local FFmpeg continuous-output integration test, CI dependency and validation documentation.
+- Engine PR #472 — previous readiness snapshot.
+
+Current engine main: `aa7fd138561c29ba7f13c4f43c696d665a8cbcf5`.
+
+### Latest verification
+
+- Engine main push run #51837823075 passed all eight Python/Cloud jobs.
+- PR #469 exact-head run #51837592085 passed.
+- PR #461 exact-head run #51836590622 passed.
+- PR #466 exact-head run #51836787470 passed.
+- PR #471 exact-head run #51837610366 passed.
+- PR #475 schedule-document correction exact-head run #51837844853 passed all eight jobs; PR #475 remains open for review/merge.
+
+The FFmpeg test generates local WAV fixtures, uses the production decoder/PCM helpers and one persistent local MP3 encoder, then decodes the output and checks PCM integrity/signal energy. It is not an Icecast handshake or public listener acceptance test.
+
+### Duplicate work closed
+
+- PR #459 was superseded by #461.
+- PR #465 was closed without merge; its distinct test work was reworked and integrated through #469.
+- PR #467 was superseded by the merged policy correction #471 and the focused current-runtime documentation PR #475.
+- PR #470, #473 and #474 were closed as stale/duplicate bundles or copies of already-integrated work.
+
+### Pages publication evidence
+
+GitHub Pages automatically deployed the website commit `546b99790972c0fc463de16bc9c4c5f05a09822d` to `https://rf983radio.github.io/RF983-Radio/` after its main update.
+
+GitHub Pages also automatically deployed the engine repository commit `aa7fd138561c29ba7f13c4f43c696d665a8cbcf5` to `https://rf983radio.github.io/Broadcast-Engine/`. This is the repository's Pages site, not a live radio stream.
+
+These were automatic GitHub Pages deployments following main-branch updates. Part 8 did not initiate them or change hosting settings. Part 1/release ownership must decide whether the public website's Pages deployment is an approved preview or conflicts with the self-hosted-only policy (website issue #54).
+
+### Production acceptance remains blocked
+
+The website still has exactly one HTML audio element. Its public `streamUrl` and `apiBaseUrl` remain empty. No verified public station stream/API, RF983-controlled production host, production DNS/TLS, production media store, per-asset music rights, approved live Malayalam bulletins, listener-side audio decode, 24-hour soak, independent production restore, real-device acceptance or final release-owner GO has been demonstrated.
+
+The approved recurring-intro policy resolves the former documentation conflict, but the intro asset itself remains subject to rights/integrity/operator approval. The production catalogue/rights handoff remains open under issue #463. Hosting/publication decision remains open under website issue #54.
+
+**Release decision: NO-GO for live public broadcasting.** Repository CI and GitHub Pages documentation/site deployments do not establish production radio readiness or authorize broadcast.
+
+No Part 8 action changed Cloudflare, DNS, production hosting configuration, public stream/API configuration, station activation, schedule activation or broadcast operation.
