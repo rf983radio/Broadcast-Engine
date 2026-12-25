@@ -339,3 +339,18 @@ The previous entry listed PR #453's CI as queued. This update supersedes that st
 PR #453 is the broadest combined candidate from this development pass and remains open/unmerged. Its green CI is repository test evidence only. It does not prove production DNS/TLS, actual public stream audio, rights-cleared media, approved live news, a 24-hour soak, independent off-host recovery or human authorization.
 
 **Production decision remains NO-GO.** No merge to `main`, deployment, schedule activation or broadcast was performed. The extended candidate requires human code review and separate real-host acceptance before any production decision.
+
+
+## 25 December 2026 — full-parts integrated candidate acceptance
+
+- **PR #454 — full-parts launch-readiness integration:** exact head `cdadcef3a5aacc8cdba80b89fb6c4c397e64df2c`; workflow #51744902176 completed successfully with all eight Python/Cloud jobs passing. GitHub reports the PR open, unmerged and mergeable.
+- The 69-file candidate combines PR #453 with explicit launch authorization (#421), synthetic multilingual 24-hour scheduler rehearsal (#422), complete operational acceptance checks/artifacts (#423), same-endpoint fingerprinting across soak/listener/audio evidence (#424), private SHA-256 rights-document integrity and runtime enforcement (#425), source-stable media backup (#429), and the final launch-day artifact-manifest gate (#430).
+- The listener load probe in #454 retains #453's public-DNS validation while adding the endpoint fingerprint from #424. The 24-hour rehearsal remains a synthetic scheduler test, not a 24-hour live broadcast soak.
+- **PR #453** remains a narrower tested candidate: workflow #51744186988 passed 8/8. PR #452's bounded audio sample probe passed 8/8 in #51744030813; PR #451 passed 8/8 in #51743824847.
+- **This readiness report** current head `cfa52239a7ade2b5bc6d1f71895520deb5578832` passed all eight jobs in workflow #51744303557. This appended revision requires its own fresh CI run.
+
+### Production boundary
+
+The full-parts candidate's green CI verifies repository behavior across the test matrix; it does not create real licence documents, validate legal rights, configure a controlled host, publish DNS/TLS, establish a public stream, run actual listener decoding, complete a production 24-hour soak, prove off-host recovery, or provide human authorization. These remain external acceptance tasks.
+
+**Decision: NO-GO for live public broadcasting.** PR #454 is unmerged and no production deployment, schedule activation or broadcast has been performed. Explicit human owner authorization is required before merging or operating production.
