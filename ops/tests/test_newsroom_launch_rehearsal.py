@@ -4,10 +4,12 @@ All timestamps and editorial records are fictional test fixtures. The tests neve
 fetch news, create audio, approve content, mutate schedules, or authorize playout.
 """
 import json
+import os
 import sqlite3
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -16,6 +18,7 @@ sys.path.insert(0, str(ROOT / "ops"))
 
 from automation import AutomationStore
 from content_governance import ContentGovernanceStore
+import newsroom_release_report
 from newsroom_release_report import build_report
 
 
@@ -174,6 +177,38 @@ class LaunchRehearsalTests(unittest.TestCase):
         report = self.report()
         self.assertFalse(report["ok"])
         self.assertIn("news_source_review_expired", report["items"][0]["blockers"])
+
+
+    def test_report_output_replaces_symlink_without_touching_target(self):
+        victim = self.root / "victim.json"
+        victim.write_text("preserve-this-target", encoding="utf-8")
+        output = self.root / "report.json"
+        output.symlink_to(victim)
+        with patch.object(sys, "argv", [
+            "newsroom_release_report", "--database", str(self.database),
+            "--output", str(output),
+        ]), patch.object(newsroom_release_report, "build_report", return_value={"ok": True}):
+            self.assertEqual(newsroom_release_report.main(), 0)
+        self.assertEqual(victim.read_text(encoding="utf-8"), "preserve-this-target")
+        self.assertFalse(output.is_symlink())
+        self.assertEqual(json.loads(output.read_text(encoding="utf-8")), {"ok": True})
+        self.assertEqual(os.stat(output).st_mode & 0o777, 0o600)
+
+    def test_report_output_rejects_symlinked_parent_directory(self):
+        outside = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(outside))
+        victim = outside / "report.json"
+        parent_link = self.root / "linked-parent"
+        parent_link.symlink_to(outside, target_is_directory=True)
+        output = parent_link / "report.json"
+        with patch.object(sys, "argv", [
+            "newsroom_release_report", "--database", str(self.database),
+            "--output", str(output),
+        ]), patch.object(newsroom_release_report, "build_report", return_value={"ok": True}):
+            with self.assertRaises(SystemExit) as raised:
+                newsroom_release_report.main()
+        self.assertEqual(raised.exception.code, 2)
+        self.assertFalse(victim.exists())
 
 
 if __name__ == "__main__":
