@@ -472,5 +472,118 @@ class PlayoutRightsPolicyTests(unittest.TestCase):
             self.assertEqual(result["reason"], "rights_policy_failed")
 
 
+class FFmpegContinuousOutputIntegrationTests(unittest.TestCase):
+    """Exercise real FFmpeg decode -> shared PCM pipe -> one MP3 encoder."""
+
+    @classmethod
+    def setUpClass(cls):
+        import shutil
+        cls.ffmpeg = shutil.which("ffmpeg")
+        if not cls.ffmpeg:
+            raise unittest.SkipTest("FFmpeg is required for real audio integration tests")
+
+    @staticmethod
+    def _write_tone(path: Path, frequency: float, duration: float = 0.4) -> None:
+        import math
+        import struct
+        import wave
+
+        sample_rate = 44100
+        frames = int(sample_rate * duration)
+        samples = bytearray()
+        for index in range(frames):
+            value = int(12000 * math.sin(2.0 * math.pi * frequency * index / sample_rate))
+            samples.extend(struct.pack("<hh", value, value))
+        with wave.open(str(path), "wb") as output:
+            output.setnchannels(2)
+            output.setsampwidth(2)
+            output.setframerate(sample_rate)
+            output.writeframes(bytes(samples))
+
+    def test_two_real_media_items_share_one_mp3_encoder_without_pcm_silence(self):
+        import math
+        import struct
+        import subprocess
+        from playout import write_encoder_chunk
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first = root / "first.wav"
+            second = root / "second.wav"
+            encoded = root / "continuous.mp3"
+            self._write_tone(first, 440.0)
+            self._write_tone(second, 880.0)
+
+            # This is the same raw PCM contract used by encoder_command(), with
+            # a local file destination replacing only the Icecast network sink.
+            encoder = subprocess.Popen(
+                [
+                    self.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
+                    "-f", "s16le", "-ar", "44100", "-ac", "2", "-i", "pipe:0",
+                    "-vn", "-codec:a", "libmp3lame", "-b:a", "128k",
+                    "-f", "mp3", str(encoded),
+                ],
+                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, bufsize=0,
+            )
+            encoder_pid = encoder.pid
+            try:
+                for media_path in (first, second):
+                    decoder = subprocess.Popen(
+                        decoder_command(media_path), stdout=subprocess.PIPE,
+                        stderr=subprocess.DEVNULL, bufsize=0,
+                    )
+                    try:
+                        while True:
+                            chunk = read_decoder_chunk(decoder, stall_timeout=10.0)
+                            if not chunk:
+                                break
+                            write_encoder_chunk(encoder, chunk, stall_timeout=10.0)
+                        self.assertEqual(decoder.wait(timeout=10), 0)
+                    finally:
+                        if decoder.poll() is None:
+                            decoder.terminate()
+                            decoder.wait(timeout=5)
+                        if decoder.stdout is not None:
+                            decoder.stdout.close()
+                    self.assertEqual(encoder.pid, encoder_pid)
+                    self.assertIsNone(encoder.poll(), "shared MP3 encoder exited at a track boundary")
+
+                encoder.stdin.close()
+                self.assertEqual(encoder.wait(timeout=15), 0)
+            finally:
+                if encoder.poll() is None:
+                    encoder.terminate()
+                    encoder.wait(timeout=5)
+
+            self.assertGreater(encoded.stat().st_size, 1000)
+            decoded = subprocess.run(
+                [
+                    self.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
+                    "-i", str(encoded), "-map", "0:a:0", "-f", "s16le",
+                    "-acodec", "pcm_s16le", "-ar", "44100", "-ac", "2", "pipe:1",
+                ],
+                capture_output=True, check=False, timeout=20,
+            )
+            self.assertEqual(decoded.returncode, 0, decoded.stderr.decode("utf-8", "replace"))
+            pcm = decoded.stdout
+            self.assertGreaterEqual(len(pcm), int(44100 * 2 * 2 * 0.65))
+            self.assertEqual(len(pcm) % 4, 0, "decoded output must contain complete stereo PCM frames")
+
+            # Ignore encoder/decoder priming at the outer edges. Every interior
+            # 50ms window must retain meaningful energy across the track switch.
+            samples = struct.unpack("<" + "h" * (len(pcm) // 2), pcm)
+            window_samples = int(44100 * 0.05) * 2
+            first_window = int(44100 * 0.15) * 2
+            last_window = len(samples) - int(44100 * 0.15) * 2
+            levels = []
+            for offset in range(first_window, last_window - window_samples + 1, window_samples):
+                window = samples[offset:offset + window_samples]
+                rms = math.sqrt(sum(value * value for value in window) / len(window))
+                levels.append(rms)
+            self.assertGreaterEqual(len(levels), 8)
+            self.assertGreater(min(levels), 1000.0, "unexpected silent PCM window in encoded output")
+
+
 if __name__ == "__main__":
     unittest.main()
