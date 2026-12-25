@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Read-only Part 7 release audit over the Part 2/Part 5 SQLite contract."""
 from __future__ import annotations
-import argparse, json, sqlite3, sys
+import argparse, json, os, sqlite3, sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "ops") not in sys.path: sys.path.insert(0, str(ROOT / "ops"))
 from daily_operations_report import audit_news_schedule_approval_binding
+from evidence_bundle_seal import _atomic_private_write, _open_root
 
 def _aware(value, field):
     try: parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -98,8 +99,17 @@ def main():
     report = build_report(args.database, at=args.at)
     rendered = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
     if args.output:
-        target = Path(args.output); target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        target.write_text(rendered, encoding="utf-8"); target.chmod(0o600)
+        target = Path(args.output)
+        if target.name in ("", ".", ".."):
+            parser.error("--output must name a file inside an existing private directory")
+        try:
+            root_fd = _open_root(str(target.parent))
+            try:
+                _atomic_private_write(root_fd, target.name, rendered.encode("utf-8"))
+            finally:
+                os.close(root_fd)
+        except (OSError, ValueError) as exc:
+            parser.error(f"--output requires an existing operator-owned private directory: {exc}")
     else: sys.stdout.write(rendered)
     return 0 if report.get("ok") else 2
 
