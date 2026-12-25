@@ -270,8 +270,14 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "RF983-Control/0.1"
 
     def log_message(self, fmt: str, *args: Any) -> None:
-        # Keep logs useful without recording request headers or credentials.
-        super().log_message(fmt, *args)
+        # BaseHTTPRequestHandler logs the full request line, including query
+        # values. Keep the path and status while never copying query strings
+        # (which may contain credentials accidentally supplied by a client).
+        safe_args = list(args)
+        if safe_args and isinstance(safe_args[0], str) and safe_args[0] == self.requestline:
+            safe_path = urlparse(self.path).path[:512]
+            safe_args[0] = f"{self.command} {safe_path} {self.request_version}"
+        super().log_message(fmt, *safe_args)
 
     def _send(self, status: int, payload: dict[str, Any], *, public_read: bool = False, headers: dict[str, str] | None = None) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
