@@ -422,3 +422,42 @@ This entry supersedes the immediately preceding candidate SHAs where they differ
 - **This report PR #435** head `3792f0b54ce1cb28096df2afefa3380e460f0d28` passed all eight Python/Cloud jobs in workflow **#51745541523**.
 
 The current-main code candidate and website candidate still require owner review and explicit merge authorization. All CI evidence above is repository-only. Production remains **NO-GO** until an RF983-controlled always-on host, deployed website and public stream/API, DNS/TLS, real licensed media and approved Malayalam news, live listener decode, 24-hour production soak, independent restore, real-device acceptance and human GO are verified. No merge, deployment, schedule activation or broadcast was performed.
+
+
+---
+
+## Part 8 follow-up snapshot — 26 December 2026
+
+This section supersedes earlier PR-status and deployment snapshots in this document where repository state has since changed. Earlier sections remain historical records of their respective checks.
+
+### Current repository integration
+
+- Website PR #53 (playback error visibility and bilingual recovery message) is merged. Current website main: `546b99790972c0fc463de16bc9c4c5f05a09822d`.
+- Engine PR #460 (structured Malayalam newsroom workflow) is merged.
+- Engine PR #464 (Malayalam-first multilingual rotation, persistent language history and backward-compatible album metadata) is merged. Current engine main: `f8a35ff109de8b443eae8ecd477518d641dd8083`.
+- Engine main push run #51837450577 passed all eight Python/Cloud jobs.
+- Website static-contract run #51837471144 passed.
+- Website Pages build/deploy run #51837469738 completed successfully and reports `https://rf983radio.github.io/RF983-Radio/`. This was an automatic Pages deployment after the main-branch update; it is not proof of owner approval or production-station readiness.
+
+### Remaining open integration candidates
+
+- PR #461: fixed-clock scheduling and intro pre-emption. Do not merge until Part 1 and Part 5 resolve the recurring-intro policy conflict tracked in issue #462.
+- PR #465: real FFmpeg encode/decode integration test using a local file sink. This verifies a persistent encoder across two generated media items; it does not verify live Icecast publication.
+- PR #466: legacy-state persistence security hardening.
+- PR #467: correction of stale schedule documentation to match current song-safe media-boundary behaviour.
+
+### Current website contract
+
+The current website still has exactly one HTML audio element, `radio-audio`. Public `streamUrl` and `apiBaseUrl` remain empty in `config.js`. The website therefore does not have a configured public station stream or API. The successful Pages deployment is a website deployment only, not a live-radio launch.
+
+### Outstanding production acceptance evidence
+
+The following remain unverified: RF983-controlled production host and service supervision; approved public stream and API endpoints; production DNS/TLS and approved hosting model; populated music catalogue with per-asset provenance and rights; approved Malayalam news sources and actual bulletin assets; full production media preflight; live listener-side audio decode; 24-hour station soak; independent backup and restore drill; real-device/browser acceptance; named operator and explicit release-owner GO.
+
+Part 1 must also decide whether the GitHub Pages deployment is an approved temporary preview or conflicts with the self-hosted-only policy (website issue #54). Part 1 and Part 5 must resolve the recurring-intro policy conflict (engine issue #462). Part 6 production catalogue and rights evidence remains outstanding (engine issue #463).
+
+### Release decision
+
+**NO-GO for live public broadcasting remains in force.** Green repository CI and a successful GitHub Pages deployment do not establish a production stream, licensed programme inventory, approved editorial operation, resilient hosting or owner authorization.
+
+No Part 8 action changed Cloudflare, DNS, hosting configuration, public stream/API configuration, station scheduling, production media, service activation or broadcast operation.
