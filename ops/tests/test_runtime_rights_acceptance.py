@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import sqlite3
@@ -21,6 +22,10 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
         self.registry = self.root / "rights.json"
         self.media_root = self.root / "media"
         self.media_root.mkdir()
+        self.evidence_root = self.root / "rights-evidence"
+        self.evidence_root.mkdir()
+        if os.name == "posix":
+            self.evidence_root.chmod(0o700)
         with sqlite3.connect(self.database) as db:
             db.executescript("""
                 CREATE TABLE tracks(id TEXT, path TEXT, enabled INTEGER);
@@ -40,6 +45,7 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
             f"RF983_AUTOMATION_DB={self.database}\n"
             f"RF983_MEDIA_RIGHTS_REGISTRY={self.registry}\n"
             f"RF983_MEDIA_ROOT={self.media_root}\n"
+            f"RF983_MEDIA_RIGHTS_EVIDENCE_ROOT={self.evidence_root}\n"
             "RF983_MEDIA_RIGHTS_TERRITORY=IN\n",
             encoding="utf-8",
         )
@@ -55,9 +61,16 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
             self.unit_file.chmod(0o644)
 
     def entry(self, path):
+        evidence_file = path.replace("/", "_") + ".pdf"
+        evidence_path = self.evidence_root / evidence_file
+        evidence_path.write_bytes(b"%PDF-1.7\\nRF983 licence evidence\\n" + path.encode("utf-8"))
+        if os.name == "posix":
+            evidence_path.chmod(0o600)
         return {
             "path": path, "rights_holder": "Verified rights holder",
             "licence_id": "LIC-001", "evidence_ref": "private/LIC-001.pdf",
+            "evidence_file": evidence_file,
+            "evidence_sha256": hashlib.sha256(evidence_path.read_bytes()).hexdigest(),
             "status": "active", "valid_from": "2026-01-01",
             "valid_until": "2027-12-31", "permitted_uses": ["broadcast"],
             "territories": ["IN"],
@@ -84,8 +97,28 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
     def test_enabled_runtime_and_all_current_rights_pass(self):
         result = self.audit()
         self.assertTrue(result["ok"], result)
-        self.assertEqual(result["summary"], {"passed": 15, "failed": 0, "total": 15})
+        self.assertEqual(result["summary"], {"passed": 17, "failed": 0, "total": 17})
         self.assertEqual(result["rights_summary"]["enabled_assets"], 2)
+
+    def test_tampered_rights_evidence_blocks_runtime_acceptance(self):
+        evidence = next(self.evidence_root.iterdir())
+        evidence.write_bytes(b"tampered licence evidence")
+        if os.name == "posix":
+            evidence.chmod(0o600)
+        result = self.audit()
+        self.assertFalse(result["ok"])
+        self.assertFalse(next(
+            item for item in result["checks"]
+            if item["name"] == "rights_evidence_files_integrity"
+        )["ok"])
+
+    def test_missing_rights_evidence_root_blocks_runtime_acceptance(self):
+        self.env_file.write_text(
+            self.env_file.read_text().replace(
+                f"RF983_MEDIA_RIGHTS_EVIDENCE_ROOT={self.evidence_root}\n", ""
+            )
+        )
+        self.assertFalse(self.audit()["ok"])
 
     def test_missing_production_approval_blocks_acceptance(self):
         self.env_file.write_text(self.env_file.read_text().replace("RF983_PRODUCTION_APPROVED=1\n", ""))
@@ -190,6 +223,17 @@ class RuntimeRightsAcceptanceTests(unittest.TestCase):
         result = self.audit()
         self.assertFalse(result["ok"])
         check = next(x for x in result["checks"] if x["name"] == "playout_unit_preserves_rights_environment")
+        self.assertFalse(check["ok"])
+
+    def test_unset_environment_cannot_disable_rights_evidence_root(self):
+        with self.unit_file.open("a", encoding="utf-8") as stream:
+            stream.write("\n[Service]\nUnsetEnvironment=RF983_MEDIA_RIGHTS_EVIDENCE_ROOT=/var/lib/rf983/rights-evidence\n")
+        result = self.audit()
+        self.assertFalse(result["ok"])
+        check = next(
+            item for item in result["checks"]
+            if item["name"] == "playout_unit_preserves_rights_environment"
+        )
         self.assertFalse(check["ok"])
 
     def test_unset_environment_cannot_disable_content_or_media_gates(self):

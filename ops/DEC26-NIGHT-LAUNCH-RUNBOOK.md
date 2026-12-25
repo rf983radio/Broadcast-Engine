@@ -142,3 +142,54 @@ Redact secrets, private source URLs, personal data and internal network details 
 ---
 
 **Launch principle:** “നിങ്ങളുടെ ലോകം. നിങ്ങളുടെ ശബ്ദം.” — reliable, lawful and verified broadcasting takes priority over meeting a date at any cost.
+
+
+## 10. 26 December 2026 cutover clock
+
+Use these checkpoints relative to the approved public launch time. If a phase overruns, do not compress or skip the next safety gate to preserve the announcement time.
+
+| Checkpoint | Required work | Exit condition |
+|---|---|---|
+| T-180 min | Change freeze, release-owner assignment, commit/CI/review audit, DNS/TLS and rollback verification | Named owner, approved commits, real production endpoints and tested rollback |
+| T-120 min | Host preflight, rights and governance, catalogue decode, backup freshness and restore drills | Every required host/media/rights/recovery check passes |
+| T-60 min | Full ordered launch acceptance on the deployed site and production host | Complete fresh acceptance report; no skipped sections |
+| T-30 min | Run the final report freshness/consistency verifier and independently listen to the public stream | Final verifier GO and actual decoded/audible audio |
+| T-15 min | Release owner reviews evidence, unresolved issues, operator coverage and rollback | Explicit recorded human GO |
+| T+0 to T+30 min | Controlled start under the approved host procedure; continuous observation of website, API, schedule/news, stream and watchdog | Stable service with no abort trigger |
+
+### Capture the ordered acceptance report safely
+
+The acceptance runner writes its report to standard output. Capture that exact output in the private acceptance directory; do not reconstruct or edit it:
+
+```sh
+umask 077
+REPORT=/var/lib/rf983/acceptance/launch-acceptance.json
+python3 /opt/rf983/Broadcast-Engine/ops/launch_acceptance.py \
+  --site-root /var/www/rf983 \
+  --media-root /var/lib/rf983/media \
+  --output-dir /var/lib/rf983/acceptance \
+  --soak-seconds 360 --listeners 5 --audio-seconds 30 \
+  > "$REPORT"
+```
+
+Use the actual verified production paths. The example paths are valid only if those are the paths installed on the real RF983 host. Preserve the runner's exit status: 0 is GO, 1 is NO-GO, 2 means the runner could not start. Never continue after exit 1 or 2.
+
+### Final launch-day report gate
+
+Immediately after the ordered acceptance command exits 0, run:
+
+```sh
+python3 /opt/rf983/Broadcast-Engine/ops/launch_day_gate.py \
+  /var/lib/rf983/acceptance/launch-acceptance.json \
+  --max-age-seconds 7200
+```
+
+The verifier must exit 0. It checks the report timestamp, all five expected top-level sections, detailed check identities, recomputed summary counts, cross-section consistency and GO/NO-GO agreement. It does not rerun the probes or prove continuing health after the report was generated.
+
+The operational section must carry exactly these ten evidence artifact identities: `host_clock_sync`, `readiness`, `runtime_rights_acceptance`, `backup_freshness`, `state_recovery_drill`, `media_recovery_drill`, `audit_integrity`, `incident_sources`, `public_audio_watchdog`, and `public_stream_acceptance`. The manifest validator rejects missing/unexpected/duplicate names, non-positive byte counts and malformed SHA-256 strings. This validates the manifest's completeness and shape; it does not independently authenticate the producer or recompute the private files' hashes at the final gate. Keep the original operational evidence directory protected and intact.
+
+### Human authorization hold point
+
+A machine-generated GO is necessary but not sufficient. The release owner must independently confirm the deployed website revision, public HTTPS website, API, schedule/Malayalam news, real decoded audio, India rights and catalogue approvals, backup restoration, rollback availability and staffed monitoring. Record approver, UTC time, approved Engine/Website SHAs and the private evidence location. Only that explicit human authorization permits the planned public launch.
+
+If any checkpoint is missed, any evidence is stale or incomplete, or the independent listener cannot decode actual audio, record NO-GO and postpone. Do not shorten the soak, bypass the final verifier or waive a rights/recovery check to fit the clock.

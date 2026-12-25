@@ -19,6 +19,8 @@ enabled asset must have one entry keyed by its exact catalogue-relative path:
       "rights_holder": "Rights holder name",
       "licence_id": "RF983-LIC-0001",
       "evidence_ref": "internal-records/RF983-LIC-0001.pdf",
+      "evidence_file": "RF983-LIC-0001.pdf",
+      "evidence_sha256": "REPLACE_WITH_64_CHARACTER_LOWERCASE_SHA256",
       "status": "active",
       "valid_from": "2026-01-01",
       "valid_until": "2027-12-31",
@@ -31,6 +33,13 @@ enabled asset must have one entry keyed by its exact catalogue-relative path:
 
 Use actual verified agreement details; the example is not a licence. Do not
 commit agreements, private evidence, personal data or credentials to Git.
+The `evidence_file` is a path relative to the private evidence root on the
+broadcast host. `evidence_sha256` is the SHA-256 digest of the exact file
+bytes. Every registry asset must have both fields for production acceptance.
+The evidence root and all nested directories must be owner-only (0700); each
+evidence document must be a regular non-symlink file with owner-only (0600)
+permissions. The audit opens path components without following symlinks and
+fails on missing, unsafe, oversized or changed evidence.
 
 ## Run the audit
 
@@ -76,11 +85,13 @@ item. Configure the private service environment:
 RF983_REQUIRE_MEDIA_RIGHTS=1
 RF983_MEDIA_RIGHTS_REGISTRY=/etc/rf983/media-rights.json
 RF983_MEDIA_RIGHTS_TERRITORY=IN
+RF983_MEDIA_RIGHTS_EVIDENCE_ROOT=/var/lib/rf983/rights-evidence
 ```
 
 When enforcement is enabled, the runtime audits **all enabled tracks and
 Malayalam news assets** against the registry before decoding the selected
-item. Any missing, expired, future-dated, inactive, duplicate, malformed or
+item. Production acceptance also verifies every referenced evidence file
+against its recorded SHA-256 digest under `RF983_MEDIA_RIGHTS_EVIDENCE_ROOT`. Any missing, expired, future-dated, inactive, duplicate, malformed or
 out-of-territory permission blocks station playout. An absent registry or
 audit error also blocks playout. The runtime keeps the supervisor heartbeat
 alive, reports a credential-free policy error in runtime status, and retries
@@ -98,3 +109,25 @@ This is a station-wide release/runtime policy: one enabled asset without
 current permission blocks all playout, including otherwise cleared assets.
 Disable or remove an asset only through the normal audited operator workflow;
 do not weaken the registry to bypass a failure.
+
+## Verify the private evidence files
+
+After copying the actual agreements into the protected evidence directory,
+calculate each digest on the host and place it in the matching registry entry:
+
+```sh
+sha256sum /var/lib/rf983/rights-evidence/RF983-LIC-0001.pdf
+```
+
+Then run the independent integrity check:
+
+```sh
+python3 ops/rights_evidence_audit.py \
+  --registry /etc/rf983/media-rights.json \
+  --evidence-root /var/lib/rf983/rights-evidence
+```
+
+The runtime release acceptance invokes this check automatically and blocks
+production GO if any file is missing, unsafe or has changed since its digest
+was recorded. This establishes file integrity and traceability only; it does
+not authenticate the agreement's legal effect, parties, scope or permissions.

@@ -46,33 +46,43 @@ def _relative_parts(value: object) -> tuple[str, ...]:
 
 
 def _open_root(path: str) -> int:
-    """Open the evidence root without traversing symlinks in any path component."""
-    absolute = os.path.abspath(path)
-    parts = PurePosixPath(absolute).parts
-    if not parts or parts[0] != "/":
-        raise ValueError("evidence root must resolve to an absolute POSIX path")
+    """Open an evidence root while rejecting symlinks in every path component."""
+    if not hasattr(os, "O_DIRECTORY") or not hasattr(os, "O_NOFOLLOW"):
+        raise ValueError("platform lacks safe no-follow directory traversal support")
+    raw_path = os.fspath(path)
+    if not os.path.isabs(raw_path):
+        raise ValueError("evidence root path must be absolute")
+    components = raw_path.split(os.sep)
+    if any(component in (".", "..") for component in components):
+        raise ValueError("evidence root path contains an unsafe component")
 
-    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     try:
-        current_fd = os.open("/", flags)
-        for component in parts[1:]:
-            next_fd = os.open(component, flags, dir_fd=current_fd)
+        current_fd = os.open(os.sep, flags)
+    except OSError as exc:
+        raise ValueError("filesystem root cannot be opened safely") from exc
+    try:
+        for component in (part for part in components if part):
+            try:
+                next_fd = os.open(component, flags, dir_fd=current_fd)
+            except OSError as exc:
+                raise ValueError(
+                    "evidence root must not contain symlink or non-directory components"
+                ) from exc
             os.close(current_fd)
             current_fd = next_fd
+
         info = os.fstat(current_fd)
         if not stat.S_ISDIR(info.st_mode):
             raise ValueError("evidence root is not a directory")
         if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o077:
             raise ValueError("evidence root must be operator-owned and private")
-        return current_fd
-    except OSError as exc:
-        if "current_fd" in locals():
+        result_fd = current_fd
+        current_fd = -1
+        return result_fd
+    finally:
+        if current_fd >= 0:
             os.close(current_fd)
-        raise ValueError("evidence root path contains a symlink or non-directory component") from exc
-    except Exception:
-        if "current_fd" in locals():
-            os.close(current_fd)
-        raise
 
 
 def _open_relative(root_fd: int, value: str) -> int:
