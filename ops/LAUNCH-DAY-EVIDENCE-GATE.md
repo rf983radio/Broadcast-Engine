@@ -21,9 +21,13 @@ The default maximum evidence age is two hours. The report timestamp must include
 - Exactly five expected top-level checks: static deployed website, live public website reachability, public live API contract, public schedule/Malayalam-news feed contract and full operational acceptance.
 - Recomputed summary counts and GO/NO_GO consistency.
 - Detailed static website, live website, public API, public content-feed and operational report summaries agree with the top-level checks.
+- The operational evidence manifest contains exactly the ten required artifacts (clock sync, host readiness, runtime rights, backup freshness, state recovery, media recovery, audit integrity, incident sources, public audio watchdog and public stream acceptance), each with a unique name, positive byte count and well-formed SHA-256 digest.
 - A skipped static website, live website, public API, public content-feed or operational check can never produce GO.
 
 The output is deliberately redacted. It contains the decision, evidence age and one summary check, not private paths, URLs, credentials or raw operational reports. Exit status `0` is GO, `1` is NO_GO or invalid evidence.
+
+
+The final verifier rechecks the operational artifact manifest as well as the ten operational check identities. It rejects missing or unexpected artifact names, duplicates, zero-byte entries and malformed digests. This verifies manifest completeness and structure; it does not independently hash private artifact files or prove their authenticity. The upstream operational producer must generate and validate the actual evidence files, and the protected evidence archive must retain them.
 
 ## Safety and limitations
 
