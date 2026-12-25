@@ -137,7 +137,7 @@ sudo -u rf983 python3 /opt/rf983/Broadcast-Engine/ops/website_deployment_audit.p
 
 A NO_GO blocks launch until the deployed HTML/CSS resource graph and public
 HTTPS endpoint configuration are corrected. This is a separate prerequisite;
-it does not replace the seven fresh live evidence reports required below. See
+it does not replace the eight fresh live evidence reports required below. See
 [Public website deployment audit](WEBSITE-DEPLOYMENT-AUDIT.md) for checks and
 limitations.
 
