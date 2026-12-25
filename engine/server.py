@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import stat
 import threading
 import time
 from datetime import datetime, timezone
@@ -24,6 +25,7 @@ from request_guard import RequestRateLimiter
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("RF983_DATA_DIR", ROOT / "data"))
 DATA_FILE = DATA_DIR / "state.json"
+MAX_STATE_BYTES = 16 * 1024 * 1024
 HOST = os.environ.get("RF983_HOST", "127.0.0.1")
 PORT = int(os.environ.get("RF983_PORT", "8783"))
 OPERATOR_TOKEN = os.environ.get("RF983_OPERATOR_TOKEN", "")
@@ -40,6 +42,22 @@ def _configured_operator_rate_limit() -> int:
 _OPERATOR_LIMITER = RequestRateLimiter(
     limit=_configured_operator_rate_limit(), window_seconds=60, max_clients=1024
 )
+
+
+_LOCK = threading.RLock()
+_DEFAULT = {
+    "playlists": [],
+    "programmes": [],
+    "news": [],
+    "tracks": [],
+    "now_playing": {
+        "title": None, "artist": None, "album": None,
+        "programme": None, "status": "offline", "updated_at": None
+    },
+    "events": []
+}
+
+
 def _normalise_origin(value: str) -> str | None:
     """Return a canonical HTTP(S) origin; reject paths, credentials and wildcards."""
     if not isinstance(value, str) or not value or value == "*":
@@ -84,41 +102,120 @@ PUBLIC_WEB_ORIGINS = _configured_public_origins()
 def _is_public_read_path(path: str) -> bool:
     return path == "/api/live" or path.startswith("/api/public/")
 
-_LOCK = threading.RLock()
-_DEFAULT = {
-    "playlists": [],
-    "programmes": [],
-    "news": [],
-    "tracks": [],
-    "now_playing": {
-        "title": None, "artist": None, "album": None,
-        "programme": None, "status": "offline", "updated_at": None
-    },
-    "events": []
-}
-
-
-def _load_state() -> dict[str, Any]:
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    if not DATA_FILE.exists():
-        _save_state(_DEFAULT)
-        return json.loads(json.dumps(_DEFAULT))
+def _open_data_directory() -> int:
+    """Open the configured data directory without following symlink components."""
+    raw_path = os.path.abspath(os.fspath(DATA_DIR))
+    if raw_path == os.sep:
+        raise OSError("state directory cannot be the filesystem root")
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    if not hasattr(os, "O_DIRECTORY") or not hasattr(os, "O_NOFOLLOW"):
+        raise OSError("platform lacks safe no-follow directory traversal support")
+    current_fd = os.open(os.sep, flags)
     try:
-        value = json.loads(DATA_FILE.read_text(encoding="utf-8"))
+        for component in (part for part in raw_path.split(os.sep) if part):
+            try:
+                next_fd = os.open(component, flags, dir_fd=current_fd)
+            except FileNotFoundError:
+                os.mkdir(component, 0o700, dir_fd=current_fd)
+                next_fd = os.open(component, flags, dir_fd=current_fd)
+            os.close(current_fd)
+            current_fd = next_fd
+        info = os.fstat(current_fd)
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid():
+            raise OSError("state directory must be a real directory owned by the service account")
+        if stat.S_IMODE(info.st_mode) & 0o077:
+            os.fchmod(current_fd, 0o700)
+        result_fd = current_fd
+        current_fd = -1
+        return result_fd
+    finally:
+        if current_fd >= 0:
+            os.close(current_fd)
+
+
+def _read_state_file(directory_fd: int) -> dict[str, Any]:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(DATA_FILE.name, flags, dir_fd=directory_fd)
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                or info.st_nlink != 1 or info.st_size > MAX_STATE_BYTES):
+            raise ValueError("state file must be a bounded, service-owned regular file")
+        if stat.S_IMODE(info.st_mode) & 0o077:
+            os.fchmod(fd, 0o600)
+            info = os.fstat(fd)
+        raw = bytearray()
+        while len(raw) <= MAX_STATE_BYTES:
+            chunk = os.read(fd, min(1024 * 1024, MAX_STATE_BYTES + 1 - len(raw)))
+            if not chunk:
+                break
+            raw.extend(chunk)
+        after = os.fstat(fd)
+        signature_before = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+        signature_after = (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)
+        if signature_before != signature_after or len(raw) != info.st_size or len(raw) > MAX_STATE_BYTES:
+            raise ValueError("state file changed while being read or exceeds its size limit")
+        value = json.loads(raw.decode("utf-8"))
         if not isinstance(value, dict):
             raise ValueError("state must be a JSON object")
         for key, default in _DEFAULT.items():
             value.setdefault(key, json.loads(json.dumps(default)))
         return value
-    except (OSError, json.JSONDecodeError, ValueError) as exc:
-        raise RuntimeError(f"Cannot load broadcast state: {exc}") from exc
+    finally:
+        os.close(fd)
+
+
+def _load_state() -> dict[str, Any]:
+    directory_fd = _open_data_directory()
+    try:
+        try:
+            return _read_state_file(directory_fd)
+        except FileNotFoundError:
+            _save_state(_DEFAULT)
+            return json.loads(json.dumps(_DEFAULT))
+        except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
+            raise RuntimeError(f"Cannot load broadcast state: {type(exc).__name__}") from exc
+    finally:
+        os.close(directory_fd)
 
 
 def _save_state(state: dict[str, Any]) -> None:
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    temporary = DATA_FILE.with_suffix(".tmp")
-    temporary.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    os.replace(temporary, DATA_FILE)
+    payload = (json.dumps(state, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    if len(payload) > MAX_STATE_BYTES:
+        raise ValueError("broadcast state exceeds its size limit")
+    directory_fd = _open_data_directory()
+    temporary = ".state-" + secrets.token_hex(16) + ".tmp"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    fd = -1
+    try:
+        fd = os.open(temporary, flags, 0o600, dir_fd=directory_fd)
+        remaining = memoryview(payload)
+        while remaining:
+            try:
+                written = os.write(fd, remaining)
+            except InterruptedError:
+                continue
+            if written <= 0:
+                raise OSError("short write while persisting broadcast state")
+            remaining = remaining[written:]
+        os.fsync(fd)
+        os.fchmod(fd, 0o600)
+        os.close(fd)
+        fd = -1
+        # Replacing a destination symlink replaces the link itself; it never
+        # follows the link to overwrite an unrelated file.
+        os.replace(temporary, DATA_FILE.name, src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
+        os.fsync(directory_fd)
+    except Exception:
+        try:
+            os.unlink(temporary, dir_fd=directory_fd)
+        except OSError:
+            pass
+        raise
+    finally:
+        if fd >= 0:
+            os.close(fd)
+        os.close(directory_fd)
 
 
 _STATE = _load_state()
@@ -173,8 +270,14 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "RF983-Control/0.1"
 
     def log_message(self, fmt: str, *args: Any) -> None:
-        # Keep logs useful without recording request headers or credentials.
-        super().log_message(fmt, *args)
+        # BaseHTTPRequestHandler logs the full request line, including query
+        # values. Keep the path and status while never copying query strings
+        # (which may contain credentials accidentally supplied by a client).
+        safe_args = list(args)
+        if safe_args and isinstance(safe_args[0], str) and safe_args[0] == self.requestline:
+            safe_path = urlparse(self.path).path[:512]
+            safe_args[0] = f"{self.command} {safe_path} {self.request_version}"
+        super().log_message(fmt, *safe_args)
 
     def _send(self, status: int, payload: dict[str, Any], *, public_read: bool = False, headers: dict[str, str] | None = None) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
