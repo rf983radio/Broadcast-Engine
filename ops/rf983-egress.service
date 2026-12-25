@@ -1,0 +1,27 @@
+[Unit]
+Description=Sample RF983 host network egress counters
+Documentation=https://github.com/rf983radio/Broadcast-Engine/blob/main/ops/NETWORK-EGRESS-MONITOR.md
+After=local-fs.target
+
+[Service]
+Type=oneshot
+User=rf983
+Group=rf983
+WorkingDirectory=/opt/rf983/Broadcast-Engine
+EnvironmentFile=/etc/rf983/rf983.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 /opt/rf983/Broadcast-Engine/ops/network_egress_monitor.py --interface ${RF983_NETWORK_INTERFACE} --state-file /var/lib/rf983/network-egress-state.json --json
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ReadOnlyPaths=/opt/rf983/Broadcast-Engine
+ReadWritePaths=/var/lib/rf983
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictAddressFamilies=AF_UNIX
+UMask=0077
