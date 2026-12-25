@@ -1,6 +1,5 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rf983radio.invalid/schemas/malayalam-news-intake.schema.json",
   "title": "RF983 Malayalam News Intake (operator worksheet)",
   "description": "Non-broadcastable candidate worksheet. It records operator-supplied provenance and review states; it does not verify facts, grant rights, approve a bulletin, fetch sources, or generate audio.",
   "type": "object",
@@ -74,7 +73,7 @@
         "script_ml": { "type": "string", "minLength": 1 },
         "target_duration_seconds": { "const": 600 },
         "scheduled_start": { "type": ["string", "null"], "format": "date-time" },
-        "tts_status": { "enum": ["not_configured", "not_requested", "pending", "produced_unreviewed", "rejected", "human_recording_reviewed"] },
+        "tts_status": { "enum": ["not_configured", "not_requested", "pending", "produced_unreviewed", "rejected"] },
         "tts_engine_and_voice": { "type": ["string", "null"] },
         "audio_asset_ref": { "type": ["string", "null"] },
         "audio_sha256": { "type": ["string", "null"], "pattern": "^[a-fA-F0-9]{64}$" },
