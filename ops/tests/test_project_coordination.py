@@ -35,7 +35,7 @@ def make_snapshot():
             "acceptance": {"status": "pending", "evidence": []},
         })
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "generated_at": (NOW - timedelta(minutes=2)).isoformat(),
         "project": {
             "name": "RF983 RADIO",
@@ -47,6 +47,43 @@ def make_snapshot():
 
 
 class ProjectCoordinationTests(unittest.TestCase):
+    def test_part_ownership_matches_current_rf983_eight_part_split(self):
+        self.assertEqual(PARTS, {
+            "part-1": "Cloudflare & Infrastructure",
+            "part-2": "Website & Listener Experience",
+            "part-3": "Music Library & Playlist Engine",
+            "part-4": "Broadcast Engine & Continuous Audio Playout",
+            "part-5": "Malayalam Newsroom & Content Governance",
+            "part-6": "Station Scheduling & Broadcast Automation",
+            "part-7": "Security & State Hardening",
+            "part-8": "Integration, Operational Release Gates & Launch",
+        })
+
+    def test_current_dependency_map_is_acyclic(self):
+        visiting = set()
+        visited = set()
+
+        def visit(part_id):
+            if part_id in visiting:
+                self.fail("approved Part 1–8 dependency map contains a cycle")
+            if part_id in visited:
+                return
+            visiting.add(part_id)
+            for dependency in DEPENDENCIES[part_id]:
+                visit(dependency)
+            visiting.remove(part_id)
+            visited.add(part_id)
+
+        for part_id in PARTS:
+            visit(part_id)
+        self.assertEqual(visited, set(PARTS))
+
+    def test_legacy_schema_version_is_rejected(self):
+        snapshot = make_snapshot()
+        snapshot["schema_version"] = 1
+        with self.assertRaisesRegex(ValueError, "schema_version"):
+            validate_snapshot(snapshot, now=NOW)
+
     def test_eight_in_progress_parts_produce_work_in_progress_not_launch_go(self):
         result = validate_snapshot(make_snapshot(), now=NOW)
         self.assertEqual(result["coordination_state"], "WORK_IN_PROGRESS")
