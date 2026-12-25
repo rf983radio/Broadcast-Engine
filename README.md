@@ -15,6 +15,8 @@ Part 5 specifications:
 - [Daily broadcast operations record](docs/part5-daily-operations-template.md)
 - [Content governance engine and runtime integration](docs/part5-content-governance-engine.md)
 - [Malayalam news candidate source register](docs/part5-news-source-register.md)
+- [Practical Malayalam newsroom workflow](docs/part5-malayalam-newsroom-workflow.md)
+- [Structured Malayalam news intake JSON Schema](ops/schemas/malayalam-news-intake.schema.json)
 - [Rights and news expiry watch](docs/part5-expiry-watch.md)
 - [Consolidated Part 5 launch readiness gate](docs/part5-launch-readiness.md)
 - [Rights and news expiry watch](docs/part5-expiry-watch.md)
