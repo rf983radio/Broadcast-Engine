@@ -293,3 +293,10 @@ broadcast was performed.
 - This report refresh will trigger its own documentation CI; that result is not station-readiness evidence.
 
 The integration candidates remain unmerged. No production host, public stream/API, deployed website, DNS/TLS, actual rights-cleared media, approved Malayalam newsroom, live listener decode, 24-hour production soak, independent production restore, real-device playback or human GO has been verified. **Production remains NO-GO.** No merge, deployment, schedule activation or broadcast was performed.
+
+
+### Exact-head verification — 25 December 2026, 12:33 IST
+
+- **Engine PR #446** latest head `eef85d8e4451e3ae4fbcf2ce6f9b07419924b82d`: all eight jobs passed in workflow #51743992356 (Python 3.10–3.13 and Cloud 3.10–3.13). The current-main comparison is 79 commits ahead, zero behind; 67 files changed. The passing head includes atomic no-follow newsroom report output, endpoint identity binding, and dot-dot evidence-root rejection.
+- **Website PR #52** exact head `76c1a1efefc5a7bf8165f03433733a047807c2a5`: combined static-contract workflow #51742935584 passed.
+- PR #446 and PR #52 remain open and unmerged. No production infrastructure, public stream, rights-cleared media, external listener decode, 24-hour production soak, independent production restore or human GO has been verified. The production decision remains **NO-GO**.
