@@ -1,32 +1,55 @@
-# Part 5 — Current Schedule-Aware Playout Contract
+# Station Scheduling and Song-Safe Playout Contract
 
-## Behaviour on the current main branch
+**Status:** owner-approved station policy; production acceptance remains separate.  
+**Station timezone:** `Asia/Kolkata`.  
+**Architecture:** one continuous public stream, one persistent encoder, one publisher.
 
-- The engine uses one persistent FFmpeg encoder and one Icecast source connection. Media-item transitions do not intentionally create a second publisher or listener stream.
-- Scheduling decisions are made at media-item boundaries. Eligible due Malayalam news has priority in the next-play decision.
-- If a bulletin becomes due while music, fallback audio, programme media, or another bulletin is already playing, the active item is allowed to finish. The next planner decision can then select eligible due news. An active song is never cut short for a news bulletin.
-- A currently playing bulletin is not restarted merely because its schedule entry remains due. Another bulletin does not interrupt the current bulletin.
-- Programme playlist changes apply at media-item boundaries; a programme start does not cut a song in half.
-- Schedule calculations use the station timezone, `Asia/Kolkata`.
+## Approved station clock and priority
 
-## Intro policy and pending integration
+- Malayalam news is due at station-local :00 and :30, with a target duration of 600 seconds.
+- The RF983 station intro is due at :00, :15, :30 and :45.
+- When news and intro are due together, news plays first and the intro follows the bulletin.
+- Missed intro slots coalesce into the latest due slot; they do not build a backlog of repeated jingles.
+- Priority is eligible due news, then due intro, then the normal music/programme rotation.
+- News never cuts an active song short. It waits for the song to reach its media boundary.
+- A newly due bulletin may pre-empt an active intro at a safe decoder/PCM boundary; the intro is not marked complete and is reconsidered after the bulletin.
+- A bulletin does not interrupt another active bulletin. The next eligible bulletin is considered at the next safe media boundary.
+- All schedule calculations use `Asia/Kolkata`, regardless of the host display timezone.
 
-The project-level Part 1 contract specifies quarter-hour station-intro slots, but the current Part 5 content-governance policy says there must be no recurring station-intro playback. That policy conflict is tracked in [issue #462](https://github.com/rf983radio/Broadcast-Engine/issues/462).
+## Ownership
 
-The current main-branch playout loop does not poll for a newly due bulletin during an active intro. PR #461 proposes intro-only pre-emption before the next PCM chunk is sent to the encoder, while preserving active songs and programmes. That proposed behaviour remains unmerged and must not be treated as current-main behaviour until the Part 1/Part 5 policy decision is resolved and the candidate is accepted.
+- Part 5 owns news source evidence, editorial approval, rights eligibility and bulletin release state.
+- Part 6 owns fixed-clock schedule decisions, due-slot coalescing and priority rules.
+- Part 4 owns the single continuous playout process, decoder handoff, persistent encoder and stream publisher.
+- Part 1 owns the cloud/infrastructure workstream; it does not choose editorial content or change schedule policy.
+- The website remains one listener-facing player and does not run a second scheduler or programme player.
 
-## Timing and limitations
+## Implementation status and integration boundary
 
-This is media-boundary scheduling, not a hard real-time guarantee. If news becomes due during a long media item, it waits until that item reaches EOF. Target-host transition latency, decoder shutdown, Icecast continuity and audible behaviour require separate rehearsal and measurement.
+The current `main` implementation preserves the active media item until its normal boundary. PR #461 contains the candidate runtime change that allows a newly due news bulletin to pre-empt an intro without interrupting a song, while retaining the persistent encoder. That candidate behaviour must not be described as deployed or present on `main` until the PR is reviewed, accepted and merged.
 
-This document describes code-level behaviour only. It does not provision Icecast, configure public URLs, verify editorial news audio or rights, establish a production host, or prove 24/7 operation. Schedule overlap reports remain advisory.
+This document records the owner-approved target contract. It does not claim that the pending candidate has been merged or rehearsed on a production host.
+
+## Failure and continuity rules
+
+- A news item is eligible only when Part 5 governance, rights, expiry and editorial/audio review checks pass.
+- A rejected or unavailable bulletin is not aired and must not hold the station indefinitely; the scheduler proceeds according to its approved intro/music continuity rules.
+- Missing intro media must not create a second player or a fabricated audio asset; continue with the normal eligible programme/music decision and report the missing asset.
+- If no eligible programme material exists, use only explicitly approved, rights-cleared continuity content; otherwise report an offline/degraded state rather than inventing content.
+- No scheduler decision can bypass content governance or media-rights gates.
 
 ## Validation
 
 Run from the repository root:
 
 ```sh
+python -m compileall -q engine
 python -m unittest engine.tests.test_playout engine.tests.test_automation -v
 python -m unittest discover -s engine/tests -v
-python -m unittest discover -s ops/tests -v
 ```
+
+CI fixtures validate code paths and scheduling logic. They do not prove editorial truth, rights, actual Malayalam speech, Icecast connectivity, public listener availability or 24/7 operation.
+
+## Production boundary
+
+The contract does not provision a host, configure a public stream URL, approve media, create news audio, or authorize broadcast. Production acceptance requires the RF983-controlled host, approved music/news/intro assets, real endpoint configuration, independent listener decoding, sustained-operation and recovery evidence, and explicit owner authorization.
