@@ -281,3 +281,15 @@ Malayalam newsroom, external audio decode, 24-hour production soak,
 independent production restore, real-device acceptance and human launch GO
 remain unverified. No merge to `main`, deployment, schedule activation or
 broadcast was performed.
+
+
+## 25 December 2026 — final all-parts candidate refresh
+
+- **Engine PR #446** is the preferred current-main integration candidate. Its latest head is `eef85d8e4451e3ae4fbcf2ce6f9b07419924b82d`; the branch comparison reports 79 commits ahead and zero behind current `main`, with 67 changed files. It combines the Part 5 rights-evidence controls, 24-hour multilingual rehearsal, Part 7 newsroom release audit, Part 8 operational/launch-day acceptance, five-person human authorization, HMAC evidence sealing, descriptor-pinned/no-follow/FIFO/ancestor-symlink/hard-link protections, stable media backup snapshots, bounded restore, listener DNS checks, endpoint fingerprints, same-endpoint stream evidence and audio/soak tooling.
+- The 56-file predecessor head passed 8/8 Python/Cloud jobs in workflow #51743518889. The endpoint-identity stream-evidence revision passed 8/8 in #51743690690. The latest revision adds atomic no-follow private newsroom-report output and a dot-dot evidence-root regression test; its exact-head workflow #51743992356 is queued and must finish before the latest revision is marked CI-verified.
+- An intermediate test run failed because test modules were added before their shared `stream_identity.py` dependency landed. The subsequent complete endpoint-identity revision passed 8/8; do not misreport that intermediate failure as a failure of the latest complete source tree.
+- **Website PR #52** combines reconnect jitter, release-asset/offline-precache integrity and fresh ON AIR evidence validation. Exact head `76c1a1efefc5a7bf8165f03433733a047807c2a5` passed the combined static-contract workflow #51742935584. It remains open and unmerged.
+- PR #447 also passed its own 8/8 matrix, but its branch is five commits behind current `main`; PR #446 is the preferred current-main candidate and includes additional rights, rehearsal, launch authorization, media-backup and endpoint-identity work. Do not merge #446 and #447 together or merge overlapping source PRs independently.
+- This report refresh will trigger its own documentation CI; that result is not station-readiness evidence.
+
+The integration candidates remain unmerged. No production host, public stream/API, deployed website, DNS/TLS, actual rights-cleared media, approved Malayalam newsroom, live listener decode, 24-hour production soak, independent production restore, real-device playback or human GO has been verified. **Production remains NO-GO.** No merge, deployment, schedule activation or broadcast was performed.
