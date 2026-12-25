@@ -58,6 +58,65 @@ _DEFAULT = {
 }
 
 
+def _normalise_origin(value: str) -> str | None:
+    """Return a canonical HTTP(S) origin; reject paths, credentials and wildcards."""
+    if not isinstance(value, str) or not value or value == "*":
+        return None
+    try:
+        parsed = urlsplit(value)
+        if (parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname
+                or parsed.username is not None or parsed.password is not None
+                or parsed.path not in {"", "/"} or parsed.query or parsed.fragment):
+            return None
+        port = parsed.port
+        scheme = parsed.scheme.lower()
+        host = parsed.hostname.lower()
+        if ":" in host:
+            host = f"[{host}]"
+        if port is not None and not ((scheme == "http" and port == 80) or (scheme == "https" and port == 443)):
+            host = f"{host}:{port}"
+        return f"{scheme}://{host}"
+    except ValueError:
+        return None
+
+
+def _configured_public_origins() -> frozenset[str]:
+    raw = os.environ.get("RF983_PUBLIC_WEB_ORIGINS")
+    if raw is None:
+        raw = os.environ.get("RF983_CORS_ORIGIN", "")
+    origins = set()
+    for entry in raw.split(","):
+        entry = entry.strip()
+        if not entry:
+            continue
+        normalised = _normalise_origin(entry)
+        if normalised is None:
+            raise ValueError("RF983_PUBLIC_WEB_ORIGINS must contain exact HTTP(S) origins only")
+        origins.add(normalised)
+    return frozenset(origins)
+
+
+PUBLIC_WEB_ORIGINS = _configured_public_origins()
+
+
+def _is_public_read_path(path: str) -> bool:
+    return path == "/api/live" or path.startswith("/api/public/")
+
+_LOCK = threading.RLock()
+_DEFAULT = {
+    "playlists": [],
+    "programmes": [],
+    "news": [],
+    "tracks": [],
+    "now_playing": {
+        "title": None, "artist": None, "album": None,
+        "programme": None, "status": "offline", "updated_at": None
+    },
+    "events": []
+}
+
+
+
 def _open_data_directory() -> int:
     """Open the configured data directory without following symlink components."""
     raw_path = os.path.abspath(os.fspath(DATA_DIR))
