@@ -47,6 +47,8 @@ _OPERATOR_LIMITER = RequestRateLimiter(
 def _open_data_directory() -> int:
     """Open the configured data directory without following symlink components."""
     raw_path = os.path.abspath(os.fspath(DATA_DIR))
+    if raw_path == os.sep:
+        raise OSError("state directory cannot be the filesystem root")
     flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
     if not hasattr(os, "O_DIRECTORY") or not hasattr(os, "O_NOFOLLOW"):
         raise OSError("platform lacks safe no-follow directory traversal support")
@@ -83,6 +85,7 @@ def _read_state_file(directory_fd: int) -> dict[str, Any]:
             raise ValueError("state file must be a bounded, service-owned regular file")
         if stat.S_IMODE(info.st_mode) & 0o077:
             os.fchmod(fd, 0o600)
+            info = os.fstat(fd)
         raw = bytearray()
         while len(raw) <= MAX_STATE_BYTES:
             chunk = os.read(fd, min(1024 * 1024, MAX_STATE_BYTES + 1 - len(raw)))
