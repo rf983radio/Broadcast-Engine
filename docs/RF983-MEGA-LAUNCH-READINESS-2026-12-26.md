@@ -354,3 +354,25 @@ PR #453 is the broadest combined candidate from this development pass and remain
 The full-parts candidate's green CI verifies repository behavior across the test matrix; it does not create real licence documents, validate legal rights, configure a controlled host, publish DNS/TLS, establish a public stream, run actual listener decoding, complete a production 24-hour soak, prove off-host recovery, or provide human authorization. These remain external acceptance tasks.
 
 **Decision: NO-GO for live public broadcasting.** PR #454 is unmerged and no production deployment, schedule activation or broadcast has been performed. Explicit human owner authorization is required before merging or operating production.
+
+
+## 25 December 2026 — latest mega-development verification (12:35 IST)
+
+This section supersedes prior candidate-status snapshots where they conflict. All CI statements below are tied to the exact commit shown.
+
+### Current integrated candidates
+
+- **PR #454 — full release candidate:** exact head `cdadcef3a5aacc8cdba80b89fb6c4c397e64df2c`; workflow #51744902176 completed successfully with all 8 jobs passing (Python 3.10–3.13 and Cloud 3.10–3.13). GitHub currently reports it open, unmerged and mergeable, based on current `main` SHA `3eb8ade3e6afa945228c1164ce8119cb5f9db546`. It combines the broader Part 3/4/5/7/8 release candidate work with newsroom, audio decode probe, backup/catalogue hardening, human authorization, 24-hour synthetic scheduler rehearsal, endpoint-bound evidence and rights-document integrity controls. It is a review candidate, not a production deployment.
+- **PR #453:** exact head `a07f3bd5ff49bbdd8d82726f7f5cb7da0ae07a24`; workflow #51744186988 passed all 8 jobs.
+- **PR #446:** exact current head `eef85d8e4451e3ae4fbcf2ce6f9b07419924b82d`; workflow #51743992356 passed all 8 jobs, but the branch is now five commits behind current `main` and diverged. Do not treat it as the preferred current-main candidate while #454 is available.
+- **PR #447:** exact head `5c62cb818a3dace81e9a8538de5bcd3d236282e1`; workflow #51742943118 passed 8/8, but it is also five commits behind current `main` and diverged.
+- **PR #435 — this readiness report:** exact head `1ceb0a27e57d83506a40fc47c9a0571f3bee764c`; workflow #51745021176 passed all 8 jobs. This section is a new documentation commit and requires its own exact-head CI run.
+- **Website PR #52:** exact head `76c1a1efefc5a7bf8165f03433733a047807c2a5`; website static-contract workflow #51742935584 passed. It remains open/unmerged. This is not Chromium/Firefox/WebKit device playback acceptance or a public deployment.
+
+### Decision and remaining evidence
+
+The latest full release candidate is #454, not the older #446/#447 branches. Keep the overlapping PRs open for human review; do not merge multiple overlapping candidates or infer integration from green source PRs. No PR was merged or closed in this refresh.
+
+The repository still has no verified RF983-controlled production host, configured public stream/API endpoint, DNS/TLS, deployed website, rights-cleared real media catalogue, live Malayalam editorial approvals, real public-listener decode, 24-hour production soak, independent off-host backup restore, real-device playback acceptance or final human GO. Synthetic rehearsal and CI do not substitute for those live acceptance checks.
+
+**Production decision remains NO-GO for live public broadcasting.** No deployment, service activation, schedule activation or broadcast was performed. The 26 December night target is not a reason to waive the missing production evidence or owner authorization.
