@@ -138,7 +138,8 @@ def dispatch(method: str, raw_path: str, body: dict | None = None):
             track = STORE.add_track(
                 body.get("title"), body.get("artist"), body.get("language"),
                 body.get("category"), body.get("path"), body.get("duration_seconds"),
-                audit_event=("create", "track", {"fields": ["title", "artist", "language", "category", "path", "duration_seconds"]})
+                audit_event=("create", "track", {"fields": ["title", "artist", "language", "category", "album", "path", "duration_seconds"]}),
+                album=body.get("album", "")
             )
             return 201, {"item": asdict(track)}
         if method == "POST" and path == "/api/v2/playlists":
