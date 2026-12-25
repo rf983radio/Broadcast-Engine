@@ -223,6 +223,12 @@ class UnifiedLaunchReleaseGateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_bundle(str(alias / "bundle"), str(self.key), "evidence-seal.json")
 
+    def test_dotdot_evidence_root_path_is_rejected(self):
+        self.seal_inputs()
+        unsafe_root = self.root.parent / ".." / self.root.name
+        with self.assertRaises(ValueError):
+            verify_bundle(str(unsafe_root), str(self.key), "evidence-seal.json")
+
     def test_fifo_artifact_is_rejected_without_blocking(self):
         self.seal_inputs()
         artifact = self.evidence_root / self.manifest["checks"][0]["evidence_file"]
