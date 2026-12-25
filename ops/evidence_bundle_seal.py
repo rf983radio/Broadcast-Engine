@@ -46,19 +46,33 @@ def _relative_parts(value: object) -> tuple[str, ...]:
 
 
 def _open_root(path: str) -> int:
+    """Open the evidence root without traversing symlinks in any path component."""
+    absolute = os.path.abspath(path)
+    parts = PurePosixPath(absolute).parts
+    if not parts or parts[0] != "/":
+        raise ValueError("evidence root must resolve to an absolute POSIX path")
+
     flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
-        fd = os.open(path, flags)
+        current_fd = os.open("/", flags)
+        for component in parts[1:]:
+            next_fd = os.open(component, flags, dir_fd=current_fd)
+            os.close(current_fd)
+            current_fd = next_fd
+        info = os.fstat(current_fd)
+        if not stat.S_ISDIR(info.st_mode):
+            raise ValueError("evidence root is not a directory")
+        if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o077:
+            raise ValueError("evidence root must be operator-owned and private")
+        return current_fd
     except OSError as exc:
-        raise ValueError("evidence root must be an existing non-symlink directory") from exc
-    info = os.fstat(fd)
-    if not stat.S_ISDIR(info.st_mode):
-        os.close(fd)
-        raise ValueError("evidence root is not a directory")
-    if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o077:
-        os.close(fd)
-        raise ValueError("evidence root must be operator-owned and private")
-    return fd
+        if "current_fd" in locals():
+            os.close(current_fd)
+        raise ValueError("evidence root path contains a symlink or non-directory component") from exc
+    except Exception:
+        if "current_fd" in locals():
+            os.close(current_fd)
+        raise
 
 
 def _open_relative(root_fd: int, value: str) -> int:
