@@ -604,9 +604,12 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                     # song. The chunk has not reached the encoder yet, so this
                     # transition cannot truncate already-published music audio.
                     if decision.kind == "intro":
-                        newly_due = store.due_items(
-                            __import__("datetime").datetime.now().astimezone()
-                        )
+                        newly_due = [
+                            item for item in store.due_items(
+                                __import__("datetime").datetime.now().astimezone()
+                            )
+                            if not (item.kind == "news" and item.id in suppressed_news_ids)
+                        ]
                         if should_preempt_for_news(decision, newly_due):
                             preempted = True
                             _terminate(decoder)
