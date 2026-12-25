@@ -91,6 +91,25 @@ class CatalogueIntelligenceTests(unittest.TestCase):
         self.assertEqual(report["summary"]["orphan_files"], 2)
         self.assertEqual((self.media / "a.mp3").read_bytes(), b"same")
 
+    def test_media_changed_during_decode_and_hash_is_rejected(self):
+        audio = self.media / "song.mp3"
+        audio.write_bytes(b"audio-before")
+        self.add_track()
+
+        def mutate_during_probe(path, root, timeout):
+            path.write_bytes(b"audio-after-with-different-size")
+            return {
+                "path": "song.mp3", "ok": True, "duration_seconds": 120.0,
+                "codec": "mp3", "sample_rate": 44100, "channels": 2,
+            }
+
+        with patch("catalogue_intelligence.inspect_file", side_effect=mutate_during_probe):
+            report = audit_catalogue(self.database, self.media)
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["summary"]["decode_failed"], 1)
+        self.assertIn("media_changed_during_audit", [x["code"] for x in report["findings"]])
+        self.assertNotIn("sha256", report["files"][0])
+
     def test_duration_mismatch_is_warning_not_corruption(self):
         (self.media / "song.mp3").write_bytes(b"audio")
         self.add_track(duration=180)

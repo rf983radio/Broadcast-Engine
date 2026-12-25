@@ -16,8 +16,9 @@ EXPECTED = {
     "audio", "content_governance", "part5", "decision",
 }
 EXPECTED_STEPS = {
-    "host_acceptance", "broadcast_rights_clearance", "content_governance_clearance",
-    "monitor", "soak", "listeners", "media", "audio", "part5_content_evidence_clearance",
+    "host_acceptance", "broadcast_rights_clearance", "rights_evidence_file_integrity",
+    "content_governance_clearance", "monitor", "soak", "listeners", "media", "audio",
+    "part5_content_evidence_clearance",
 }
 REQUIRED_GO_CHECKS = {
     "host_acceptance",
@@ -217,7 +218,7 @@ def verify_bundle(directory: Path) -> dict:
 
         steps = manifest.get("steps")
         if not isinstance(steps, list) or len(steps) != len(EXPECTED_STEPS):
-            raise EvidenceError("manifest must contain nine producer exit statuses")
+            raise EvidenceError("manifest must contain ten producer exit statuses")
         step_names = []
         step_codes = {}
         for step in steps:

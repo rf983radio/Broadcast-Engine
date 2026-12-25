@@ -25,6 +25,8 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import urljoin, urlsplit
 
+from stream_identity import endpoint_fingerprint
+
 MAX_LISTENERS = 100
 DEFAULT_READ_BYTES = 4096
 MAX_READ_BYTES = 1024 * 1024
@@ -199,6 +201,7 @@ def run_load_test(url: str, listeners: int = 5, timeout: float = 10,
     p95_index = max(0, math.ceil(len(latencies) * 0.95) - 1) if latencies else 0
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
+        "endpoint_fingerprint": endpoint_fingerprint(url),
         "ok": len(successes) == listeners,
         "public_dns_verified": True,
         "attempted_listeners": listeners,

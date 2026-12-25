@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "ops") not in sys.path:
     sys.path.insert(0, str(ROOT / "ops"))
 from media_rights import audit_rights
+from rights_evidence_audit import audit_evidence_files
 from readiness_report import load_environment_file
 
 _TRUTHY = {"1", "true", "yes", "on"}
@@ -140,7 +141,8 @@ def audit_runtime_rights_configuration(
 
     protected_unset = {"RF983_REQUIRE_MEDIA_RIGHTS", "RF983_REQUIRE_CONTENT_GOVERNANCE",
                        "RF983_REQUIRE_MEDIA_PROBE", "RF983_AUTOMATION_DB", "RF983_MEDIA_ROOT",
-                       "RF983_MEDIA_RIGHTS_REGISTRY", "RF983_MEDIA_RIGHTS_TERRITORY"}
+                       "RF983_MEDIA_RIGHTS_REGISTRY", "RF983_MEDIA_RIGHTS_TERRITORY",
+                       "RF983_MEDIA_RIGHTS_EVIDENCE_ROOT"}
     unset_ok = not any(
         token.split("=", 1)[0] in protected_unset for value in unset_variables
         for token in re.split(r"[,;]", value)
@@ -196,17 +198,19 @@ def audit_runtime_rights_configuration(
     database_value = values.get("RF983_AUTOMATION_DB", "").strip()
     registry_value = values.get("RF983_MEDIA_RIGHTS_REGISTRY", "").strip()
     media_root_value = values.get("RF983_MEDIA_ROOT", "").strip()
+    evidence_root_value = values.get("RF983_MEDIA_RIGHTS_EVIDENCE_ROOT", "").strip()
     territory = values.get("RF983_MEDIA_RIGHTS_TERRITORY", "").strip().upper()
     paths_configured = (
         bool(database_value) and bool(registry_value) and bool(media_root_value)
         and Path(database_value).is_absolute() and Path(registry_value).is_absolute()
-        and Path(media_root_value).is_absolute()
+        and Path(media_root_value).is_absolute() and bool(evidence_root_value)
+        and Path(evidence_root_value).is_absolute()
         and bool(re.fullmatch(r"[A-Z]{2}", territory))
     )
     checks.append(_check(
         "rights_inputs_configured", paths_configured,
         "absolute database, registry and media-root paths plus a two-letter territory are configured"
-        if paths_configured else "database, registry, media-root and two-letter territory settings are required",
+        if paths_configured else "database, registry, media-root, evidence-root and two-letter territory settings are required",
     ))
 
     if paths_configured:
@@ -218,6 +222,38 @@ def audit_runtime_rights_configuration(
         database_detail = registry_detail = "required configuration is unavailable"
     checks.append(_check("automation_database_private", database_ok, database_detail))
     checks.append(_check("rights_registry_private", registry_ok, registry_detail))
+
+    evidence_root = Path(evidence_root_value) if evidence_root_value else Path("/")
+    evidence_root_ok, evidence_root_detail = (
+        _private_media_directory(evidence_root) if evidence_root_value
+        else (False, "rights evidence root is not configured")
+    )
+    checks.append(_check(
+        "rights_evidence_root_private", evidence_root_ok, evidence_root_detail,
+    ))
+    evidence_report = None
+    if paths_configured and registry_ok and evidence_root_ok:
+        try:
+            evidence_report = audit_evidence_files(registry, evidence_root)
+        except Exception:
+            evidence_report = None
+    evidence_summary = evidence_report.get("summary") if isinstance(evidence_report, dict) else None
+    evidence_checks = evidence_report.get("checks") if isinstance(evidence_report, dict) else None
+    evidence_valid = (
+        isinstance(evidence_report, dict) and evidence_report.get("schema_version") == 1
+        and evidence_report.get("ok") is True
+        and isinstance(evidence_summary, dict)
+        and isinstance(evidence_checks, list) and bool(evidence_checks)
+        and all(isinstance(item, dict) and item.get("ok") is True for item in evidence_checks)
+        and evidence_summary.get("total") == len(evidence_checks)
+        and evidence_summary.get("failed") == 0
+        and evidence_summary.get("passed") == len(evidence_checks)
+    )
+    checks.append(_check(
+        "rights_evidence_files_integrity", evidence_valid,
+        "every rights registry evidence file exists privately and matches its SHA-256 digest"
+        if evidence_valid else "rights evidence files are missing, unsafe, incomplete or do not match their recorded SHA-256 digests",
+    ))
 
     media_root = Path(media_root_value) if media_root_value else Path("/")
     media_root_ok, media_root_detail = (
@@ -303,6 +339,7 @@ def audit_runtime_rights_configuration(
             "assets_with_rights_records": covered_assets if isinstance(covered_assets, int) and not isinstance(covered_assets, bool) else None,
             "errors": errors if isinstance(errors, int) and not isinstance(errors, bool) else None,
             "warnings": summary.get("warnings") if isinstance(summary, dict) else None,
+        "evidence_files_verified": evidence_summary.get("passed") if isinstance(evidence_summary, dict) else None,
         },
         "scope": (
             "checks the effective systemd unit configuration, rights EnvironmentFile and current "
