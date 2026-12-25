@@ -4,10 +4,12 @@ All timestamps and editorial records are fictional test fixtures. The tests neve
 fetch news, create audio, approve content, mutate schedules, or authorize playout.
 """
 import json
+import os
+import sqlite3
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -16,6 +18,7 @@ sys.path.insert(0, str(ROOT / "ops"))
 
 from automation import AutomationStore
 from content_governance import ContentGovernanceStore
+import newsroom_release_report
 from newsroom_release_report import build_report
 
 
@@ -27,19 +30,17 @@ class LaunchRehearsalTests(unittest.TestCase):
         self.database = self.root / "rehearsal.sqlite3"
         self.media = self.root / "media"
         self.media.mkdir()
-        # Use the actual Part 2 and Part 5 schema initializers.
         AutomationStore(self.database, self.media)
         ContentGovernanceStore(self.database, self.media)
-        self.now = "2026-12-26T04:25:00+00:00"  # 09:55 IST
+        self.now = "2026-12-26T04:25:00+00:00"
         self.start = "2026-12-26T10:00:00+05:30"
         self.end = "2026-12-26T10:10:00+05:30"
         self._insert_operational_news()
         self._insert_approved_governance()
 
     def connect(self):
-        import sqlite3
         db = sqlite3.connect(self.database)
-        db.row_factory = __import__("sqlite3").Row
+        db.row_factory = sqlite3.Row
         return db
 
     def _insert_operational_news(self):
@@ -51,7 +52,6 @@ class LaunchRehearsalTests(unittest.TestCase):
             )
 
     def _insert_approved_governance(self):
-        # Exact Part 5 contract required by audit_news_schedule_approval_binding.
         with self.connect() as db:
             db.execute("""INSERT INTO content_assets
                 (asset_id,asset_type,media_path,sha256,metadata_json,state,created_at,updated_at)
@@ -77,7 +77,7 @@ class LaunchRehearsalTests(unittest.TestCase):
                  "2026-12-26T03:30:00+00:00", "2026-12-26T03:40:00+00:00",
                  "synthetic-fixture", "b" * 64, "approved", "editor-one",
                  "2026-12-26T03:50:00+00:00", 1, "audio-reviewer",
-                 self.start, self.end, "2026-12-26T12:00:00+05:30",
+                 self.start, self.end, "2026-12-26T10:30:00+05:30",
                  "2026-12-26T03:45:00+00:00"))
             details = {
                 "audio_reviewed": True, "audio_reviewer": "audio-reviewer",
@@ -91,6 +91,18 @@ class LaunchRehearsalTests(unittest.TestCase):
 
     def report(self, at=None):
         return build_report(self.database, at=at or self.now)
+
+    def test_missing_or_incomplete_database_schema_blocks_release(self):
+        missing = build_report(self.root / "missing.sqlite3", at=self.now)
+        self.assertFalse(missing["ok"])
+        self.assertEqual(missing["error"], "database_missing")
+        self.assertFalse(missing["broadcast_authorized"])
+        empty_database = self.root / "empty.sqlite3"
+        sqlite3.connect(empty_database).close()
+        incomplete = build_report(empty_database, at=self.now)
+        self.assertFalse(incomplete["ok"])
+        self.assertEqual(incomplete["error"], "news_playout_schema_unavailable")
+        self.assertFalse(incomplete["broadcast_authorized"])
 
     def test_valid_future_bulletin_is_clear_but_not_authorized(self):
         report = self.report()
@@ -110,8 +122,7 @@ class LaunchRehearsalTests(unittest.TestCase):
             db.execute("DELETE FROM news_items WHERE news_id='story-001'")
         report = self.report()
         self.assertFalse(report["ok"])
-        self.assertIn("news_governance_approval_missing",
-                      report["items"][0]["blockers"])
+        self.assertIn("news_governance_approval_missing", report["items"][0]["blockers"])
 
     def test_media_path_mismatch_blocks_release(self):
         with self.connect() as db:
@@ -144,8 +155,7 @@ class LaunchRehearsalTests(unittest.TestCase):
         self.assertTrue(report["ok"])
         self.assertEqual(report["summary"]["playout_completed"], 1)
         self.assertFalse(report["broadcast_authorized"])
-        self.assertTrue(any("public listener decoding" in item
-                            for item in report["limitations"]))
+        self.assertTrue(any("public listener decoding" in item for item in report["limitations"]))
 
     def test_expired_unconfirmed_slot_is_blocked(self):
         report = self.report(at="2026-12-26T04:50:00+00:00")
@@ -167,6 +177,38 @@ class LaunchRehearsalTests(unittest.TestCase):
         report = self.report()
         self.assertFalse(report["ok"])
         self.assertIn("news_source_review_expired", report["items"][0]["blockers"])
+
+
+    def test_report_output_replaces_symlink_without_touching_target(self):
+        victim = self.root / "victim.json"
+        victim.write_text("preserve-this-target", encoding="utf-8")
+        output = self.root / "report.json"
+        output.symlink_to(victim)
+        with patch.object(sys, "argv", [
+            "newsroom_release_report", "--database", str(self.database),
+            "--output", str(output),
+        ]), patch.object(newsroom_release_report, "build_report", return_value={"ok": True}):
+            self.assertEqual(newsroom_release_report.main(), 0)
+        self.assertEqual(victim.read_text(encoding="utf-8"), "preserve-this-target")
+        self.assertFalse(output.is_symlink())
+        self.assertEqual(json.loads(output.read_text(encoding="utf-8")), {"ok": True})
+        self.assertEqual(os.stat(output).st_mode & 0o777, 0o600)
+
+    def test_report_output_rejects_symlinked_parent_directory(self):
+        outside = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(outside))
+        victim = outside / "report.json"
+        parent_link = self.root / "linked-parent"
+        parent_link.symlink_to(outside, target_is_directory=True)
+        output = parent_link / "report.json"
+        with patch.object(sys, "argv", [
+            "newsroom_release_report", "--database", str(self.database),
+            "--output", str(output),
+        ]), patch.object(newsroom_release_report, "build_report", return_value={"ok": True}):
+            with self.assertRaises(SystemExit) as raised:
+                newsroom_release_report.main()
+        self.assertEqual(raised.exception.code, 2)
+        self.assertFalse(victim.exists())
 
 
 if __name__ == "__main__":

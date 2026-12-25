@@ -170,3 +170,19 @@ Do not fill unknown values with estimates. Store the completed record and raw ev
 ## 9. Explicit limitations
 
 This runbook does not provision or purchase hosting, change DNS, issue certificates, configure a firewall, deploy the website, start services, start broadcasting, create rights agreements, approve news, or generate production evidence. Those actions require the actual RF983-controlled environment and authorized human operators. A repository-only change cannot certify the 26 December launch.
+
+
+## 10. Final human authorization hold point
+
+After the fresh machine acceptance report passes `ops/launch_day_gate.py`, run
+`ops/launch_authorization.py` with a private approval record. The final gate
+requires five distinct GO approvals: release owner, host operator, broadcast
+operator, editorial/rights approver and independent verifier. The record must
+reference the exact acceptance-report timestamp and the exact full Engine and
+Website commit SHAs, and expires within 30 minutes.
+
+See [LAUNCH-AUTHORIZATION.md](LAUNCH-AUTHORIZATION.md) for the private JSON
+schema and exact command. A missing role, NO_GO, stale timestamp, expired
+record, repeated approver or commit mismatch is a hard NO-GO. The verifier does
+not cryptographically authenticate identities; the release owner must verify
+the real approvals. It never deploys or starts broadcasting.

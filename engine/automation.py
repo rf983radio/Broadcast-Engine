@@ -531,7 +531,8 @@ class AutomationStore:
     def next_decision(self, playlist_id: str, at: datetime,
                       fallback_path: str | None = None, cooldown_tracks: int = 5,
                       failover_playlist_id: str | None = None,
-                      exclude_news_ids: set[str] | None = None) -> PlayDecision | None:
+                      exclude_news_ids: set[str] | None = None,
+                      rng: random.Random | None = None) -> PlayDecision | None:
         due = self.due_items(at)
         if exclude_news_ids:
             due = [item for item in due
@@ -543,7 +544,7 @@ class AutomationStore:
         if due and due[0].kind == "programme" and due[0].playlist_id:
             playlist_id = due[0].playlist_id
         scheduled_id = due[0].id if due and due[0].kind == "programme" else None
-        track = self.choose_track(playlist_id, at, cooldown_tracks)
+        track = self.choose_track(playlist_id, at, cooldown_tracks, rng=rng)
         if track:
             return PlayDecision(track.id, "music", track.title,
                                 track.path, "scheduled playlist rotation", scheduled_id)
@@ -551,7 +552,7 @@ class AutomationStore:
         # active/default playlist has no eligible catalogue tracks. News keeps
         # absolute priority, and a programme's assigned playlist remains primary.
         if failover_playlist_id and failover_playlist_id != playlist_id:
-            failover_track = self.choose_track(failover_playlist_id, at, cooldown_tracks)
+            failover_track = self.choose_track(failover_playlist_id, at, cooldown_tracks, rng=rng)
             if failover_track:
                 return PlayDecision(
                     failover_track.id, "music", failover_track.title,
