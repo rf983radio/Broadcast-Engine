@@ -15,6 +15,8 @@ import os
 import re
 import stat
 import secrets
+import socket
+import ipaddress
 import sys
 import time
 import urllib.request
@@ -64,6 +66,29 @@ def _validate_https_stream_url(url: str) -> tuple[str, str, int]:
     return parsed.scheme, parsed.hostname.lower().rstrip("."), port
 
 
+def _validate_public_dns(host: str, port: int = 443, resolver=None) -> None:
+    """Fail closed unless every resolved address is globally routable."""
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        normalized = host.rstrip(".").lower()
+        if (normalized == "localhost" or normalized.endswith(
+            (".local", ".internal", ".invalid", ".example", ".test", ".localhost")
+        )):
+            raise ValueError("stream hostname must be a public DNS name") from None
+        resolve = resolver or socket.getaddrinfo
+        try:
+            records = resolve(normalized, port, type=socket.SOCK_STREAM)
+            addresses = {ipaddress.ip_address(record[4][0]) for record in records}
+        except (OSError, IndexError, KeyError, TypeError, ValueError):
+            raise ValueError("stream hostname did not resolve to valid public addresses") from None
+        if not addresses or any(not item.is_global for item in addresses):
+            raise ValueError("stream hostname must resolve only to globally routable addresses")
+    else:
+        if not address.is_global:
+            raise ValueError("stream URL must not use a private or non-global IP address")
+
+
 def _validated_audio_content_type(headers) -> str:
     """Reject successful HTTP responses that are not recognisable audio streams."""
     raw = headers.get("Content-Type", "")
@@ -84,9 +109,10 @@ def _validated_audio_content_type(headers) -> str:
 class _SameOriginHTTPSRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Permit only a small number of redirects to the original HTTPS origin."""
 
-    def __init__(self, original_url: str):
+    def __init__(self, original_url: str, resolver=None):
         super().__init__()
         self.origin = _validate_https_stream_url(original_url)
+        self.resolver = resolver
         self.max_redirections = MAX_REDIRECTS
         self.max_repeats = MAX_REDIRECTS
 
@@ -99,19 +125,24 @@ class _SameOriginHTTPSRedirectHandler(urllib.request.HTTPRedirectHandler):
             return None
         if origin != self.origin or destination.query or destination.fragment:
             return None
+        try:
+            _validate_public_dns(origin[1], origin[2], self.resolver)
+        except ValueError:
+            return None
         return super().redirect_request(req, fp, code, msg, headers, destination_url)
 
 
 def probe_listener(url: str, timeout: float, read_bytes: int,
                    opener: Callable | None = None,
-                   clock: Callable[[], float] = time.monotonic) -> dict:
+                   clock: Callable[[], float] = time.monotonic,
+                   resolver=None) -> dict:
     started = clock()
     request = urllib.request.Request(
         url, headers={"User-Agent": "RF983-Listener-Probe/1.1", "Icy-MetaData": "0"}
     )
     if opener is None:
         safe_opener = urllib.request.build_opener(
-            _SameOriginHTTPSRedirectHandler(url)
+            _SameOriginHTTPSRedirectHandler(url, resolver=resolver)
         )
         open_response = safe_opener.open
     else:
@@ -139,8 +170,10 @@ def probe_listener(url: str, timeout: float, read_bytes: int,
 def run_load_test(url: str, listeners: int = 5, timeout: float = 10,
                   read_bytes: int = DEFAULT_READ_BYTES,
                   opener: Callable | None = None,
-                  clock: Callable[[], float] = time.monotonic) -> dict:
-    _validate_https_stream_url(url)
+                  clock: Callable[[], float] = time.monotonic,
+                  resolver=None) -> dict:
+    origin = _validate_https_stream_url(url)
+    _validate_public_dns(origin[1], origin[2], resolver)
     if isinstance(listeners, bool) or not isinstance(listeners, int) or not 1 <= listeners <= MAX_LISTENERS:
         raise ValueError(f"listeners must be between 1 and {MAX_LISTENERS}")
     if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or not 0 < timeout <= MAX_TIMEOUT_SECONDS:
@@ -152,7 +185,7 @@ def run_load_test(url: str, listeners: int = 5, timeout: float = 10,
     errors: dict[str, int] = {}
     with ThreadPoolExecutor(max_workers=listeners) as pool:
         futures = [
-            pool.submit(probe_listener, url, timeout, read_bytes, opener, clock)
+            pool.submit(probe_listener, url, timeout, read_bytes, opener, clock, resolver)
             for _ in range(listeners)
         ]
         for future in as_completed(futures):
@@ -167,6 +200,7 @@ def run_load_test(url: str, listeners: int = 5, timeout: float = 10,
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "ok": len(successes) == listeners,
+        "public_dns_verified": True,
         "attempted_listeners": listeners,
         "successful_listeners": len(successes),
         "failed_listeners": listeners - len(successes),
