@@ -268,6 +268,7 @@ def seal_bundle(root: str, key_path: str, artifact_paths: list[str], manifest_na
 
 def verify_bundle(root: str, key_path: str, manifest_name: str) -> dict:
     name = _manifest_name(manifest_name)
+    _ensure_key_outside_root(root, key_path)
     key = _read_key(key_path)
     root_fd = _open_root(root)
     try:
