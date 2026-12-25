@@ -1,7 +1,7 @@
 # RF983 RADIO — Mega Development Launch Readiness Report
 
 **Target:** 26 December 2026, night (Asia/Kolkata)  
-**Snapshot:** 24 December 2026 — consolidated newsroom PR #440 passed all eight jobs in #51584852305; current backup restore PR #439 head `202c6d8adf831a05bfd81687012114a2f0a0c14d` passed all eight jobs in #51584937685, including its descriptor-based source-mutation regression test; current unified Part 7/8 PR #436 head `0f50832d6ef2d7db67460053eb171951a910bef4` passed all eight jobs in #51584971164; report head `61e1129e439f0741f40def1435f2321861b3341f` passed all eight jobs in #51585086806; website PR #50 passed #51558554490 and PR #51 passed #51559117860  
+**Snapshot:** 25 December 2026, 12:18 IST — PR #441 exact head `79bfe51e3dc88d373575862fc898ddfb43128d52` passed all eight Python/Cloud jobs in workflow #51585109190; PR #439 head `202c6d8adf831a05bfd81687012114a2f0a0c14d` passed all eight jobs in #51584937685; PR #435 report head `5aa10e93a3127a3aa09f22f70816116525289414` passed all eight jobs in #51585242481; website PR #49/#50/#51 latest checked heads passed workflows #51526203252/#51558554490/#51559117860 respectively. Main push workflow #51742296330 is still running and is not yet a pass.
 **Repositories:** `rf983radio/Broadcast-Engine`, `rf983radio/RF983-Radio`  
 **Scope:** all project parts, repository integration, security, CI evidence and launch decision.
 
@@ -149,3 +149,17 @@ This refresh records the latest checked candidate heads. It is not a production 
 PR #437 and #438 are not being merged independently into the default branch. Their overlapping hardening is being reviewed through PR #441, which combines it with the current unified gate and must pass a fresh complete matrix on its own exact head. PR #439 is a separate backup/restore hardening candidate; its green CI proves only its repository tests, not a production restore. PR #420 still overlaps newsroom release-audit work in #431/#432 and requires a deliberate combined-diff review before any merge sequence.
 
 All pull requests remain subject to human review and explicit owner authorization. No merge to `main`, production deployment, schedule activation or broadcast has been performed.
+
+
+## 25 December 2026 follow-up — 12:18 IST
+
+- **Unified launch integration:** PR #441 head `79bfe51e3dc88d373575862fc898ddfb43128d52` combines the unified Part 7/8 launch gate with descriptor-pinned no-follow reads and non-blocking FIFO rejection. Its exact-head workflow #51585109190 completed with all eight Python/Cloud jobs successful. PR #441 remains open and unmerged. This is a candidate integration test result, not a production launch pass.
+- **Backup restore security:** PR #439 head `202c6d8adf831a05bfd81687012114a2f0a0c14d` passed all eight jobs in workflow #51584937685. The archive extraction and rollback protections have not been exercised against a production backup or independent restore target.
+- **Readiness report:** this report's preceding head `5aa10e93a3127a3aa09f22f70816116525289414` passed all eight jobs in workflow #51585242481. This follow-up is a new documentation revision and requires its own CI run.
+- **Website:** PR #49 reconnect jitter, PR #50 release asset/CI inventory checks, and PR #51 ON AIR freshness checks each have passing static-contract workflows on their recorded heads (#51526203252, #51558554490, #51559117860). PRs #49–#51 remain open and unmerged; no browser-engine/device acceptance or public stream playback is established.
+- **Default branch:** Broadcast Engine main advanced to `adbf7eccaffa894d4be32046d75c491a765f4b6f`; its push workflow #51742296330 was still running at this snapshot (some jobs passed, Python matrix jobs remained in progress/queued). Do not treat the main push as green until the exact run completes successfully.
+- **Integration discipline:** PR #441 is the consolidated Part 7/8 security candidate and should be reviewed as a single integration path rather than merging overlapping #436–#438 independently. PR #440 is the newsroom consolidation; PR #439 is separate backup/restore hardening. All remain open and require owner review and explicit merge authorization.
+
+### Current release decision
+
+**NO-GO for live public broadcasting remains in force.** Only GitHub is confirmed as project infrastructure. There is still no verified RF983-controlled production host, public stream/API endpoint, DNS/TLS deployment, production media store, independent backup destination, real rights/editorial approvals, public listener audio decode, 24-hour public stream soak, production restore result, real browser/device acceptance, or final human launch authorization. Green candidate CI does not fill any of those gaps. No merge, deployment, production activation, or broadcast was performed by this update.
