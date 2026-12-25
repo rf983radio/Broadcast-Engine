@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import random
 import sys
 import tempfile
 from datetime import datetime, timedelta
@@ -49,6 +50,9 @@ def run_rehearsal(start: datetime) -> dict:
             for language in LANGUAGES
         ]
         playlist = store.create_playlist("Synthetic five-language rotation", [track.id for track in tracks])
+        track_languages = {track.id: track.language for track in tracks}
+        music_language_counts = {language: 0 for language in LANGUAGES}
+        rng = random.Random(98326)
 
         news_ids = []
         cursor = start
@@ -85,16 +89,22 @@ def run_rehearsal(start: datetime) -> dict:
             store.record_intro_slot(intro.item_id, completed_at=intro_at + timedelta(seconds=1))
 
             music_at = intro_at + timedelta(seconds=2)
-            music = store.next_decision(playlist, music_at, cooldown_tracks=0)
+            music = store.next_decision(playlist, music_at, cooldown_tracks=0, rng=rng)
             if music is None or music.kind != "music":
                 raise AutomationError(f"music did not resume after scheduled items at {boundary.isoformat()}")
             music_decisions.append(music.item_id)
+            language = track_languages.get(music.item_id)
+            if language not in music_language_counts:
+                raise AutomationError("music decision has an unexpected fixture language")
+            music_language_counts[language] += 1
             store.record_play(music.item_id, played_at=music_at)
 
         if len(news_decisions) != 48 or len(intro_decisions) != 96 or len(music_decisions) != 96:
             raise AutomationError("24-hour rehearsal did not complete all expected decisions")
         if len(set(news_decisions)) != 48 or len(set(intro_decisions)) != 96:
             raise AutomationError("duplicate news or intro decisions detected")
+        if sum(music_language_counts.values()) != 96 or any(count == 0 for count in music_language_counts.values()):
+            raise AutomationError("24-hour rehearsal did not exercise every multilingual music language")
 
         return {
             "schema_version": 1,
@@ -106,6 +116,8 @@ def run_rehearsal(start: datetime) -> dict:
             "news_decisions": len(news_decisions),
             "intro_slots": len(intro_decisions),
             "music_resumptions": len(music_decisions),
+            "music_language_counts": music_language_counts,
+            "music_selection_seed": 98326,
             "synthetic_languages": list(LANGUAGES),
             "scheduler_rehearsal_pass": True,
             "limitations": [
