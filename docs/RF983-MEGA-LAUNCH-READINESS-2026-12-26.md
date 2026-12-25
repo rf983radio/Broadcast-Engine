@@ -242,3 +242,42 @@ This section is the latest checked comparison and supersedes earlier candidate-s
 PR #447 is green but behind current main; PR #446 is current-main based but its exact-head CI is queued. Keep both as alternatives until #446's complete matrix finishes and their full diffs are compared. Do not merge both or merge overlapping source candidates independently. All PRs remain subject to owner review and explicit merge authorization.
 
 **Production decision: NO-GO.** Only GitHub is confirmed as RF983 infrastructure. There is no verified RF983-controlled production host, public stream/API endpoint, DNS/TLS deployment, production media store, independent backup target, real rights-cleared music/news assets, editorial/source approvals, public listener audio decode, 24-hour live soak, production restore, real-browser/device acceptance or final human launch authorization. No production activation, deployment, schedule activation or broadcast has been performed.
+
+## 25 December 2026 — latest candidate-head verification
+
+This addendum supersedes the earlier PR #446 head and CI snapshot above.
+
+- **PR #446 — current-main all-parts integration candidate:** latest head
+  `30d87bd719ffc566f831b1f198ee9f74c91115e9`; open and unmerged. The
+  comparison against current `main` reports 74 commits ahead and zero behind;
+  GitHub currently reports it mergeable. The latest documentation commit
+  records the exact-head validation requirement. No workflow run was
+  discoverable yet for this exact head, so this candidate is **not CI-verified**
+  until a complete fresh matrix is recorded.
+- **PR #447 — broad all-parts candidate:** head
+  `5c62cb818a3dace81e9a8538de5bcd3d236282e1`; all eight Python/Cloud jobs
+  passed in workflow #51742943118. Its comparison against current `main`
+  reports five commits behind; it is not the preferred current-main candidate.
+- **PR #439 — bounded backup restore:** exact head
+  `24ac37d335b35271acace838b8d1342cc8c7d38d`; all eight jobs passed in
+  workflow #51742510775.
+- **PR #435 — this report:** pre-addendum head
+  `f9c0d37ed5ebbd49ac124739d6ae6fcae2676ff4`; all eight jobs passed in
+  workflow #51742461703. This addendum creates a new report head and requires
+  its own CI run.
+- **Website PR #52:** head
+  `76c1a1efefc5a7bf8165f03433733a047807c2a5`; its static-contract workflow
+  #51742935584 passed. The PR remains open and unmerged.
+
+The preferred code-review path is PR #446 after its exact-head full CI matrix
+finishes and its complete diff is reviewed. Do not merge PR #446 and #447
+together or merge overlapping source candidates independently. The website
+candidate is separate and still needs authorized review and integration.
+
+**Production remains NO-GO.** Green CI and a current-main branch comparison do
+not establish a live station. The RF983-controlled host, deployed website,
+public stream/API, DNS/TLS, rights-cleared multilingual media, approved
+Malayalam newsroom, external audio decode, 24-hour production soak,
+independent production restore, real-device acceptance and human launch GO
+remain unverified. No merge to `main`, deployment, schedule activation or
+broadcast was performed.
