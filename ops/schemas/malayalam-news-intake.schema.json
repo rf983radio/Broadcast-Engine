@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RF983 Malayalam News Intake (operator worksheet)",
+  "description": "Non-broadcastable candidate worksheet. It records operator-supplied provenance and review states; it does not verify facts, grant rights, approve a bulletin, fetch sources, or generate audio.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["record_type", "record_id", "created_at", "updated_at", "status", "sources", "stories", "bulletin"],
+  "properties": {
+    "record_type": { "const": "rf983_malayalam_news_intake_v1" },
+    "record_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "created_at": { "type": "string", "format": "date-time" },
+    "updated_at": { "type": "string", "format": "date-time" },
+    "status": { "enum": ["candidate", "needs_verification", "editorial_review", "audio_review", "release_ready", "rejected", "withdrawn"] },
+    "sources": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["source_id", "publisher", "url", "published_at", "retrieved_at", "evidence_ref", "evidence_sha256", "source_identity_review", "reuse_basis"],
+        "properties": {
+          "source_id": { "type": "string", "minLength": 1 },
+          "publisher": { "type": "string", "minLength": 1 },
+          "url": { "type": "string", "format": "uri", "pattern": "^https://" },
+          "author_or_issuing_office": { "type": ["string", "null"] },
+          "published_at": { "type": ["string", "null"], "format": "date-time" },
+          "retrieved_at": { "type": "string", "format": "date-time" },
+          "evidence_ref": { "type": "string", "minLength": 1 },
+          "evidence_sha256": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" },
+          "source_identity_review": { "enum": ["not_checked", "verified", "failed"] },
+          "reuse_basis": { "enum": ["not_assessed", "permission_documented", "specific_reuse_terms_reviewed", "legal_review_required", "not_permitted"] },
+          "reuse_evidence_ref": { "type": ["string", "null"] },
+          "attribution_text": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "stories": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["story_id", "headline_ml", "summary_ml", "claims", "freshness", "duplicate_check", "editorial_decision"],
+        "properties": {
+          "story_id": { "type": "string", "minLength": 1 },
+          "headline_ml": { "type": "string", "minLength": 1 },
+          "summary_ml": { "type": "string", "minLength": 1 },
+          "claims": {
+            "type": "array", "minItems": 1,
+            "items": {
+              "type": "object", "additionalProperties": false,
+              "required": ["claim_id", "claim_text", "evidence_source_ids", "verification", "attribution"],
+              "properties": {
+                "claim_id": { "type": "string", "minLength": 1 },
+                "claim_text": { "type": "string", "minLength": 1 },
+                "evidence_source_ids": { "type": "array", "minItems": 1, "items": { "type": "string" }, "uniqueItems": true },
+                "verification": { "enum": ["unverified", "primary_source_confirmed", "independently_corroborated", "conflicting", "unsupported", "withdrawn"] },
+                "attribution": { "type": "string", "minLength": 1 },
+                "reviewer": { "type": ["string", "null"] },
+                "reviewed_at": { "type": ["string", "null"], "format": "date-time" },
+                "conflict_note": { "type": ["string", "null"] }
+              }
+            }
+          },
+          "freshness": { "enum": ["breaking", "urgent", "same_day", "background", "expired", "unknown"] },
+          "duplicate_check": { "enum": ["not_checked", "clear", "possible_duplicate", "update_existing_story"] },
+          "duplicate_of": { "type": ["string", "null"] },
+          "editorial_decision": { "enum": ["pending", "include", "hold", "exclude", "correction", "withdraw"] },
+          "editorial_note": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "bulletin": {
+      "type": "object", "additionalProperties": false,
+      "required": ["script_ml", "target_duration_seconds", "scheduled_start", "tts_status", "audio_asset_ref", "audio_review_status", "editor", "independent_reviewer"],
+      "properties": {
+        "script_ml": { "type": "string", "minLength": 1 },
+        "target_duration_seconds": { "const": 600 },
+        "scheduled_start": { "type": ["string", "null"], "format": "date-time" },
+        "tts_status": { "enum": ["not_configured", "not_requested", "pending", "produced_unreviewed", "rejected"] },
+        "tts_engine_and_voice": { "type": ["string", "null"] },
+        "audio_asset_ref": { "type": ["string", "null"] },
+        "audio_sha256": { "type": ["string", "null"], "pattern": "^[a-fA-F0-9]{64}$" },
+        "audio_review_status": { "enum": ["not_started", "pending", "passed", "failed"] },
+        "audio_reviewer": { "type": ["string", "null"] },
+        "editor": { "type": ["string", "null"] },
+        "independent_reviewer": { "type": ["string", "null"] },
+        "release_decision_ref": { "type": ["string", "null"] }
+      }
+    },
+    "withdrawal_or_correction_note": { "type": ["string", "null"] }
+  }
+}
