@@ -138,6 +138,18 @@ def _read_artifact(root_fd: int, relative_path: str) -> tuple[int, str]:
         os.close(fd)
 
 
+def _ensure_key_outside_root(root: str, key_path: str) -> None:
+    """Keep the HMAC secret outside the directory whose contents it authenticates."""
+    root_real = os.path.realpath(root)
+    key_real = os.path.realpath(key_path)
+    try:
+        common = os.path.commonpath((root_real, key_real))
+    except ValueError as exc:
+        raise ValueError("signing key must be outside the evidence root") from exc
+    if os.path.normcase(common) == os.path.normcase(root_real):
+        raise ValueError("signing key must be outside the evidence root")
+
+
 def _read_key(path: str) -> bytes:
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
