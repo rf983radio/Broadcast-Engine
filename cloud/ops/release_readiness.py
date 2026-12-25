@@ -16,7 +16,8 @@ import ssl
 import subprocess
 import time
 from urllib.error import URLError
-from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 ROOT = Path(__file__).resolve().parents[2]
 import sys
@@ -77,10 +78,21 @@ def inspect_compose(docker: str = "docker", env_file: Path = ENV_FILE) -> tuple[
     return True, "All required Compose services report running and no unhealthy health state."
 
 
+class _NoHttpsDowngradeRedirectHandler(HTTPRedirectHandler):
+    """Permit redirects except any transition from HTTPS to plaintext HTTP."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if (urlsplit(req.full_url).scheme.lower() == "https"
+                and urlsplit(newurl).scheme.lower() != "https"):
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def check_http(url: str, timeout: float = 8.0) -> tuple[bool, str]:
     try:
         request = Request(url, headers={"User-Agent": "RF983-Cloud-Readiness/1.0"})
-        with urlopen(request, timeout=timeout) as response:
+        opener = build_opener(_NoHttpsDowngradeRedirectHandler())
+        with opener.open(request, timeout=timeout) as response:
             code = response.status
             if 200 <= code < 400:
                 return True, f"HTTP endpoint responded with status {code}."
