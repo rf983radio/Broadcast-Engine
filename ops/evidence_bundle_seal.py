@@ -150,6 +150,8 @@ def _read_key(path: str) -> bytes:
             raise ValueError("signing key must be a regular file")
         if info.st_uid != os.geteuid():
             raise ValueError("signing key must be owned by the current operator")
+        if info.st_nlink != 1:
+            raise ValueError("signing key must not have additional hard links")
         if stat.S_IMODE(info.st_mode) & 0o077:
             raise ValueError("signing key permissions must not allow group or other access")
         if not MIN_KEY_BYTES <= info.st_size <= MAX_KEY_BYTES:
@@ -239,6 +241,18 @@ def read_artifact_bytes(root: str, relative_path: str) -> bytes:
         os.close(root_fd)
 
 
+def _ensure_key_outside_root(root: str, key_path: str) -> None:
+    """Reject signing keys stored anywhere inside the evidence bundle."""
+    root_real = os.path.realpath(root)
+    key_real = os.path.realpath(key_path)
+    try:
+        common = os.path.commonpath((root_real, key_real))
+    except ValueError as exc:
+        raise ValueError("signing key must be outside the evidence root") from exc
+    if os.path.normcase(common) == os.path.normcase(root_real):
+        raise ValueError("signing key must be outside the evidence root")
+
+
 def seal_bundle(root: str, key_path: str, artifact_paths: list[str], manifest_name: str) -> dict:
     if not artifact_paths:
         raise ValueError("at least one evidence artifact is required")
@@ -251,6 +265,7 @@ def seal_bundle(root: str, key_path: str, artifact_paths: list[str], manifest_na
         raise ValueError("duplicate evidence artifact path")
     if name in canonical_paths:
         raise ValueError("manifest cannot be included as its own artifact")
+    _ensure_key_outside_root(root, key_path)
     key = _read_key(key_path)
     root_fd = _open_root(root)
     try:
@@ -277,6 +292,7 @@ def seal_bundle(root: str, key_path: str, artifact_paths: list[str], manifest_na
 
 def verify_bundle(root: str, key_path: str, manifest_name: str) -> dict:
     name = _manifest_name(manifest_name)
+    _ensure_key_outside_root(root, key_path)
     key = _read_key(key_path)
     root_fd = _open_root(root)
     try:
