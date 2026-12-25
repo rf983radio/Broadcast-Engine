@@ -545,6 +545,8 @@ class FFmpegContinuousOutputIntegrationTests(unittest.TestCase):
                         if decoder.poll() is None:
                             decoder.terminate()
                             decoder.wait(timeout=5)
+                        if decoder.stdout is not None:
+                            decoder.stdout.close()
                     self.assertEqual(encoder.pid, encoder_pid)
                     self.assertIsNone(encoder.poll(), "shared MP3 encoder exited at a track boundary")
 
