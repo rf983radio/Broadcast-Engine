@@ -119,7 +119,7 @@ def _load_state() -> dict[str, Any]:
 
 
 def _save_state(state: dict[str, Any]) -> None:
-    payload = (json.dumps(state, ensure_ascii=False, indent=2) + "\\n").encode("utf-8")
+    payload = (json.dumps(state, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     if len(payload) > MAX_STATE_BYTES:
         raise ValueError("broadcast state exceeds its size limit")
     directory_fd = _open_data_directory()
