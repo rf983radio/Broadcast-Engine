@@ -462,3 +462,69 @@ Part 1 must also decide whether the GitHub Pages deployment is an approved tempo
 **NO-GO for live public broadcasting remains in force.** Green repository CI and a successful GitHub Pages deployment do not establish a production stream, licensed programme inventory, approved editorial operation, resilient hosting or owner authorization.
 
 No Part 8 action changed Cloudflare, DNS, hosting configuration, public stream/API configuration, station scheduling, production media, service activation or broadcast operation.
+
+
+---
+
+## Part 8 follow-up snapshot — 26 December 2026, current-head recheck
+
+This entry supersedes the preceding 26 December snapshot where repository state has changed. Historical entries above are retained as audit history.
+
+### Current GitHub integration
+
+- Broadcast-Engine PR #460 (structured Malayalam newsroom workflow) is merged; its exact-head workflow #51836296375 passed.
+- Broadcast-Engine PR #461 (fixed-clock schedule and intro-only pre-emption) is merged; exact-head workflow #51836590622 passed.
+- Broadcast-Engine PR #464 (Malayalam-first language rotation and persistent play-history balancing) is merged; exact-head workflow #51837006805 passed.
+- Broadcast-Engine PR #466 (state-file symlink/hard-link protections and query-string credential redaction) is merged; exact-head workflow #51836787470 passed.
+- RF983-Radio PR #53 (visible playback errors and bounded reconnect messaging) is merged; exact-head workflow #51836200044 passed.
+- PR #465 was closed without being merged as a PR, but the real FFmpeg continuous-output integration test and CI FFmpeg installation are present on current engine `main`. The current-main push workflow below exercises the merged tree.
+- PRs #467, #475 and #476 were closed/superseded to avoid duplicate schedule-document changes. PR #477 is the single remaining documentation correction for issue #462.
+- Engine PR #472 (Part 8 readiness refresh) is merged.
+
+### Exact current-main validation
+
+- Broadcast-Engine current-main snapshot: `aa7fd138561c29ba7f13c4f43c696d665a8cbcf5`.
+- Engine push workflow **#51837823075** completed successfully across all eight jobs: Python 3.10, 3.11, 3.12, 3.13 and RF983 Cloud tests 3.10, 3.11, 3.12, 3.13.
+- RF983-Radio main: `546b99790972c0fc463de16bc9c4c5f05a09822d`; website checks workflow **#51837471144** passed.
+- Website Pages deployment workflow **#51837469738** completed successfully and published `https://rf983radio.github.io/RF983-Radio/`. This is a GitHub Pages deployment, not a production radio host or stream.
+
+### Remaining open repository work
+
+- Broadcast-Engine PR #477 updates the stale schedule document to match the owner-approved fixed clock and the now-merged PR #461 runtime. Its exact-head workflow **#51837902827** passed all eight Python/Cloud jobs; GitHub reports it mergeable. It remains open for owner review.
+- Engine issue #462 remains open pending the schedule-document correction and target-host rehearsal.
+- Website issue #54 remains open: the GitHub Pages deployment conflicts with the repository's self-hosted-only publication policy unless the owner explicitly accepts it as a temporary preview.
+- Engine issue #463 remains open for actual production music inventory and rights evidence. The code-level catalogue is not a populated, rights-cleared production library.
+
+### Cloudflare / Part 1 read-only inventory
+
+The connected Cloudflare profile can access one standard account. Read-only API inspection found:
+- 0 Worker scripts.
+- 0 Cloudflare Pages projects.
+- 0 DNS zones.
+- R2 is not enabled for the account; the API responds that R2 must be enabled in the Cloudflare Dashboard.
+
+No Cloudflare resource was created, enabled, modified or deleted. This inventory does not establish a production host, stream server, public domain or music storage.
+
+### Website and station endpoint state
+
+The current website still contains exactly one audio element, `radio-audio`. The checked-in public `streamUrl` and `apiBaseUrl` are both empty. Therefore the website can be deployed as a static page, but it cannot connect listeners to a verified public RF983 audio stream or live status API yet.
+
+### Workstream numbering coordination risk
+
+The older `docs/part1-master-development-control.md` and `ops/project_coordination.py` still encode an earlier eight-part numbering scheme. The current owner-assigned work split is:
+1. Cloudflare / infrastructure.
+2. Website / listener experience.
+3. Music library / playlist engine.
+4. Broadcast engine / continuous playout.
+5. Malayalam newsroom.
+6. Station scheduling / automation.
+7. Security / state hardening.
+8. Integration / operational release gates.
+
+The old master mapping should be reconciled with this current assignment in a separate coordinated documentation/schema change; do not create duplicate implementation work or misattribute merged PRs.
+
+### Production decision
+
+**NO-GO for live public broadcasting.** The code-level scheduling, multilingual rotation, newsroom workflow, security hardening and website playback recovery have advanced and the current engine main CI is green. However, no RF983-controlled always-on production host, configured public stream/API endpoint, approved DNS/TLS and hosting model, populated rights-cleared music catalogue, approved Malayalam bulletin assets, independent public listener decode, target-host rehearsal, 24-hour live soak, independent production restore, real-device acceptance or explicit human GO has been verified.
+
+No production service, stream, schedule activation, DNS, Cloudflare resource or broadcast was started by this follow-up.
