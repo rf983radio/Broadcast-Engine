@@ -392,3 +392,21 @@ This entry supersedes earlier candidate snapshots where they conflict.
 The synthetic scheduler rehearsal and CI do not constitute a 24-hour live broadcast soak. No RF983-controlled production host, configured public stream/API, verified DNS/TLS, rights-cleared live media, approved Malayalam newsroom feed, external listener decode against the real stream, independent off-host restore, production alerting or human launch GO has been verified.
 
 **Production decision: NO-GO.** The engine and website candidates remain open and unmerged. No production deployment, schedule activation or broadcast has been performed. A human owner must review the complete current diff and explicitly authorize any merge or production action.
+
+
+## 25 December 2026 — corrected current-head integration status (latest)
+
+This addendum supersedes all earlier PR #446/#454 candidate-selection statements above where they conflict. Exact commit and workflow references are authoritative:
+
+- **Broadcast-Engine PR #446 is the preferred current-main all-parts review candidate.** Head `eef85d8e4451e3ae4fbcf2ce6f9b07419924b82d`, 67 changed files, 4,670 additions and 182 deletions. It is based on current `main` `3eb8ade3e6afa945228c1164ce8119cb5f9db546`, compares 79 commits ahead and zero behind, and GitHub reports it open, unmerged and mergeable. Exact-head workflow #51743992356 passed all eight Python 3.10–3.13 and RF983 Cloud 3.10–3.13 jobs.
+- **Broadcast-Engine PR #454 is an alternate full release candidate, not the selected integration base.** Head `cdadcef3a5aacc8cdba80b89fb6c4c397e64df2c`, 69 changed files; exact-head workflow #51744902176 passed all eight jobs. However, its commit graph compares five commits behind and 153 ahead of current `main`; it is diverged. Do not describe it as current-main based or merge it alongside #446 without reconciling the histories.
+- PR #453 head `a07f3bd5ff49bbdd8d82726f7f5cb7da0ae07a24` passed all eight jobs in #51744186988. It is a narrower predecessor to #454.
+- **Website PR #52** head `76c1a1efefc5a7bf8165f03433733a047807c2a5` passed its combined static-contract workflow #51742935584. It is 9 commits ahead and zero behind current website `main` `26cabdd68af27102eb8919a2a9daddddee79247b`, with 9 changed files. It combines reconnect jitter, release asset/CI inventory integrity and fresh ON AIR evidence validation. It remains open and unmerged.
+- Website PRs #49, #50 and #51 each have their own passing exact-head checks, but #52 is the combined candidate; do not merge overlapping website candidates independently alongside #52.
+- This report PR #435 current head before this addendum is `0af8ac65b2f92f22f79171a15d304affbd6b3bbc`; its documentation workflow #51745490242 is queued. Prior report head `1ceb0a27e57d83506a40fc47c9a0571f3bee764c` passed #51745021176. The new report revision requires its own CI.
+
+### Review and release boundaries
+
+PR #446's repository tests validate the combined software/test tree, not the production station. HMAC sealing protects evidence integrity but does not prove the underlying evidence is true. Rights-document SHA-256 checks prove byte integrity, not licence validity or territorial/scope coverage. The five-role authorization validator checks distinct approver labels but does not cryptographically authenticate people; the owner must independently verify identities and authority. The 24-hour multilingual rehearsal is synthetic scheduler coverage, not a live 24-hour broadcast. DNS preflight and endpoint fingerprints do not pin the eventual socket destination or prove the stream's actual audio/capacity.
+
+**Production decision remains NO-GO.** Only GitHub is confirmed as available RF983 infrastructure. No RF983-controlled production host, deployed website, real public stream/API endpoint, production DNS/TLS, licensed production media, approved Malayalam news source/bulletins, public listener audio result, 24-hour live soak, independent production restore, real-browser/device acceptance or final human GO has been verified. PR #446 and PR #52 remain unmerged review candidates. No deployment, schedule activation, service start or broadcast has been performed.
