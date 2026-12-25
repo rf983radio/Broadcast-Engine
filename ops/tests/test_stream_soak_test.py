@@ -15,6 +15,7 @@ from stream_soak_test import (
     measure_stream,
     write_private_report,
 )
+from stream_identity import endpoint_fingerprint
 
 
 class FakeResponse:
@@ -82,6 +83,7 @@ class StreamSoakTests(unittest.TestCase):
         self.assertEqual(report["content_type"], "audio/mpeg")
         self.assertFalse(report["audio_decoded"])
         self.assertTrue(report["public_dns_verified"])
+        self.assertEqual(report["endpoint_fingerprint"], endpoint_fingerprint("https://stream.rf983.com/stream"))
         self.assertEqual(report["minimum_kbit_s"], 0.01)
 
     def test_ogg_and_audio_types_are_accepted(self):
