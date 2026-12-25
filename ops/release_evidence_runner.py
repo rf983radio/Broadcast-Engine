@@ -193,6 +193,17 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
         raise ValueError("runtime rights registry must be an existing regular file")
     if os.name=="posix" and stat.S_IMODE(registry_path.stat().st_mode)&0o077:
         raise PermissionError("runtime rights registry must not have group/world permissions")
+    evidence_root_value=child_env.get("RF983_MEDIA_RIGHTS_EVIDENCE_ROOT","").strip()
+    if not evidence_root_value:
+        raise ValueError("RF983_MEDIA_RIGHTS_EVIDENCE_ROOT must identify the private rights evidence directory")
+    rights_evidence_root=Path(evidence_root_value)
+    if not rights_evidence_root.is_absolute():
+        raise ValueError("RF983_MEDIA_RIGHTS_EVIDENCE_ROOT must be an absolute path")
+    _reject_symlink_components(rights_evidence_root,"rights evidence root")
+    if not rights_evidence_root.is_dir():
+        raise ValueError("RF983_MEDIA_RIGHTS_EVIDENCE_ROOT must be an existing directory")
+    if os.name=="posix" and stat.S_IMODE(rights_evidence_root.stat().st_mode)&0o077:
+        raise PermissionError("rights evidence root must be owner-only (mode 0700)")
     rights_territory=child_env.get("RF983_MEDIA_RIGHTS_TERRITORY","IN").strip()
     if len(rights_territory)!=2 or not rights_territory.isalpha() or rights_territory.upper()!=rights_territory:
         raise ValueError("RF983_MEDIA_RIGHTS_TERRITORY must be a two-letter uppercase country code")
@@ -248,13 +259,37 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
             "--json-out",str(files["rights"])],child_env,60)
     except subprocess.TimeoutExpired:
         rights_code=124
+    rights_integrity_tmp=run_dir/"rights-evidence-integrity.stdout.tmp"
+    with rights_integrity_tmp.open("x",encoding="utf-8") as handle:
+        try:
+            rights_integrity_code=_run([py,str(OPS/"rights_evidence_audit.py"),
+                "--registry",rights_registry,"--evidence-root",str(rights_evidence_root)],
+                child_env,90,stdout=handle)
+        except subprocess.TimeoutExpired:
+            rights_integrity_code=124
+    try:
+        rights_integrity_report=_load_json(rights_integrity_tmp)
+        if rights_integrity_code!=0:
+            rights_integrity_report["ok"]=False
+    except (OSError,ValueError,json.JSONDecodeError):
+        rights_integrity_report={"schema_version":1,"ok":False,
+            "summary":{"passed":0,"failed":1,"total":1},
+            "checks":[{"ok":False,"code":"integrity_audit_unavailable"}]}
+        rights_integrity_code=2
+    finally:
+        rights_integrity_tmp.unlink(missing_ok=True)
     try:
         rights_report=_load_json(files["rights"])
         if rights_code!=0: rights_report["ok"]=False
+        rights_report["evidence_file_integrity"]=rights_integrity_report
+        if rights_integrity_code!=0: rights_report["ok"]=False
         _write_json(files["rights"],rights_report)
     except (OSError,ValueError,json.JSONDecodeError):
-        _write_json(files["rights"],_failed_report("broadcast_rights_clearance",rights_code))
+        failed_rights=_failed_report("broadcast_rights_clearance",rights_code)
+        failed_rights["evidence_file_integrity"]=rights_integrity_report
+        _write_json(files["rights"],failed_rights)
     steps.append({"name":"broadcast_rights_clearance","exit_code":rights_code})
+    steps.append({"name":"rights_evidence_file_integrity","exit_code":rights_integrity_code})
     governance_tmp=run_dir/"content-governance.stdout.tmp"
     with governance_tmp.open("x",encoding="utf-8") as handle:
         try:
@@ -324,6 +359,7 @@ def run_release_checks(*,stream_url:str,media_root:Path,output_dir:Path,
     producer_timeouts = (
         min(command_timeout, 120),                 # host acceptance
         60,                                        # broadcast rights
+        90,                                        # rights evidence-file integrity audit
         60,                                        # content governance
         90,                                        # complete Part 5 rights/catalogue/source evidence
         120,                                       # independent monitor

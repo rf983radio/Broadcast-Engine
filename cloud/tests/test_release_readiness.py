@@ -9,9 +9,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
+from urllib.request import Request
 
 from cloud.ops.release_readiness import (
-    check_backup, check_http, check_restore_evidence, check_tls, inspect_compose, parse_compose_services,
+    _NoHttpsDowngradeRedirectHandler, check_backup, check_http, check_restore_evidence, check_tls, inspect_compose, parse_compose_services,
 )
 
 
@@ -274,10 +275,27 @@ class ReleaseReadinessTests(unittest.TestCase):
         self.assertIn("checksum", message)
 
     def test_http_reports_unreachable_without_leaking_exception(self):
-        with patch("cloud.ops.release_readiness.urlopen", side_effect=OSError("secret-host detail")):
+        with patch("cloud.ops.release_readiness.build_opener", side_effect=OSError("secret-host detail")):
             passed, message = check_http("http://127.0.0.1:1/status.php")
         self.assertFalse(passed)
         self.assertNotIn("secret-host", message)
+
+    def test_https_redirect_handler_rejects_downgrade_to_http(self):
+        handler = _NoHttpsDowngradeRedirectHandler()
+        request = Request("https://radio.example/status")
+        redirected = handler.redirect_request(
+            request, None, 302, "Found", {}, "http://radio.example/status"
+        )
+        self.assertIsNone(redirected)
+
+    def test_https_redirect_handler_allows_https_redirect(self):
+        handler = _NoHttpsDowngradeRedirectHandler()
+        request = Request("https://radio.example/status")
+        redirected = handler.redirect_request(
+            request, None, 302, "Found", {}, "https://status.example/status"
+        )
+        self.assertIsNotNone(redirected)
+        self.assertEqual(redirected.full_url, "https://status.example/status")
 
     def test_tls_rejects_untrusted_or_unreachable_endpoint(self):
         with patch("cloud.ops.release_readiness.socket.create_connection", side_effect=OSError()):
