@@ -1,7 +1,13 @@
 # RF983 RADIO — Mega Development Launch Readiness Report
 
 **Target:** 26 December 2026, night (Asia/Kolkata)  
-**Snapshot:** 25 December 2026, 12:18 IST — PR #441 exact head `79bfe51e3dc88d373575862fc898ddfb43128d52` passed all eight Python/Cloud jobs in workflow #51585109190; PR #439 head `202c6d8adf831a05bfd81687012114a2f0a0c14d` passed all eight jobs in #51584937685; PR #435 report head `5aa10e93a3127a3aa09f22f70816116525289414` passed all eight jobs in #51585242481; website PR #49/#50/#51 latest checked heads passed workflows #51526203252/#51558554490/#51559117860 respectively. Main push workflow #51742296330 is still running and is not yet a pass.
+**Snapshot:** 25 December 2026 — broad all-parts candidate PR #447 head `5c62cb818a3dace81e9a8538de5bcd3d236282e1` passed all eight Python/Cloud jobs in workflow #51742943118; source newsroom/gate PR #442 passed all eight jobs in #51742383252; source backup/listener PR #444 passed all eight jobs in #51742459493; backup restore PR #439 latest head `24ac37d335b35271acace838b8d1342cc8c7d38d` passed all eight jobs in #51742510775; FIFO/security PR #438 latest head `c51a2d540b4eb9d2eabe855fa3e1cc07f100a207` passed all eight jobs in #51742484776; narrower Part 7/8 gate PR #445 head `f7591beaec7f7a0b751b9b447637046c8049af47` passed all eight jobs in #51742565968; newsroom consolidation PR #440 passed all eight jobs in #51584852305; website PRs #49 and #51 passed their respective static-contract workflows. All listed PR candidates remain unmerged; these are independent CI results, not proof of a live station.
+
+
+## 25 December integration update
+
+The broader review found that newsroom, Part 7/8 evidence, backup restore and listener-DNS work had been split across several parallel PRs. PR #447 combines the non-overlapping changes into one 18-file candidate based on the root-ancestor-hardened Part 7/8 gate. It also retains the HMAC key-outside-bundle and hard-link protections added during review. Its exact combined head passed all eight Python/Cloud jobs in workflow #51742943118. This is an integrated repository test result, not production launch evidence. PRs #440–#445 and source PRs #438–#444 remain open unless explicitly merged by the repository owner. Do not merge overlapping candidates independently alongside #447.
+
 **Repositories:** `rf983radio/Broadcast-Engine`, `rf983radio/RF983-Radio`  
 **Scope:** all project parts, repository integration, security, CI evidence and launch decision.
 
@@ -188,12 +194,231 @@ No PR was merged in this refresh. No production host, public stream/API endpoint
 **Decision: NO-GO for the 26 December night live launch** until the controlled host, real public endpoints, content rights and editorial approvals, real-browser listener acceptance, independent backup/restore, sustained live tests and human owner authorization are all evidenced.
 
 
-## 25 December 2026 — combined release-candidate update
+## 25 December 2026 — current-head integration and CI refresh
 
-- PR #442, `integrate/newsroom-plus-unified-release-gate-20261225`, combines the Part 7 newsroom acceptance and release-audit implementation from #440 with the FIFO-safe unified Part 7/Part 8 gate from #441. The combined candidate changes twelve files across the gate, sealing, newsroom report, acceptance tests and documentation. Its exact head `0ca3e75a90b138ced1fbf00fe6e5d1bdc48e7db1` has a fresh eight-job Python/Cloud workflow #51742383252 in progress. No result is claimed until all eight jobs complete successfully.
-- The source candidates #440 (workflow #51584852305) and #441 (workflow #51585109190) each passed their own eight-job matrices. These separate runs do not replace #442's combined-head validation.
-- Backup restore PR #439 current head `202c6d8adf831a05bfd81687012114a2f0a0c14d` passed all eight jobs in #51584937685.
-- Documentation PR #435 current head `5aa10e93a3127a3aa09f22f70816116525289414` passed all eight jobs in #51585242481.
-- Website PR #49 reconnect jitter passed #51526203252; #50 release-asset/CI inventory integrity passed #51558554490; #51 ON AIR evidence freshness passed #51559117860. These are separate website candidates and all remain open/unmerged at this snapshot; no combined website-head test has been run.
+This section supersedes earlier PR-head and mergeability snapshots above. All results below refer to the exact commit SHA shown; green CI is not production acceptance.
 
-**Integration status:** the cross-component candidate is now assembled, but its own CI is still running. PR #442 is open and unmerged. No production host, public stream endpoint, real licensed media/news source approvals, live listener decode, production 24-hour soak, independent production restore, or final human GO has been evidenced. The launch decision remains **NO-GO**.
+### Consolidated candidate
+
+- **PR #444 — integrated Part 7/8 gate, bounded backup restore and listener DNS checks:** head `3173e7fd6fe42cc6c767df1b8fe86284d493b7fa`; workflow #51742459493 completed with all eight Python/Cloud jobs successful. GitHub reports the PR open, unmerged and mergeable. Its six transplanted backup/listener files were compared against the latest PR #439 branch and their blob SHAs match exactly. This candidate is based on the unified evidence-gate work from #441 and carries the current #439 restore/listener changes.
+- **PR #441 — unified Part 7/8 gate with evidence-path hardening:** head `79bfe51e3dc88d373575862fc898ddfb43128d52`; workflow #51585109190 passed all eight jobs. GitHub currently reports this standalone PR as not mergeable; use the newer, mergeable #444 candidate for combined review rather than assuming #441 can be merged as-is.
+- **PR #439 — bounded backup restore and listener DNS boundary:** latest head `24ac37d335b35271acace838b8d1342cc8c7d38d`; workflow #51742510775 passed all eight jobs; GitHub reports mergeable.
+- **PR #438 — FIFO/special-file rejection:** latest head `c51a2d540b4eb9d2eabe855fa3e1cc07f100a207`; workflow #51742484776 passed all eight jobs; GitHub reports mergeable.
+- **PR #435 — this readiness report:** current pre-update head `bfcbe1ac99f9db3ff0a5435cf46cd44724cfaf5c`; workflow #51742461703 passed all eight jobs. This documentation edit creates a new head and requires its own CI run.
+
+### Other candidate checks
+
+- PR #420 newsroom rehearsal: exact head `e1456e2c13fec3a0eae43048bd30417f1187e2da`, workflow #51530150264 passed 8/8; currently reported not mergeable.
+- PR #431 cross-component newsroom acceptance: exact head `6c6312946898e5ca1447a18da1788049a2b3b3c0`, workflow #51558531140 passed 8/8; currently reported not mergeable.
+- PR #432 newsroom release-audit contract fix: exact head `4a6441b6f144bcd2b2b96cf07e745f5d8a4b04df`, workflow #51526285587 passed 8/8; currently reported not mergeable.
+- PR #436 unified gate: exact head `0f50832d6ef2d7db67460053eb171951a910bef4`, workflow #51584971164 passed 8/8; currently reported not mergeable.
+- PR #437 descriptor-pinned evidence reads: exact head `caa60811e7d83eb4746643a543d3f04f2c0cdf01`, workflow #51529930265 passed 8/8; currently reported not mergeable.
+- PR #440 newsroom consolidation: exact head `637d983bcf97e9416b64e0de6d6900b319eb3c38`, workflow #51584852305 passed 8/8; currently reported not mergeable. Its diff overlaps the #420/#431 newsroom work and is not selected for the release candidate.
+- PRs #418 and #424 also have passing recorded CI on their checked heads, but GitHub currently reports both as not mergeable. Do not assume their changes are included merely because related listener work is present in #444.
+
+### Website candidate status
+
+Website PRs #49, #50 and #51 remain open and unmerged, with GitHub reporting them mergeable. Their checked exact-head CI workflows #51526203252, #51558554490 and #51559117860 all passed. These are static/contract checks; they do not prove real browser/device playback or a public stream.
+
+### Integration and production decision
+
+PR #444 is the strongest current combined code candidate from this refresh, but it remains a pull request and has not been merged. The PR test matrix does not prove a configured production host, DNS/TLS deployment, public website/API/stream endpoint, rights-cleared catalogue, real Malayalam newsroom approvals, external listener-side decoding, a 24-hour production soak, an independent production backup restore, or final human authorization.
+
+**Live production launch remains NO-GO.** No merge to `main`, deployment, schedule activation, or broadcast was performed. A human owner must review the complete diff and provide explicit authorization before any merge or production action.
+
+
+## 25 December 2026 — all-parts candidate refresh (12:18 IST)
+
+This section is the latest checked comparison and supersedes earlier candidate-selection statements above where they conflict. Results are exact-head CI only.
+
+- **PR #447 — broad all-parts candidate:** head `5c62cb818a3dace81e9a8538de5bcd3d236282e1`; workflow #51742943118 completed with all eight Python 3.10–3.13 and RF983 Cloud 3.10–3.13 jobs successful. The candidate includes newsroom release auditing and scheduler acceptance tests, unified Part 7/8 evidence gate and HMAC sealing, descriptor-pinned evidence reads, root-ancestor symlink rejection, FIFO rejection, bounded backup restore, and public listener DNS-boundary checks. It remains open and unmerged. Comparison against current `main` shows it is five commits behind and diverged; the passing workflow applies to its exact head only.
+- **PR #446 — current-main all-parts integration candidate:** head `7d823f5c09d3892ffc2c6bd854da0e2b47717dd2`; based on current main `3eb8ade3e6afa945228c1164ce8119cb5f9db546`, zero commits behind, with 56 changed files. Its exact-head workflow #51743518889 has eight jobs queued at this snapshot. It is not yet CI-verified. Review the full 56-file diff before selecting it.
+- **PR #445 — narrower unified Part 7/8 candidate:** head `f7591beaec7f7a0b751b9b447637046c8049af47`; workflow #51742565968 passed 8/8. It is open and unmerged and is superseded in scope by the broader candidates for review.
+- **PR #435 — this readiness report:** head `539fa0e006fd6c8d06e1d32039f3408184c72283`; workflow #51743058768 passed all eight jobs. This validates report CI, not operational readiness.
+- **Website PR #52:** head `76c1a1efefc5a7bf8165f03433733a047807c2a5`; static-contract workflow #51742935584 passed. It remains open and unmerged. No real-browser/device playback or public deployment is proven.
+
+### Integration selection
+
+PR #447 is green but behind current main; PR #446 is current-main based but its exact-head CI is queued. Keep both as alternatives until #446's complete matrix finishes and their full diffs are compared. Do not merge both or merge overlapping source candidates independently. All PRs remain subject to owner review and explicit merge authorization.
+
+**Production decision: NO-GO.** Only GitHub is confirmed as RF983 infrastructure. There is no verified RF983-controlled production host, public stream/API endpoint, DNS/TLS deployment, production media store, independent backup target, real rights-cleared music/news assets, editorial/source approvals, public listener audio decode, 24-hour live soak, production restore, real-browser/device acceptance or final human launch authorization. No production activation, deployment, schedule activation or broadcast has been performed.
+
+## 25 December 2026 — latest candidate-head verification
+
+This addendum supersedes the earlier PR #446 head and CI snapshot above.
+
+- **PR #446 — current-main all-parts integration candidate:** latest head
+  `30d87bd719ffc566f831b1f198ee9f74c91115e9`; open and unmerged. The
+  comparison against current `main` reports 74 commits ahead and zero behind;
+  GitHub currently reports it mergeable. The latest documentation commit
+  records the exact-head validation requirement. No workflow run was
+  discoverable yet for this exact head, so this candidate is **not CI-verified**
+  until a complete fresh matrix is recorded.
+- **PR #447 — broad all-parts candidate:** head
+  `5c62cb818a3dace81e9a8538de5bcd3d236282e1`; all eight Python/Cloud jobs
+  passed in workflow #51742943118. Its comparison against current `main`
+  reports five commits behind; it is not the preferred current-main candidate.
+- **PR #439 — bounded backup restore:** exact head
+  `24ac37d335b35271acace838b8d1342cc8c7d38d`; all eight jobs passed in
+  workflow #51742510775.
+- **PR #435 — this report:** pre-addendum head
+  `f9c0d37ed5ebbd49ac124739d6ae6fcae2676ff4`; all eight jobs passed in
+  workflow #51742461703. This addendum creates a new report head and requires
+  its own CI run.
+- **Website PR #52:** head
+  `76c1a1efefc5a7bf8165f03433733a047807c2a5`; its static-contract workflow
+  #51742935584 passed. The PR remains open and unmerged.
+
+The preferred code-review path is PR #446 after its exact-head full CI matrix
+finishes and its complete diff is reviewed. Do not merge PR #446 and #447
+together or merge overlapping source candidates independently. The website
+candidate is separate and still needs authorized review and integration.
+
+**Production remains NO-GO.** Green CI and a current-main branch comparison do
+not establish a live station. The RF983-controlled host, deployed website,
+public stream/API, DNS/TLS, rights-cleared multilingual media, approved
+Malayalam newsroom, external audio decode, 24-hour production soak,
+independent production restore, real-device acceptance and human launch GO
+remain unverified. No merge to `main`, deployment, schedule activation or
+broadcast was performed.
+
+
+## 25 December 2026 — final all-parts candidate refresh
+
+- **Engine PR #446** is the preferred current-main integration candidate. Its latest head is `eef85d8e4451e3ae4fbcf2ce6f9b07419924b82d`; the branch comparison reports 79 commits ahead and zero behind current `main`, with 67 changed files. It combines the Part 5 rights-evidence controls, 24-hour multilingual rehearsal, Part 7 newsroom release audit, Part 8 operational/launch-day acceptance, five-person human authorization, HMAC evidence sealing, descriptor-pinned/no-follow/FIFO/ancestor-symlink/hard-link protections, stable media backup snapshots, bounded restore, listener DNS checks, endpoint fingerprints, same-endpoint stream evidence and audio/soak tooling.
+- The 56-file predecessor head passed 8/8 Python/Cloud jobs in workflow #51743518889. The endpoint-identity stream-evidence revision passed 8/8 in #51743690690. The latest revision adds atomic no-follow private newsroom-report output and a dot-dot evidence-root regression test; its exact-head workflow #51743992356 is queued and must finish before the latest revision is marked CI-verified.
+- An intermediate test run failed because test modules were added before their shared `stream_identity.py` dependency landed. The subsequent complete endpoint-identity revision passed 8/8; do not misreport that intermediate failure as a failure of the latest complete source tree.
+- **Website PR #52** combines reconnect jitter, release-asset/offline-precache integrity and fresh ON AIR evidence validation. Exact head `76c1a1efefc5a7bf8165f03433733a047807c2a5` passed the combined static-contract workflow #51742935584. It remains open and unmerged.
+- PR #447 also passed its own 8/8 matrix, but its branch is five commits behind current `main`; PR #446 is the preferred current-main candidate and includes additional rights, rehearsal, launch authorization, media-backup and endpoint-identity work. Do not merge #446 and #447 together or merge overlapping source PRs independently.
+- This report refresh will trigger its own documentation CI; that result is not station-readiness evidence.
+
+The integration candidates remain unmerged. No production host, public stream/API, deployed website, DNS/TLS, actual rights-cleared media, approved Malayalam newsroom, live listener decode, 24-hour production soak, independent production restore, real-device playback or human GO has been verified. **Production remains NO-GO.** No merge, deployment, schedule activation or broadcast was performed.
+
+
+### Exact-head verification — 25 December 2026, 12:33 IST
+
+- **Engine PR #446** latest head `eef85d8e4451e3ae4fbcf2ce6f9b07419924b82d`: all eight jobs passed in workflow #51743992356 (Python 3.10–3.13 and Cloud 3.10–3.13). The current-main comparison is 79 commits ahead, zero behind; 67 files changed. The passing head includes atomic no-follow newsroom report output, endpoint identity binding, and dot-dot evidence-root rejection.
+- **Website PR #52** exact head `76c1a1efefc5a7bf8165f03433733a047807c2a5`: combined static-contract workflow #51742935584 passed.
+- PR #446 and PR #52 remain open and unmerged. No production infrastructure, public stream, rights-cleared media, external listener decode, 24-hour production soak, independent production restore or human GO has been verified. The production decision remains **NO-GO**.
+
+
+## 25 December 2026 — extended full-parts candidate refresh
+
+This section supersedes earlier candidate status snapshots where they conflict. CI results are exact-head repository checks, not production acceptance.
+
+### Combined candidate progression
+
+- **PR #451 — newsroom + Part 7/8 + backup/listener security:** exact head `bb410db7daa1f4a6dea66652206acd6e2cfb0092`; workflow #51743824847 completed successfully, all 8 Python/Cloud jobs passed. The PR remains open and unmerged.
+- **PR #452 — PR #451 plus bounded public listener audio-decode probe:** exact head `45bb86789ebb75fc3d9645f9c02b2b38535e2dbf`; workflow #51744030813 completed successfully, all 8 jobs passed. The new probe uses a bounded in-memory HTTPS sample and local FFmpeg, with mocked CI tests. It is not a whole-stream or capacity certification.
+- **PR #453 — extended full-parts security candidate:** exact head `a07f3bd5ff49bbdd8d82726f7f5cb7da0ae07a24`; workflow #51744186988 has been created and was queued at this snapshot. It combines #452 with the following changes; do not claim this extended tree passed until its own eight-job run completes:
+  - PR #419: reject HTTPS-to-HTTP downgrade redirects in Cloud readiness checks.
+  - PR #426: reject symlinked media roots/files and non-regular paths in media audit.
+  - PR #428: detect media identity/size/timestamp changes during catalogue decode and hashing; changed media fails closed and receives no trusted digest.
+- **PR #444** remains a tested source candidate; exact head #444 workflow #51742459493 passed 8/8.
+- **PR #435** is the readiness report PR; its earlier candidate head has its own CI and this appended report revision requires a fresh documentation workflow.
+
+### Source hardening CI
+
+The source PRs used by #453 each had a passing recorded 8-job CI on their checked heads: #419 workflow #51525066105, #426 workflow #51525321717, #428 workflow #51525563242, and #427 workflow #51525677935. The combined #453 workflow is still the required acceptance check for the complete tree.
+
+### Current production boundary
+
+The code now includes a bounded public audio decode probe, but it has not been run against an actual configured RF983 public stream endpoint. No production DNS/TLS/host, licensed music catalogue, real editorial permissions, external listener decode, 24-hour live soak, independent off-host restore, monitoring/alert destination or final human GO has been verified.
+
+**Decision remains NO-GO for live public broadcasting.** These PRs are unmerged review candidates. No merge to `main`, deployment, schedule activation or broadcast has been performed. A human owner must review the complete candidate diff and explicitly authorize any merge or production action.
+
+
+## 25 December 2026 — extended candidate exact-head CI completion
+
+The previous entry listed PR #453's CI as queued. This update supersedes that status:
+
+- **PR #453** exact head `a07f3bd5ff49bbdd8d82726f7f5cb7da0ae07a24`: workflow #51744186988 completed with all eight Python/Cloud jobs successful. This validates the combined newsroom, Part 7/8 evidence gates, backup restore, listener DNS checks, bounded FFmpeg audio decode probe, Cloud HTTPS downgrade protection, media symlink rejection and media mutation detection in one repository CI matrix.
+- **PR #452** exact head `45bb86789ebb75fc3d9645f9c02b2b38535e2dbf`: workflow #51744030813 passed 8/8.
+- **PR #451** exact head `bb410db7daa1f4a6dea66652206acd6e2cfb0092`: workflow #51743824847 passed 8/8.
+
+PR #453 is the broadest combined candidate from this development pass and remains open/unmerged. Its green CI is repository test evidence only. It does not prove production DNS/TLS, actual public stream audio, rights-cleared media, approved live news, a 24-hour soak, independent off-host recovery or human authorization.
+
+**Production decision remains NO-GO.** No merge to `main`, deployment, schedule activation or broadcast was performed. The extended candidate requires human code review and separate real-host acceptance before any production decision.
+
+
+## 25 December 2026 — full-parts integrated candidate acceptance
+
+- **PR #454 — full-parts launch-readiness integration:** exact head `cdadcef3a5aacc8cdba80b89fb6c4c397e64df2c`; workflow #51744902176 completed successfully with all eight Python/Cloud jobs passing. GitHub reports the PR open, unmerged and mergeable.
+- The 69-file candidate combines PR #453 with explicit launch authorization (#421), synthetic multilingual 24-hour scheduler rehearsal (#422), complete operational acceptance checks/artifacts (#423), same-endpoint fingerprinting across soak/listener/audio evidence (#424), private SHA-256 rights-document integrity and runtime enforcement (#425), source-stable media backup (#429), and the final launch-day artifact-manifest gate (#430).
+- The listener load probe in #454 retains #453's public-DNS validation while adding the endpoint fingerprint from #424. The 24-hour rehearsal remains a synthetic scheduler test, not a 24-hour live broadcast soak.
+- **PR #453** remains a narrower tested candidate: workflow #51744186988 passed 8/8. PR #452's bounded audio sample probe passed 8/8 in #51744030813; PR #451 passed 8/8 in #51743824847.
+- **This readiness report** current head `cfa52239a7ade2b5bc6d1f71895520deb5578832` passed all eight jobs in workflow #51744303557. This appended revision requires its own fresh CI run.
+
+### Production boundary
+
+The full-parts candidate's green CI verifies repository behavior across the test matrix; it does not create real licence documents, validate legal rights, configure a controlled host, publish DNS/TLS, establish a public stream, run actual listener decoding, complete a production 24-hour soak, prove off-host recovery, or provide human authorization. These remain external acceptance tasks.
+
+**Decision: NO-GO for live public broadcasting.** PR #454 is unmerged and no production deployment, schedule activation or broadcast has been performed. Explicit human owner authorization is required before merging or operating production.
+
+
+## 25 December 2026 — latest mega-development verification (12:35 IST)
+
+This section supersedes prior candidate-status snapshots where they conflict. All CI statements below are tied to the exact commit shown.
+
+### Current integrated candidates
+
+- **PR #454 — full release candidate:** exact head `cdadcef3a5aacc8cdba80b89fb6c4c397e64df2c`; workflow #51744902176 completed successfully with all 8 jobs passing (Python 3.10–3.13 and Cloud 3.10–3.13). GitHub currently reports it open, unmerged and mergeable, based on current `main` SHA `3eb8ade3e6afa945228c1164ce8119cb5f9db546`. It combines the broader Part 3/4/5/7/8 release candidate work with newsroom, audio decode probe, backup/catalogue hardening, human authorization, 24-hour synthetic scheduler rehearsal, endpoint-bound evidence and rights-document integrity controls. It is a review candidate, not a production deployment.
+- **PR #453:** exact head `a07f3bd5ff49bbdd8d82726f7f5cb7da0ae07a24`; workflow #51744186988 passed all 8 jobs.
+- **PR #446:** exact current head `eef85d8e4451e3ae4fbcf2ce6f9b07419924b82d`; workflow #51743992356 passed all 8 jobs, but the branch is now five commits behind current `main` and diverged. Do not treat it as the preferred current-main candidate while #454 is available.
+- **PR #447:** exact head `5c62cb818a3dace81e9a8538de5bcd3d236282e1`; workflow #51742943118 passed 8/8, but it is also five commits behind current `main` and diverged.
+- **PR #435 — this readiness report:** exact head `1ceb0a27e57d83506a40fc47c9a0571f3bee764c`; workflow #51745021176 passed all 8 jobs. This section is a new documentation commit and requires its own exact-head CI run.
+- **Website PR #52:** exact head `76c1a1efefc5a7bf8165f03433733a047807c2a5`; website static-contract workflow #51742935584 passed. It remains open/unmerged. This is not Chromium/Firefox/WebKit device playback acceptance or a public deployment.
+
+### Decision and remaining evidence
+
+The latest full release candidate is #454, not the older #446/#447 branches. Keep the overlapping PRs open for human review; do not merge multiple overlapping candidates or infer integration from green source PRs. No PR was merged or closed in this refresh.
+
+The repository still has no verified RF983-controlled production host, configured public stream/API endpoint, DNS/TLS, deployed website, rights-cleared real media catalogue, live Malayalam editorial approvals, real public-listener decode, 24-hour production soak, independent off-host backup restore, real-device playback acceptance or final human GO. Synthetic rehearsal and CI do not substitute for those live acceptance checks.
+
+**Production decision remains NO-GO for live public broadcasting.** No deployment, service activation, schedule activation or broadcast was performed. The 26 December night target is not a reason to waive the missing production evidence or owner authorization.
+
+## 25 December 2026 — latest full-parts refresh
+
+This entry supersedes earlier candidate snapshots where they conflict.
+
+- **Engine PR #454 — full-parts launch-readiness integration:** before this refresh, exact head `cdadcef3a5aacc8cdba80b89fb6c4c397e64df2c` passed all eight Python/Cloud jobs in workflow #51744902176. It combines the extended newsroom/Part 7/8 gate, bounded listener audio-decode probe, media and backup hardening, endpoint identity evidence, explicit human authorization and launch-day evidence-manifest checks.
+- A further security review found that the optional newsroom JSON report output used a direct path write. The latest #454 branch now replaces that with the existing descriptor-pinned atomic private writer, rejects symlinked parent directories, and adds regression tests for symlink destination and parent handling. Documentation now records the private-directory requirement.
+- The security changes advanced #454 to exact head `84427c065a2292381f97774e05bdc6075747c7b1`. **A fresh full CI run for this exact head has not yet been observed; do not treat the earlier #51744902176 green run as validation of these later changes.**
+- **Website PR #52** exact head `76c1a1efefc5a7bf8165f03433733a047807c2a5` passed combined website checks in workflow #51742935584. It remains open and unmerged.
+- **Readiness report PR #435** latest source head before this addendum was `1ceb0a27e57d83506a40fc47c9a0571f3bee764c`; workflow #51745021176 passed all eight Python/Cloud jobs. This report update creates a new head and requires its own documentation CI.
+
+### Production boundary
+
+The synthetic scheduler rehearsal and CI do not constitute a 24-hour live broadcast soak. No RF983-controlled production host, configured public stream/API, verified DNS/TLS, rights-cleared live media, approved Malayalam newsroom feed, external listener decode against the real stream, independent off-host restore, production alerting or human launch GO has been verified.
+
+**Production decision: NO-GO.** The engine and website candidates remain open and unmerged. No production deployment, schedule activation or broadcast has been performed. A human owner must review the complete current diff and explicitly authorize any merge or production action.
+
+
+## 25 December 2026 — corrected current-head integration status (latest)
+
+This addendum supersedes all earlier PR #446/#454 candidate-selection statements above where they conflict. Exact commit and workflow references are authoritative:
+
+- **Broadcast-Engine PR #446 is the preferred current-main all-parts review candidate.** Head `eef85d8e4451e3ae4fbcf2ce6f9b07419924b82d`, 67 changed files, 4,670 additions and 182 deletions. It is based on current `main` `3eb8ade3e6afa945228c1164ce8119cb5f9db546`, compares 79 commits ahead and zero behind, and GitHub reports it open, unmerged and mergeable. Exact-head workflow #51743992356 passed all eight Python 3.10–3.13 and RF983 Cloud 3.10–3.13 jobs.
+- **Broadcast-Engine PR #454 is an alternate full release candidate, not the selected integration base.** Head `cdadcef3a5aacc8cdba80b89fb6c4c397e64df2c`, 69 changed files; exact-head workflow #51744902176 passed all eight jobs. However, its commit graph compares five commits behind and 153 ahead of current `main`; it is diverged. Do not describe it as current-main based or merge it alongside #446 without reconciling the histories.
+- PR #453 head `a07f3bd5ff49bbdd8d82726f7f5cb7da0ae07a24` passed all eight jobs in #51744186988. It is a narrower predecessor to #454.
+- **Website PR #52** head `76c1a1efefc5a7bf8165f03433733a047807c2a5` passed its combined static-contract workflow #51742935584. It is 9 commits ahead and zero behind current website `main` `26cabdd68af27102eb8919a2a9daddddee79247b`, with 9 changed files. It combines reconnect jitter, release asset/CI inventory integrity and fresh ON AIR evidence validation. It remains open and unmerged.
+- Website PRs #49, #50 and #51 each have their own passing exact-head checks, but #52 is the combined candidate; do not merge overlapping website candidates independently alongside #52.
+- This report PR #435 current head before this addendum is `0af8ac65b2f92f22f79171a15d304affbd6b3bbc`; its documentation workflow #51745490242 is queued. Prior report head `1ceb0a27e57d83506a40fc47c9a0571f3bee764c` passed #51745021176. The new report revision requires its own CI.
+
+### Review and release boundaries
+
+PR #446's repository tests validate the combined software/test tree, not the production station. HMAC sealing protects evidence integrity but does not prove the underlying evidence is true. Rights-document SHA-256 checks prove byte integrity, not licence validity or territorial/scope coverage. The five-role authorization validator checks distinct approver labels but does not cryptographically authenticate people; the owner must independently verify identities and authority. The 24-hour multilingual rehearsal is synthetic scheduler coverage, not a live 24-hour broadcast. DNS preflight and endpoint fingerprints do not pin the eventual socket destination or prove the stream's actual audio/capacity.
+
+**Production decision remains NO-GO.** Only GitHub is confirmed as available RF983 infrastructure. No RF983-controlled production host, deployed website, real public stream/API endpoint, production DNS/TLS, licensed production media, approved Malayalam news source/bulletins, public listener audio result, 24-hour live soak, independent production restore, real-browser/device acceptance or final human GO has been verified. PR #446 and PR #52 remain unmerged review candidates. No deployment, schedule activation, service start or broadcast has been performed.
+
+
+## 25 December 2026 — exact-head completion correction (latest)
+
+This entry supersedes the immediately preceding candidate SHAs where they differ:
+
+- **PR #446** latest head is now `a663271c9cd9c64a242bce94c5275362bdb531e4`, with 68 changed files (the added file is the consolidated release-candidate scope document). It is 80 commits ahead and zero behind current `main` `3eb8ade3e6afa945228c1164ce8119cb5f9db546`, and remains open, unmerged and mergeable. Its exact-head workflow **#51745584744 passed all eight jobs**: Python 3.10–3.13 and RF983 Cloud 3.10–3.13.
+- **PR #454** latest head is `84427c065a2292381f97774e05bdc6075747c7b1`; its exact-head workflow **#51745510119 passed all eight jobs**. It remains five commits behind and diverged from current `main`, so #446 remains the preferred current-main candidate. Both are alternatives; do not merge both.
+- **Website PR #52** remains at `76c1a1efefc5a7bf8165f03433733a047807c2a5`; combined static-contract workflow #51742935584 passed. It is 9 commits ahead and zero behind website `main`, open and unmerged.
+- **This report PR #435** head `3792f0b54ce1cb28096df2afefa3380e460f0d28` passed all eight Python/Cloud jobs in workflow **#51745541523**.
+
+The current-main code candidate and website candidate still require owner review and explicit merge authorization. All CI evidence above is repository-only. Production remains **NO-GO** until an RF983-controlled always-on host, deployed website and public stream/API, DNS/TLS, real licensed media and approved Malayalam news, live listener decode, 24-hour production soak, independent restore, real-device acceptance and human GO are verified. No merge, deployment, schedule activation or broadcast was performed.

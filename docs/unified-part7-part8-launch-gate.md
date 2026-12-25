@@ -51,7 +51,6 @@ or stale sections are rejected.
 
 ## Security and limitations
 
-- Open the evidence root by walking every absolute path component with no-follow directory descriptors; symlinked ancestors, dot/dot-dot components, symlinked files and special-file/FIFO inputs fail closed. The HMAC key must also be a regular file with one link, private permissions and a path outside the evidence bundle.
 - Keep the HMAC key separate from the evidence root. Never commit, print,
   upload or include the key in an evidence archive.
 - The verifier checks the HMAC signature, file list, sizes and SHA-256 values;

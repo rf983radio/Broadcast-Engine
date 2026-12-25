@@ -9,10 +9,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from stream_identity import endpoint_fingerprint
 from listener_load_test import (
     run_load_test, _SameOriginHTTPSRedirectHandler, write_private_report, main,
 )
+from stream_identity import endpoint_fingerprint
 
 
 class FakeResponse:
@@ -68,9 +68,9 @@ class ListenerLoadTests(unittest.TestCase):
         self.assertEqual(report["successful_listeners"], 4)
         self.assertEqual(count, 4)
         self.assertEqual(report["content_types"], ["audio/mpeg"])
+        self.assertEqual(report["endpoint_fingerprint"], endpoint_fingerprint("https://stream.rf983.com/live"))
         self.assertFalse(report["capacity_certified"])
         self.assertTrue(report["public_dns_verified"])
-        self.assertEqual(report["endpoint_fingerprint"], endpoint_fingerprint("https://stream.rf983.com/live"))
 
     def test_html_success_page_is_not_accepted_as_stream_audio(self):
         report = run_load_test(

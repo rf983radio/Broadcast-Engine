@@ -193,20 +193,3 @@ The operational section must carry exactly these ten evidence artifact identitie
 A machine-generated GO is necessary but not sufficient. The release owner must independently confirm the deployed website revision, public HTTPS website, API, schedule/Malayalam news, real decoded audio, India rights and catalogue approvals, backup restoration, rollback availability and staffed monitoring. Record approver, UTC time, approved Engine/Website SHAs and the private evidence location. Only that explicit human authorization permits the planned public launch.
 
 If any checkpoint is missed, any evidence is stale or incomplete, or the independent listener cannot decode actual audio, record NO-GO and postpone. Do not shorten the soak, bypass the final verifier or waive a rights/recovery check to fit the clock.
-
-
-## 11. Final owner authorization hold point
-
-After the ordered machine acceptance and launch-day freshness/consistency gate
-pass, complete the separate final human authorization hold point in
-[LAUNCH-AUTHORIZATION.md](LAUNCH-AUTHORIZATION.md). Require five distinct
-human GO approvals for the release owner, host operator, broadcast operator,
-editorial/rights approver and independent verifier. Bind the record to the
-exact Engine/Website commit SHAs and the exact acceptance-report timestamp.
-The approval record must be private, timezone-aware, fresh and expire within
-two hours. Do not create example approvals or reuse an earlier release record.
-
-Run `ops/launch_authorization.py` as the last software gate before the
-authorized operator's separately approved start procedure. The tool is
-read-only and does not authenticate identities cryptographically or start
-broadcasting. Any missing, stale, expired or mismatched approval is NO-GO.
