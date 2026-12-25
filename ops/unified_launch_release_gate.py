@@ -12,11 +12,12 @@ import hashlib
 import json
 import os
 import re
+import stat
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from evidence_bundle_seal import _relative_parts, read_artifact_bytes, verify_bundle
+from evidence_bundle_seal import verify_bundle
 from part7_launch_gate import REQUIRED_CHECKS, evaluate_manifest
 
 MAX_REPORT_AGE = timedelta(minutes=30)
@@ -85,6 +86,22 @@ def _fresh(value, field, now):
     return observed
 
 
+def _absolute_path_without_symlinks(value, label):
+    path = Path(value)
+    if not path.is_absolute():
+        raise ValueError(f"{label}: absolute path required")
+    current = Path(path.anchor)
+    for component in path.parts[1:]:
+        current = current / component
+        try:
+            info = current.lstat()
+        except OSError as exc:
+            raise ValueError(f"{label}: path component is missing or inaccessible") from exc
+        if stat.S_ISLNK(info.st_mode):
+            raise ValueError(f"{label}: symlink path components are not allowed")
+    return path
+
+
 def _check_set(items, expected_names, label):
     if not isinstance(items, list) or not items:
         raise ValueError(f"{label}: checks must be a non-empty list")
@@ -147,16 +164,36 @@ def _validate_section(section, label, now, expected_checks=None, require_artifac
 
 
 def _read_sealed_json(path: Path, root: Path, records: dict, label: str):
+    path = _absolute_path_without_symlinks(path, label)
     try:
-        relative = Path(os.path.abspath(path)).relative_to(
-            Path(os.path.abspath(root))
-        ).as_posix()
+        relative = path.relative_to(root).as_posix()
     except ValueError as exc:
         raise ValueError(f"{label}: file is outside the sealed evidence root") from exc
     record = records.get(relative)
     if not isinstance(record, dict):
         raise ValueError(f"{label}: file is not included in the HMAC-sealed bundle")
-    raw = read_artifact_bytes(str(root), relative)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(path), flags)
+    except OSError as exc:
+        raise ValueError(f"{label}: file is missing or is a symlink") from exc
+    try:
+        before = os.fstat(fd)
+        if not stat.S_ISREG(before.st_mode) or before.st_size <= 0 or before.st_size > 16 * 1024 * 1024:
+            raise ValueError(f"{label}: sealed JSON is not a bounded regular file")
+        raw = bytearray()
+        while len(raw) <= 16 * 1024 * 1024:
+            chunk = os.read(fd, min(65536, 16 * 1024 * 1024 + 1 - len(raw)))
+            if not chunk:
+                break
+            raw.extend(chunk)
+        after = os.fstat(fd)
+        signature_before = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns)
+        signature_after = (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)
+        if signature_before != signature_after or len(raw) != before.st_size or len(raw) > 16 * 1024 * 1024:
+            raise ValueError(f"{label}: file changed while being read")
+    finally:
+        os.close(fd)
     digest = hashlib.sha256(raw).hexdigest()
     if len(raw) != record.get("bytes") or digest != record.get("sha256"):
         raise ValueError(f"{label}: bytes differ from the verified HMAC-sealed record")
@@ -184,8 +221,8 @@ def evaluate_unified_release(
     seal_result = None
 
     try:
-        root = Path(os.path.abspath(seal_root))
-        key_path = Path(os.path.abspath(seal_key))
+        root = _absolute_path_without_symlinks(seal_root, "seal_root")
+        key_path = _absolute_path_without_symlinks(seal_key, "seal_key")
         if key_path.is_relative_to(root):
             raise ValueError("HMAC key must be stored outside the sealed evidence root")
         seal_result = verify_bundle(str(root), str(key_path), seal_manifest)
@@ -202,7 +239,9 @@ def evaluate_unified_release(
         part7_manifest, manifest_rel = _read_sealed_json(
             Path(part7_manifest_path), root, records, "Part 7 evidence manifest"
         )
-        evidence_root_path = Path(os.path.abspath(evidence_root))
+        evidence_root_path = _absolute_path_without_symlinks(evidence_root, "evidence_root")
+        if not evidence_root_path.is_dir():
+            raise ValueError("evidence_root: directory required")
         evidence_root_path.relative_to(root)
 
         if not isinstance(part7_manifest, dict) or not isinstance(part7_manifest.get("checks"), list):
@@ -210,8 +249,19 @@ def evaluate_unified_release(
         for index, item in enumerate(part7_manifest["checks"]):
             if not isinstance(item, dict) or not isinstance(item.get("evidence_file"), str):
                 raise ValueError(f"Part 7 check {index} has no evidence_file")
-            evidence_parts = _relative_parts(item["evidence_file"])
-            evidence_file = evidence_root_path.joinpath(*evidence_parts)
+            # Inspect the supplied path itself before resolving it. Resolving first
+            # would hide a symlink alias and could make an unsealed path appear
+            # covered merely because its target is present in the HMAC bundle.
+            evidence_file = _absolute_path_without_symlinks(
+                evidence_root_path / item["evidence_file"],
+                f"Part 7 evidence file {index}",
+            )
+            evidence_relative_to_root = evidence_file.relative_to(root)
+            if ".." in evidence_relative_to_root.parts:
+                raise ValueError(f"Part 7 evidence file {index} escapes the sealed root")
+            evidence_relative_to_evidence = evidence_file.relative_to(evidence_root_path)
+            if ".." in evidence_relative_to_evidence.parts:
+                raise ValueError(f"Part 7 evidence file {index} escapes the evidence root")
             relative = evidence_file.relative_to(root).as_posix()
             if relative not in records:
                 raise ValueError(f"Part 7 evidence file is not HMAC-sealed: {relative}")
