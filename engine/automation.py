@@ -399,13 +399,23 @@ class AutomationStore:
         # News wins over programme; programme wins over ordinary rotation.
         return sorted(result, key=lambda item: ({"news": 0, "programme": 1}.get(item.kind, 2), item.start_at))
 
-    def intro_decision(self, at: datetime, relative_path: str | None) -> PlayDecision | None:
-        """Return the latest due 15-minute IST intro slot after any active news."""
+    def intro_decision(self, at: datetime, relative_path: str | None,
+                       exclude_news_ids: set[str] | None = None) -> PlayDecision | None:
+        """Return the latest due 15-minute IST intro slot after eligible due news.
+
+        exclude_news_ids is used only after Part 5 has rejected a bulletin for
+        this due window. A rejected bulletin must not hold continuity hostage
+        or prevent an otherwise-due station identity intro.
+        """
         if at.tzinfo is None:
             raise AutomationError("intro scheduler time must be timezone-aware")
         if not relative_path:
             return None
-        if any(item.kind == "news" for item in self.due_items(at)):
+        due = self.due_items(at)
+        if exclude_news_ids:
+            due = [item for item in due
+                   if not (item.kind == "news" and item.id in exclude_news_ids)]
+        if any(item.kind == "news" for item in due):
             return None
         media = self.resolve_media(relative_path)
         local = at.astimezone(ZoneInfo("Asia/Kolkata"))

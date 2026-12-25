@@ -577,6 +577,41 @@ class AutomationTests(unittest.TestCase):
         self.assertIsNotNone(intro)
         self.assertEqual(intro.item_id, "2026-12-20T10:15:00+05:30")
 
+    def test_intro_does_not_get_held_by_news_rejected_by_content_governance(self):
+        news_id = self.store.add_news(
+            "Pending review", "news.mp3", "2026-12-20T10:00:00+05:30", 600
+        )
+        at = datetime.fromisoformat("2026-12-20T10:05:00+05:30")
+        self.assertIsNone(self.store.intro_decision(at, "intro.mp3"))
+        intro = self.store.intro_decision(
+            at, "intro.mp3", exclude_news_ids={news_id}
+        )
+        self.assertIsNotNone(intro)
+        self.assertEqual(intro.item_id, "2026-12-20T10:00:00+05:30")
+
+    def test_intro_clock_rollback_does_not_replay_a_completed_slot(self):
+        from zoneinfo import ZoneInfo
+        zone = ZoneInfo("Asia/Kolkata")
+        completed = datetime(2026, 12, 20, 10, 15, tzinfo=zone)
+        self.store.record_intro_slot(
+            "2026-12-20T10:15:00+05:30", completed_at=completed
+        )
+        rolled_back = datetime(2026, 12, 20, 10, 5, tzinfo=zone)
+        self.assertIsNone(self.store.intro_decision(rolled_back, "intro.mp3"))
+        moved_forward = datetime(2026, 12, 20, 10, 30, tzinfo=zone)
+        next_slot = self.store.intro_decision(moved_forward, "intro.mp3")
+        self.assertEqual(next_slot.item_id, "2026-12-20T10:30:00+05:30")
+
+    def test_intro_completion_history_survives_store_restart(self):
+        from zoneinfo import ZoneInfo
+        slot = "2026-12-20T10:15:00+05:30"
+        self.store.record_intro_slot(
+            slot, completed_at=datetime(2026, 12, 20, 10, 15, tzinfo=ZoneInfo("Asia/Kolkata"))
+        )
+        restarted = AutomationStore(self.store.database, self.media)
+        at = datetime(2026, 12, 20, 10, 20, tzinfo=ZoneInfo("Asia/Kolkata"))
+        self.assertIsNone(restarted.intro_decision(at, "intro.mp3"))
+
 
     def test_concurrent_news_failures_do_not_lose_attempts(self):
         from concurrent.futures import ThreadPoolExecutor

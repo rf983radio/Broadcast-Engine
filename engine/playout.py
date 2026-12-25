@@ -429,7 +429,9 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
             if decision is None or decision.kind != "news":
                 intro_path = os.environ.get("RF983_INTRO_MEDIA_PATH", "").strip()
                 try:
-                    intro_decision = store.intro_decision(decision_at, intro_path)
+                    intro_decision = store.intro_decision(
+                        decision_at, intro_path, exclude_news_ids=suppressed_news_ids
+                    )
                 except Exception as exc:
                     print(f"RF983 intro unavailable; retaining normal playout: {type(exc).__name__}", file=sys.stderr)
                     intro_decision = None
@@ -555,6 +557,7 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                 except (ValueError, OSError) as exc:
                     print(f"Icecast metadata update skipped: {type(exc).__name__}", file=sys.stderr)
             last_status_update = time.monotonic()
+            last_news_preemption_check = last_status_update
             silence_monitor = SilenceMonitor(
                 threshold_dbfs=float(os.environ.get("RF983_SILENCE_THRESHOLD_DBFS", "-55")),
                 hold_seconds=float(os.environ.get("RF983_SILENCE_HOLD_SECONDS", "15")),
@@ -598,6 +601,22 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                         break
                     if not chunk:
                         break
+                    # A newly due bulletin may take over an intro, but never a
+                    # song. The chunk has not reached the encoder yet, so this
+                    # transition cannot truncate already-published music audio.
+                    if (decision.kind == "intro"
+                            and time.monotonic() - last_news_preemption_check >= 1.0):
+                        last_news_preemption_check = time.monotonic()
+                        newly_due = [
+                            item for item in store.due_items(
+                                __import__("datetime").datetime.now().astimezone()
+                            )
+                            if not (item.kind == "news" and item.id in suppressed_news_ids)
+                        ]
+                        if should_preempt_for_news(decision, newly_due):
+                            preempted = True
+                            _terminate(decoder)
+                            break
                     decoder_output_bytes += len(chunk)
                     command_file, result_file = command_paths(status.path if status else None)
                     if consume_command(current_item_id=decision.item_id, command_path=command_file, result_path=result_file):
