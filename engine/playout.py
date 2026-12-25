@@ -557,6 +557,7 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                 except (ValueError, OSError) as exc:
                     print(f"Icecast metadata update skipped: {type(exc).__name__}", file=sys.stderr)
             last_status_update = time.monotonic()
+            last_news_preemption_check = last_status_update
             silence_monitor = SilenceMonitor(
                 threshold_dbfs=float(os.environ.get("RF983_SILENCE_THRESHOLD_DBFS", "-55")),
                 hold_seconds=float(os.environ.get("RF983_SILENCE_HOLD_SECONDS", "15")),
@@ -603,7 +604,9 @@ def run(store: AutomationStore, playlist_id: str, source_url: str,
                     # A newly due bulletin may take over an intro, but never a
                     # song. The chunk has not reached the encoder yet, so this
                     # transition cannot truncate already-published music audio.
-                    if decision.kind == "intro":
+                    if (decision.kind == "intro"
+                            and time.monotonic() - last_news_preemption_check >= 1.0):
+                        last_news_preemption_check = time.monotonic()
                         newly_due = [
                             item for item in store.due_items(
                                 __import__("datetime").datetime.now().astimezone()
