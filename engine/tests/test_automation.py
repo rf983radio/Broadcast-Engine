@@ -61,6 +61,23 @@ class AutomationTests(unittest.TestCase):
         self.assertEqual(added.album, "New Album")
         self.assertEqual(len(migrated.list_tracks()), 2)
 
+    def test_large_playlist_exceeds_sqlite_parameter_limit(self):
+        ids = []
+        with self.store._connect() as db:
+            for index in range(1200):
+                track_id = "bulk-" + str(index)
+                ids.append(track_id)
+                db.execute(
+                    """INSERT INTO tracks
+                    (id,title,artist,language,category,path,duration_seconds,enabled,added_at,album)
+                    VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                    (track_id, "Bulk " + str(index), "Various", "ml", "library",
+                     "bulk-" + str(index) + ".mp3", 180, 1,
+                     "2026-12-01T00:00:00+00:00", ""),
+                )
+        playlist_id = self.store.create_playlist("Large catalogue playlist", ids)
+        self.assertEqual(len(self.store.playlist_tracks(playlist_id)), 1200)
+
     def test_catalog_and_playlist_order(self):
         self.assertEqual([x.id for x in self.store.playlist_tracks(self.playlist)], [self.a.id, self.b.id])
 
