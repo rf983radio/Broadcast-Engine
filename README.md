@@ -167,6 +167,9 @@ python -m unittest discover -s ops/tests -v
 
 GitHub Actions runs engine and operations tests on Python 3.10–3.13.
 
+GitHub Actions installs FFmpeg in the Python test matrix and runs a real local audio-pipeline integration test: two generated WAV programme items are decoded through the production decoder, passed sequentially to one persistent MP3 encoder, and decoded again to check PCM frame integrity and silent-boundary regressions. This uses a local file sink, not an Icecast server. See [Part 4 audio integration validation](docs/part4-audio-integration-validation.md) for scope and target-host acceptance steps.
+
+
 ## Known limitations and remaining work
 
 - The playout runtime is implemented but still requires real-host Icecast and independent listener validation; no public stream endpoint or website integration is configured.
