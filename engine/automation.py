@@ -19,6 +19,21 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 AUDIO_EXTENSIONS = {".mp3", ".ogg", ".opus", ".flac", ".wav", ".m4a", ".aac"}
 NEWS_LANGUAGE = "ml"
 
+# Default music mix: Malayalam receives 60%; the remaining four supported
+# languages share the balance equally. Callers may override this policy.
+DEFAULT_LANGUAGE_WEIGHTS = {"ml": 60, "ta": 10, "hi": 10, "en": 10, "te": 10}
+
+
+def _language_code(value: str) -> str:
+    """Normalise common catalogue language names and ISO-style short codes."""
+    key = (value or "").strip().casefold().replace("_", "-")
+    aliases = {
+        "malayalam": "ml", "ml": "ml", "tamil": "ta", "ta": "ta",
+        "hindi": "hi", "hi": "hi", "english": "en", "en": "en",
+        "telugu": "te", "te": "te",
+    }
+    return aliases.get(key, key)
+
 
 class AutomationError(ValueError):
     """Invalid automation configuration or request."""
@@ -486,13 +501,14 @@ class AutomationStore:
 
     def choose_track(self, playlist_id: str, at: datetime | None = None,
                      cooldown_tracks: int = 5, rng: random.Random | None = None,
-                     cooldown_artists: int = 1) -> Track | None:
-        """Choose music with track and artist cooldowns, relaxing safely for small libraries.
+                     cooldown_artists: int = 1,
+                     language_weights: dict[str, float] | None = None) -> Track | None:
+        """Choose music using recent-play language targets and repeat protection.
 
-        Track cooldown remains the primary repeat guard. When alternatives exist,
-        recently played artists are also excluded. If artist diversity would leave
-        no candidate, the selector relaxes only the artist constraint; it never
-        discards the track cooldown unless every playlist track is in that cooldown.
+        Default mix: 60% Malayalam and 10% each Tamil, Hindi, English and Telugu.
+        The last 20 recorded songs drive the proportional target, so rotation
+        survives process restarts without a separate state database. Track and
+        artist cooldowns remain stronger constraints than language preference.
         """
         if cooldown_tracks < 0:
             raise AutomationError("cooldown_tracks cannot be negative")
@@ -526,13 +542,66 @@ class AutomationStore:
             if track.artist.strip().casefold() not in recent_artists
         ]
         eligible = artist_eligible or track_eligible
-        return (rng or random.SystemRandom()).choice(eligible)
+
+        weights = dict(DEFAULT_LANGUAGE_WEIGHTS if language_weights is None else language_weights)
+        if not weights:
+            raise AutomationError("language_weights must contain at least one language")
+        normalised_weights: dict[str, float] = {}
+        for language, weight in weights.items():
+            code = _language_code(language)
+            if not code or isinstance(weight, bool) or not isinstance(weight, (int, float)):
+                raise AutomationError("language weights must map language codes to positive numbers")
+            if weight < 0:
+                raise AutomationError("language weights cannot be negative")
+            normalised_weights[code] = float(weight)
+        if not any(normalised_weights.values()):
+            raise AutomationError("at least one language weight must be positive")
+
+        # Share history across playlists, so programme changes do not reset mix.
+        with self._connect() as db:
+            history = db.execute(
+                """SELECT t.language FROM play_history h
+                   JOIN tracks t ON t.id=h.track_id
+                   ORDER BY h.played_at DESC, h.id DESC LIMIT 20"""
+            ).fetchall()
+        recent_counts: dict[str, int] = {}
+        for row in history:
+            code = _language_code(row["language"])
+            recent_counts[code] = recent_counts.get(code, 0) + 1
+
+        available: dict[str, list[Track]] = {}
+        for track in eligible:
+            available.setdefault(_language_code(track.language), []).append(track)
+        weighted_languages = {
+            language: candidates for language, candidates in available.items()
+            if normalised_weights.get(language, 0) > 0
+        }
+        if not weighted_languages:
+            return (rng or random.SystemRandom()).choice(eligible)
+
+        total_weight = sum(normalised_weights[language] for language in weighted_languages)
+        history_size = len(history)
+        if history_size == 0:
+            target_languages = [max(weighted_languages, key=lambda lang: normalised_weights[lang])]
+        else:
+            deficits = {
+                language: (history_size * normalised_weights[language] / total_weight)
+                          - recent_counts.get(language, 0)
+                for language in weighted_languages
+            }
+            best_deficit = max(deficits.values())
+            target_languages = [language for language, deficit in deficits.items()
+                                if deficit == best_deficit]
+        chooser = rng or random.SystemRandom()
+        chosen_language = chooser.choice(sorted(target_languages))
+        return chooser.choice(weighted_languages[chosen_language])
 
     def next_decision(self, playlist_id: str, at: datetime,
                       fallback_path: str | None = None, cooldown_tracks: int = 5,
                       failover_playlist_id: str | None = None,
                       exclude_news_ids: set[str] | None = None,
-                      rng: random.Random | None = None) -> PlayDecision | None:
+                      rng: random.Random | None = None,
+                      language_weights: dict[str, float] | None = None) -> PlayDecision | None:
         due = self.due_items(at)
         if exclude_news_ids:
             due = [item for item in due
@@ -544,7 +613,8 @@ class AutomationStore:
         if due and due[0].kind == "programme" and due[0].playlist_id:
             playlist_id = due[0].playlist_id
         scheduled_id = due[0].id if due and due[0].kind == "programme" else None
-        track = self.choose_track(playlist_id, at, cooldown_tracks, rng=rng)
+        track = self.choose_track(playlist_id, at, cooldown_tracks, rng=rng,
+                                  language_weights=language_weights)
         if track:
             return PlayDecision(track.id, "music", track.title,
                                 track.path, "scheduled playlist rotation", scheduled_id)
@@ -552,7 +622,10 @@ class AutomationStore:
         # active/default playlist has no eligible catalogue tracks. News keeps
         # absolute priority, and a programme's assigned playlist remains primary.
         if failover_playlist_id and failover_playlist_id != playlist_id:
-            failover_track = self.choose_track(failover_playlist_id, at, cooldown_tracks, rng=rng)
+            failover_track = self.choose_track(
+                failover_playlist_id, at, cooldown_tracks, rng=rng,
+                language_weights=language_weights,
+            )
             if failover_track:
                 return PlayDecision(
                     failover_track.id, "music", failover_track.title,
