@@ -376,3 +376,19 @@ The latest full release candidate is #454, not the older #446/#447 branches. Kee
 The repository still has no verified RF983-controlled production host, configured public stream/API endpoint, DNS/TLS, deployed website, rights-cleared real media catalogue, live Malayalam editorial approvals, real public-listener decode, 24-hour production soak, independent off-host backup restore, real-device playback acceptance or final human GO. Synthetic rehearsal and CI do not substitute for those live acceptance checks.
 
 **Production decision remains NO-GO for live public broadcasting.** No deployment, service activation, schedule activation or broadcast was performed. The 26 December night target is not a reason to waive the missing production evidence or owner authorization.
+
+## 25 December 2026 — latest full-parts refresh
+
+This entry supersedes earlier candidate snapshots where they conflict.
+
+- **Engine PR #454 — full-parts launch-readiness integration:** before this refresh, exact head `cdadcef3a5aacc8cdba80b89fb6c4c397e64df2c` passed all eight Python/Cloud jobs in workflow #51744902176. It combines the extended newsroom/Part 7/8 gate, bounded listener audio-decode probe, media and backup hardening, endpoint identity evidence, explicit human authorization and launch-day evidence-manifest checks.
+- A further security review found that the optional newsroom JSON report output used a direct path write. The latest #454 branch now replaces that with the existing descriptor-pinned atomic private writer, rejects symlinked parent directories, and adds regression tests for symlink destination and parent handling. Documentation now records the private-directory requirement.
+- The security changes advanced #454 to exact head `84427c065a2292381f97774e05bdc6075747c7b1`. **A fresh full CI run for this exact head has not yet been observed; do not treat the earlier #51744902176 green run as validation of these later changes.**
+- **Website PR #52** exact head `76c1a1efefc5a7bf8165f03433733a047807c2a5` passed combined website checks in workflow #51742935584. It remains open and unmerged.
+- **Readiness report PR #435** latest source head before this addendum was `1ceb0a27e57d83506a40fc47c9a0571f3bee764c`; workflow #51745021176 passed all eight Python/Cloud jobs. This report update creates a new head and requires its own documentation CI.
+
+### Production boundary
+
+The synthetic scheduler rehearsal and CI do not constitute a 24-hour live broadcast soak. No RF983-controlled production host, configured public stream/API, verified DNS/TLS, rights-cleared live media, approved Malayalam newsroom feed, external listener decode against the real stream, independent off-host restore, production alerting or human launch GO has been verified.
+
+**Production decision: NO-GO.** The engine and website candidates remain open and unmerged. No production deployment, schedule activation or broadcast has been performed. A human owner must review the complete current diff and explicitly authorize any merge or production action.
