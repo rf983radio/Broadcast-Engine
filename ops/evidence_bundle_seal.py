@@ -46,19 +46,43 @@ def _relative_parts(value: object) -> tuple[str, ...]:
 
 
 def _open_root(path: str) -> int:
-    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    """Open an evidence root while rejecting symlinks in every path component."""
+    if not hasattr(os, "O_DIRECTORY") or not hasattr(os, "O_NOFOLLOW"):
+        raise ValueError("platform lacks safe no-follow directory traversal support")
+    raw_path = os.fspath(path)
+    if not os.path.isabs(raw_path):
+        raise ValueError("evidence root path must be absolute")
+    components = raw_path.split(os.sep)
+    if any(component in (".", "..") for component in components):
+        raise ValueError("evidence root path contains an unsafe component")
+
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     try:
-        fd = os.open(path, flags)
+        current_fd = os.open(os.sep, flags)
     except OSError as exc:
-        raise ValueError("evidence root must be an existing non-symlink directory") from exc
-    info = os.fstat(fd)
-    if not stat.S_ISDIR(info.st_mode):
-        os.close(fd)
-        raise ValueError("evidence root is not a directory")
-    if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o077:
-        os.close(fd)
-        raise ValueError("evidence root must be operator-owned and private")
-    return fd
+        raise ValueError("filesystem root cannot be opened safely") from exc
+    try:
+        for component in (part for part in components if part):
+            try:
+                next_fd = os.open(component, flags, dir_fd=current_fd)
+            except OSError as exc:
+                raise ValueError(
+                    "evidence root must not contain symlink or non-directory components"
+                ) from exc
+            os.close(current_fd)
+            current_fd = next_fd
+
+        info = os.fstat(current_fd)
+        if not stat.S_ISDIR(info.st_mode):
+            raise ValueError("evidence root is not a directory")
+        if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o077:
+            raise ValueError("evidence root must be operator-owned and private")
+        result_fd = current_fd
+        current_fd = -1
+        return result_fd
+    finally:
+        if current_fd >= 0:
+            os.close(current_fd)
 
 
 def _open_relative(root_fd: int, value: str) -> int:
@@ -126,6 +150,8 @@ def _read_key(path: str) -> bytes:
             raise ValueError("signing key must be a regular file")
         if info.st_uid != os.geteuid():
             raise ValueError("signing key must be owned by the current operator")
+        if info.st_nlink != 1:
+            raise ValueError("signing key must not have additional hard links")
         if stat.S_IMODE(info.st_mode) & 0o077:
             raise ValueError("signing key permissions must not allow group or other access")
         if not MIN_KEY_BYTES <= info.st_size <= MAX_KEY_BYTES:
