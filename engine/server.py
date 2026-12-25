@@ -102,21 +102,6 @@ PUBLIC_WEB_ORIGINS = _configured_public_origins()
 def _is_public_read_path(path: str) -> bool:
     return path == "/api/live" or path.startswith("/api/public/")
 
-_LOCK = threading.RLock()
-_DEFAULT = {
-    "playlists": [],
-    "programmes": [],
-    "news": [],
-    "tracks": [],
-    "now_playing": {
-        "title": None, "artist": None, "album": None,
-        "programme": None, "status": "offline", "updated_at": None
-    },
-    "events": []
-}
-
-
-
 def _open_data_directory() -> int:
     """Open the configured data directory without following symlink components."""
     raw_path = os.path.abspath(os.fspath(DATA_DIR))
