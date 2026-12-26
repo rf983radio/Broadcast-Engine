@@ -9,14 +9,19 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import sqlite3
+import stat
 import uuid
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
 from urllib.parse import urlsplit
+
+
+_HAS_DESCRIPTOR_RELATIVE_OPEN = os.open in os.supports_dir_fd
 
 
 class GovernanceError(ValueError):
@@ -47,11 +52,45 @@ def _identifier(value: str | None, field: str) -> str:
     return _text(value, field, 128) if value is not None else str(uuid.uuid4())
 
 
-def _sha256(path: Path) -> str:
+def _open_directory_chain(path: Path) -> int:
+    """Open an absolute directory path without following any symlink component."""
+    if (os.name != "posix" or not hasattr(os, "O_NOFOLLOW")
+            or not hasattr(os, "O_DIRECTORY") or not _HAS_DESCRIPTOR_RELATIVE_OPEN):
+        raise GovernanceError("descriptor-safe media access is unavailable on this platform")
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    descriptor = os.open(path.anchor or "/", os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for component in path.parts[1:]:
+            child = os.open(component, flags, dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = child
+        return descriptor
+    except Exception:
+        os.close(descriptor)
+        raise
+
+
+def _sha256_descriptor(descriptor: int) -> str:
+    """Hash the already-open media object, never reopening its pathname."""
+    before = os.fstat(descriptor)
+    if not stat.S_ISREG(before.st_mode) or before.st_size <= 0:
+        raise GovernanceError("media file is missing, empty or not a regular file")
+    if before.st_nlink != 1:
+        raise GovernanceError("media file must not have additional hard links")
     digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
+    os.lseek(descriptor, 0, os.SEEK_SET)
+    while True:
+        chunk = os.read(descriptor, 1024 * 1024)
+        if not chunk:
+            break
+        digest.update(chunk)
+    after = os.fstat(descriptor)
+    identity_before = (before.st_dev, before.st_ino, before.st_size,
+                       before.st_mtime_ns, before.st_ctime_ns)
+    identity_after = (after.st_dev, after.st_ino, after.st_size,
+                      after.st_mtime_ns, after.st_ctime_ns)
+    if identity_before != identity_after:
+        raise GovernanceError("media file changed while being hashed")
     return digest.hexdigest()
 
 
@@ -209,27 +248,42 @@ class ContentGovernanceStore:
     def _media(self, relative_path: str) -> tuple[Path, str]:
         relative_path = _text(relative_path, "media_path", 500)
         relative = Path(relative_path)
-        if relative.is_absolute() or any(part in ("", ".", "..") for part in relative.parts):
+        if relative.is_absolute() or not relative.parts or any(part in ("", ".", "..") for part in relative.parts):
             raise GovernanceError("media_path must be a safe relative path")
-        candidate = self.media_root
-        # Reject symlinks in every path component, including links that resolve
-        # back inside the media root. This keeps registration consistent with
-        # the stricter read-only release preflight and prevents alias paths.
-        for part in relative.parts:
-            candidate = candidate / part
-            try:
-                if candidate.is_symlink():
-                    raise GovernanceError("media_path must not contain symlinks")
-            except OSError as exc:
-                raise GovernanceError("media file is unavailable") from exc
+
+        # Resolve the configured root once, then reopen every component from /
+        # with O_NOFOLLOW. Traversal and hashing remain anchored to descriptors,
+        # so replacing a checked path with a symlink cannot redirect the read.
+        descriptors: list[int] = []
         try:
-            resolved = candidate.resolve(strict=True)
-            resolved.relative_to(self.media_root)
+            root_fd = _open_directory_chain(self.media_root)
+            descriptors.append(root_fd)
+            parent_fd = root_fd
+            directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+            for component in relative.parts[:-1]:
+                parent_fd = os.open(component, directory_flags, dir_fd=parent_fd)
+                descriptors.append(parent_fd)
+            media_fd = os.open(
+                relative.parts[-1],
+                os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0),
+                dir_fd=parent_fd,
+            )
+            descriptors.append(media_fd)
+            digest = _sha256_descriptor(media_fd)
+        except GovernanceError:
+            raise
         except (OSError, ValueError) as exc:
-            raise GovernanceError("media_path escapes the configured media root or is missing") from exc
-        if not resolved.is_file() or resolved.stat().st_size <= 0:
-            raise GovernanceError("media file is missing or empty")
-        return resolved, _sha256(resolved)
+            raise GovernanceError("media file is unavailable, contains symlinks or has an unsafe path") from exc
+        finally:
+            for descriptor in reversed(descriptors):
+                try:
+                    os.close(descriptor)
+                except OSError:
+                    pass
+
+        # Keep the stable, root-relative catalogue path. The bytes hashed above
+        # came from the same no-follow descriptor that was validated with fstat.
+        return self.media_root.joinpath(*relative.parts), digest
 
     def _audit(self, db, event_type: str, entity_id: str, actor: str, details: dict) -> None:
         db.execute(
