@@ -120,10 +120,10 @@ def _read_artifact(root_fd: int, relative_path: str) -> tuple[int, str]:
             raise ValueError("evidence artifact must be a regular file")
         if before.st_nlink != 1:
             raise ValueError("evidence artifact must not have additional hard links")
-        if before.st_uid != os.geteuid() or stat.S_IMODE(before.st_mode) & 0o077:
-            raise ValueError("evidence artifact must be operator-owned and private")
         if before.st_size <= 0 or before.st_size > MAX_ARTIFACT_BYTES:
             raise ValueError("evidence artifact is empty or exceeds the size limit")
+        if before.st_uid != os.geteuid() or stat.S_IMODE(before.st_mode) & 0o077:
+            raise ValueError("evidence artifact must be operator-owned and private")
         digest = hashlib.sha256()
         total = 0
         while True:
