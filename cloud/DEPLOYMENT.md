@@ -66,7 +66,7 @@ Before planning any RF983-controlled edge deployment, inspect the connected acco
 ```sh
 export RF983_CLOUDFLARE_ACCOUNT_ID="<32-character-account-id>"
 read -rsp "Cloudflare read-only API token: " CLOUDFLARE_API_TOKEN
-printf '\\n'
+printf '\n'
 export CLOUDFLARE_API_TOKEN
 python3 cloud/ops/cloudflare_preflight.py
 unset CLOUDFLARE_API_TOKEN
