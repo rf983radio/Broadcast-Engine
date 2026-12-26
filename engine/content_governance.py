@@ -208,14 +208,28 @@ class ContentGovernanceStore:
 
     def _media(self, relative_path: str) -> tuple[Path, str]:
         relative_path = _text(relative_path, "media_path", 500)
-        candidate = (self.media_root / relative_path).resolve()
+        relative = Path(relative_path)
+        if relative.is_absolute() or any(part in ("", ".", "..") for part in relative.parts):
+            raise GovernanceError("media_path must be a safe relative path")
+        candidate = self.media_root
+        # Reject symlinks in every path component, including links that resolve
+        # back inside the media root. This keeps registration consistent with
+        # the stricter read-only release preflight and prevents alias paths.
+        for part in relative.parts:
+            candidate = candidate / part
+            try:
+                if candidate.is_symlink():
+                    raise GovernanceError("media_path must not contain symlinks")
+            except OSError as exc:
+                raise GovernanceError("media file is unavailable") from exc
         try:
-            candidate.relative_to(self.media_root)
-        except ValueError as exc:
-            raise GovernanceError("media_path escapes the configured media root") from exc
-        if not candidate.is_file() or candidate.stat().st_size <= 0:
+            resolved = candidate.resolve(strict=True)
+            resolved.relative_to(self.media_root)
+        except (OSError, ValueError) as exc:
+            raise GovernanceError("media_path escapes the configured media root or is missing") from exc
+        if not resolved.is_file() or resolved.stat().st_size <= 0:
             raise GovernanceError("media file is missing or empty")
-        return candidate, _sha256(candidate)
+        return resolved, _sha256(resolved)
 
     def _audit(self, db, event_type: str, entity_id: str, actor: str, details: dict) -> None:
         db.execute(

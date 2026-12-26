@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sqlite3
 import stat
@@ -78,6 +79,10 @@ def run_preflight(database: str | Path, media_root: str | Path, *,
                   intro_path: str | None = None,
                   decode_timeout: float = 1200.0) -> dict[str, Any]:
     """Validate every enabled catalogue asset and return a path-redacted report."""
+    if (isinstance(decode_timeout, bool) or
+            not isinstance(decode_timeout, (int, float)) or
+            not math.isfinite(decode_timeout) or decode_timeout <= 0):
+        raise ValueError("decode_timeout must be a finite positive number")
     db_path = Path(database)
     root = Path(media_root)
     rows: list[dict[str, Any]] = []
@@ -114,7 +119,7 @@ def run_preflight(database: str | Path, media_root: str | Path, *,
             if kind == "news":
                 if item.get("language") != "ml":
                     raise ValueError("news_language_not_malayalam")
-                if int(item.get("duration_seconds", 0)) != NEWS_DURATION_SECONDS:
+                if item.get("duration_seconds") != NEWS_DURATION_SECONDS:
                     raise ValueError("news_catalogue_duration_not_600_seconds")
                 checked = inspect_media(
                     media, full_decode=True, decode_timeout=decode_timeout,

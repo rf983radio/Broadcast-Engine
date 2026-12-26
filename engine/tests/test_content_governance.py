@@ -61,6 +61,21 @@ class ContentGovernanceTests(unittest.TestCase):
         with self.assertRaises(GovernanceError):
             self.store.register_asset("music", "../outside.mp3", {}, "operator")
 
+    def test_symlink_media_paths_are_rejected_even_when_target_is_inside_root(self):
+        link = self.media / "song-alias.mp3"
+        link.symlink_to(self.media / "song.mp3")
+        with self.assertRaisesRegex(GovernanceError, "symlinks"):
+            self.store.register_asset("music", "song-alias.mp3", {}, "operator")
+
+    def test_symlinked_parent_directory_is_rejected(self):
+        real_dir = self.media / "real"
+        real_dir.mkdir()
+        (real_dir / "song.mp3").write_bytes(b"nested-fixture")
+        link_dir = self.media / "alias"
+        link_dir.symlink_to(real_dir, target_is_directory=True)
+        with self.assertRaisesRegex(GovernanceError, "symlinks"):
+            self.store.register_asset("music", "alias/song.mp3", {}, "operator")
+
     def test_invalid_rights_dates_and_hash_rejected(self):
         with self.assertRaises(GovernanceError):
             self.store.add_rights(self.song["asset_id"], "Holder", "ref", "bad",

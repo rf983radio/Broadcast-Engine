@@ -63,6 +63,22 @@ class CataloguePreflightTests(unittest.TestCase):
                          "asset_path_or_catalogue_invalid")
         inspect.assert_called_once()
 
+    def test_news_duration_rejects_fractional_seconds_in_catalogue(self):
+        with sqlite3.connect(self.db) as connection:
+            connection.execute("UPDATE news SET duration_seconds=600.9")
+        with patch("catalogue_preflight.inspect_media") as inspect:
+            report = run_preflight(self.db, self.root)
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["assets"][1]["reason"],
+                         "asset_path_or_catalogue_invalid")
+        inspect.assert_called_once()
+
+    def test_decode_timeout_must_be_finite_and_positive(self):
+        for timeout in (0, -1, float("inf"), float("nan"), True):
+            with self.subTest(timeout=timeout), self.assertRaisesRegex(
+                    ValueError, "decode_timeout must be a finite positive number"):
+                run_preflight(self.db, self.root, decode_timeout=timeout)
+
     @patch("catalogue_preflight.inspect_media")
     def test_media_failure_fails_closed_and_report_contains_no_paths(self, inspect):
         inspect.return_value = {"ok": False, "reason": "full_decode_failed"}
