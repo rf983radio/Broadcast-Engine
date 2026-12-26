@@ -145,7 +145,13 @@ def _all_results(
         if not isinstance(info, dict):
             raise CloudflareAPIError(200)
         total_pages = info.get("total_pages")
-        if type(total_pages) is not int or total_pages < page or total_pages > MAX_PAGES:
+        if type(total_pages) is not int or total_pages < 0 or total_pages > MAX_PAGES:
+            raise CloudflareAPIError(200)
+        if total_pages == 0:
+            if page == 1 and not batch:
+                break
+            raise CloudflareAPIError(200)
+        if total_pages < page:
             raise CloudflareAPIError(200)
         if page >= total_pages:
             break
