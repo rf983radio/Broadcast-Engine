@@ -221,6 +221,10 @@ class UnifiedLaunchReleaseGateTests(unittest.TestCase):
         self.manifest_path.write_text(json.dumps(self.manifest), encoding="utf-8")
         self.launch_path.chmod(0o600)
         self.manifest_path.chmod(0o600)
+        for item in self.manifest["checks"]:
+            evidence = self.evidence_root / item["evidence_file"]
+            if evidence.is_file() and not evidence.is_symlink():
+                evidence.chmod(0o600)
         sealed_evidence = {
             "evidence/" + (
                 target_item["evidence_file"] if item is first else item["evidence_file"]
