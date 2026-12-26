@@ -30,10 +30,10 @@ class CloudflarePreflightTests(unittest.TestCase):
 
     def test_all_resource_classes_present_is_ready_and_read_only(self):
         get_json, calls = self.fake_api({
-            "/workers/scripts?": self.result([{"id": "radio-worker"}]),
-            "/r2/buckets?": {"success": True, "result": {"buckets": [{"name": "radio-media"}]}, "result_info": {"cursor": None}},
-            "/pages/projects?": self.result([{"name": "listener-site"}]),
-            "/zones?": self.result([{"name": "radio.example"}]),
+            "/workers/scripts": self.result([{"id": "radio-worker"}]),
+            "/r2/buckets": {"success": True, "result": {"buckets": [{"name": "radio-media"}]}, "result_info": {"cursor": None}},
+            "/pages/projects": self.result([{"name": "listener-site"}]),
+            "/zones": self.result([{"name": "radio.example"}]),
         })
         report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
         self.assertTrue(report["ready"])
@@ -44,10 +44,10 @@ class CloudflarePreflightTests(unittest.TestCase):
 
     def test_empty_account_fails_closed_with_explicit_missing_components(self):
         get_json, _ = self.fake_api({
-            "/workers/scripts?": self.result([]),
-            "/r2/buckets?": {"success": True, "result": {"buckets": []}, "result_info": {"cursor": None}},
-            "/pages/projects?": self.result([]),
-            "/zones?": self.result([]),
+            "/workers/scripts": self.result([]),
+            "/r2/buckets": {"success": True, "result": {"buckets": []}, "result_info": {"cursor": None}},
+            "/pages/projects": self.result([]),
+            "/zones": self.result([]),
         })
         report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
         self.assertFalse(report["ready"])
@@ -56,10 +56,10 @@ class CloudflarePreflightTests(unittest.TestCase):
 
     def test_r2_not_enabled_is_reported_as_disabled_not_api_success(self):
         get_json, _ = self.fake_api({
-            "/workers/scripts?": self.result([]),
-            "/r2/buckets?": CloudflareAPIError(400, (10042,)),
-            "/pages/projects?": self.result([]),
-            "/zones?": self.result([]),
+            "/workers/scripts": self.result([]),
+            "/r2/buckets": CloudflareAPIError(400, (10042,)),
+            "/pages/projects": self.result([]),
+            "/zones": self.result([]),
         })
         report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
         self.assertEqual(report["components"]["r2"], {"state": "disabled", "count": 0})
@@ -67,10 +67,10 @@ class CloudflarePreflightTests(unittest.TestCase):
 
     def test_other_api_failure_is_an_error_and_never_ready(self):
         get_json, _ = self.fake_api({
-            "/workers/scripts?": CloudflareAPIError(403, (10000,)),
-            "/r2/buckets?": {"success": True, "result": {"buckets": [], "cursor": None}},
-            "/pages/projects?": self.result([]),
-            "/zones?": self.result([]),
+            "/workers/scripts": CloudflareAPIError(403, (10000,)),
+            "/r2/buckets": {"success": True, "result": {"buckets": [], "cursor": None}},
+            "/pages/projects": self.result([]),
+            "/zones": self.result([]),
         })
         report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
         self.assertEqual(report["components"]["workers"]["state"], "error")
@@ -87,10 +87,10 @@ class CloudflarePreflightTests(unittest.TestCase):
 
     def test_response_does_not_echo_token_or_raw_api_error(self):
         get_json, _ = self.fake_api({
-            "/workers/scripts?": CloudflareAPIError(403, (10000,)),
-            "/r2/buckets?": self.result([]),
-            "/pages/projects?": self.result([]),
-            "/zones?": self.result([]),
+            "/workers/scripts": CloudflareAPIError(403, (10000,)),
+            "/r2/buckets": self.result([]),
+            "/pages/projects": self.result([]),
+            "/zones": self.result([]),
         })
         rendered = str(inspect_cloudflare(ACCOUNT, TOKEN, get_json))
         self.assertNotIn(TOKEN, rendered)
@@ -101,6 +101,10 @@ class CloudflarePreflightTests(unittest.TestCase):
 
         def get_json(path, token):
             pages_seen.append(path)
+            if "/pages/projects" not in path:
+                if "/r2/buckets" in path:
+                    return {"success": True, "result": {"buckets": [], "cursor": None}}
+                return self.result([])
             if "page=1" in path:
                 return {"success": True, "result": [{"id": "one"}],
                         "result_info": {"total_pages": 2}}
@@ -108,8 +112,8 @@ class CloudflarePreflightTests(unittest.TestCase):
                     "result_info": {"total_pages": 2}}
 
         report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
-        self.assertEqual(report["components"]["workers"]["count"], 2)
-        self.assertTrue(any("page=2" in path for path in pages_seen))
+        self.assertEqual(report["components"]["pages"]["count"], 2)
+        self.assertTrue(any("/pages/projects" in path and "page=2" in path for path in pages_seen))
 
     def test_r2_cursor_pagination_collects_every_bucket(self):
         calls = []
@@ -158,14 +162,14 @@ class CloudflarePreflightTests(unittest.TestCase):
         def get_json(path, token):
             return {"success": True, "result": [], "result_info": {"total_pages": 101}}
         report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
-        self.assertEqual(report["components"]["workers"]["state"], "error")
+        self.assertEqual(report["components"]["pages"]["state"], "error")
         self.assertFalse(report["ready"])
 
     def test_rejects_boolean_page_count_even_though_bool_is_an_int_subclass(self):
         def get_json(path, token):
             return {"success": True, "result": [], "result_info": {"total_pages": True}}
         report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
-        self.assertEqual(report["components"]["workers"]["state"], "error")
+        self.assertEqual(report["components"]["pages"]["state"], "error")
 
     def test_rejects_malformed_r2_cursor_type(self):
         def get_json(path, token):
