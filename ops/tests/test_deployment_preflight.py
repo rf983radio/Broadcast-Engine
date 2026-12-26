@@ -121,13 +121,46 @@ class DeploymentPreflightTests(unittest.TestCase):
                 self.assertNotIn("private-secret", " ".join(errors))
 
     def test_production_accepts_private_icecast_destinations(self):
-        for host in ("127.0.0.1", "10.20.0.8", "icecast", "icecast.rf983.internal"):
+        for host in (
+            "127.0.0.1", "10.20.0.8", "fd00::20", "icecast",
+            "icecast.rf983.internal", "icecast.local",
+        ):
             with self.subTest(host=host), tempfile.TemporaryDirectory() as temp:
                 env, _ = self.production_environment(Path(temp))
                 env["RF983_ICECAST_SOURCE_URL"] = (
                     f"icecast://source:private-secret@{host}:8000/live"
                 )
                 self.assertEqual(validate_environment(env, production=True), [])
+
+    def test_production_rejects_cloud_metadata_ip_destinations(self):
+        for host in (
+            "169.254.169.254", "169.254.170.2", "169.254.169.253",
+            "100.100.100.200", "fd00:ec2::254", "fe80::1",
+        ):
+            with self.subTest(host=host), tempfile.TemporaryDirectory() as temp:
+                env, _ = self.production_environment(Path(temp))
+                env["RF983_ICECAST_SOURCE_URL"] = (
+                    f"icecast://source:private-secret@[{host}]:8000/live"
+                    if ":" in host else
+                    f"icecast://source:private-secret@{host}:8000/live"
+                )
+                errors = validate_environment(env, production=True)
+                self.assertTrue(any("private/local Icecast host" in item for item in errors))
+                self.assertNotIn("private-secret", " ".join(errors))
+
+    def test_production_rejects_cloud_metadata_dns_destinations(self):
+        for host in (
+            "metadata", "metadata.google.internal", "metadata.azure.internal",
+            "instance-data", "instance-data.ec2.internal",
+        ):
+            with self.subTest(host=host), tempfile.TemporaryDirectory() as temp:
+                env, _ = self.production_environment(Path(temp))
+                env["RF983_ICECAST_SOURCE_URL"] = (
+                    f"icecast://source:private-secret@{host}:8000/live"
+                )
+                errors = validate_environment(env, production=True)
+                self.assertTrue(any("private/local Icecast host" in item for item in errors))
+                self.assertNotIn("private-secret", " ".join(errors))
 
     def test_production_rejects_mismatched_legacy_stream_url(self):
         with tempfile.TemporaryDirectory() as temp:
