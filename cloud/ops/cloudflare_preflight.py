@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Read-only Cloudflare inventory gate for RF983 infrastructure.
 
-Requires a narrowly scoped API token with Workers Scripts:Read, R2:Read,
-Pages:Read and Zone:Read. It never creates, updates, deletes or deploys resources.
+Requires a narrowly scoped API token with Workers Scripts Read, Workers R2 Storage Metadata Read,
+Pages Metadata Read and Zone Zone Read permissions. It never creates, updates, deletes or deploys resources.
 """
 from __future__ import annotations
 
