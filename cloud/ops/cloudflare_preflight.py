@@ -63,7 +63,7 @@ def _request_json(path: str, token: str, timeout: float = 8.0) -> dict:
             payload = json.loads(exc.read(MAX_RESPONSE_BYTES).decode("utf-8"))
             codes = tuple(
                 int(item["code"]) for item in payload.get("errors", [])
-                if isinstance(item, dict) and isinstance(item.get("code"), int)
+                if isinstance(item, dict) and type(item.get("code")) is int
             )
         except (ValueError, UnicodeError, TypeError):
             pass
@@ -80,7 +80,7 @@ def _request_json(path: str, token: str, timeout: float = 8.0) -> dict:
         errors = payload.get("errors", []) if isinstance(payload, dict) else []
         codes = tuple(
             int(item["code"]) for item in errors
-            if isinstance(item, dict) and isinstance(item.get("code"), int)
+            if isinstance(item, dict) and type(item.get("code")) is int
         )
         raise CloudflareAPIError(200, codes)
     return payload
