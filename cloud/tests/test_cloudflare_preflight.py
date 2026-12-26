@@ -65,7 +65,7 @@ class CloudflarePreflightTests(unittest.TestCase):
     def test_other_api_failure_is_an_error_and_never_ready(self):
         get_json, _ = self.fake_api({
             "/workers/scripts?": CloudflareAPIError(403, (10000,)),
-            "/r2/buckets?": self.result([]),
+            "/r2/buckets?": {"success": True, "result": {"buckets": [], "cursor": None}},
             "/pages/projects?": self.result([]),
             "/zones?": self.result([]),
         })
@@ -123,7 +123,7 @@ class CloudflarePreflightTests(unittest.TestCase):
 
         report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
         self.assertEqual(report["components"]["r2"]["count"], 2)
-        self.assertEqual(len(calls), 8)
+        self.assertEqual(len(calls), 5)
         self.assertTrue(any("cursor=next-page" in path for path in calls))
 
     def test_rejects_invalid_pagination_metadata(self):
