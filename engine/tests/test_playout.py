@@ -119,6 +119,12 @@ class PlayoutCommandTests(unittest.TestCase):
         command = encoder_command("icecast://source:secret@icecast.rf983.internal:8000/live")
         self.assertEqual(command[-1], "icecast://source:secret@icecast.rf983.internal:8000/live")
 
+    def test_encoder_rejects_ipv6_link_local_and_metadata_destinations(self):
+        for host in ("[fe80::1]", "[fd00:ec2::254]"):
+            value = f"icecast://source:secret@{host}:8000/live"
+            with self.subTest(host=host), self.assertRaises(ValueError):
+                encoder_command(value)
+
     def test_encoder_rejects_non_icecast_and_missing_credentials(self):
         for value in ("https://example.test/live", "icecast://example.test:8000/live",
                       "icecast://source:pass@example.test/live"):
