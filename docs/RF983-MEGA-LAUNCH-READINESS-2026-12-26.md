@@ -600,3 +600,32 @@ PR #484 is merged. Its owner-assigned responsibility split is authoritative and 
 8. Part 8 — Integration, evidence and release gates
 
 The preceding table's security/operations row under Part 8 is historical wording; security/state hardening is Part 7 under the merged coordination map. Part 8 owns integration, evidence and release-gate validation. State/evidence controls may span both parts where their interfaces require it. The coordination validator's schema v2 and acyclic dependency map are integrated by #484.
+
+
+---
+
+## 26 December 2026 — latest engineering and security refresh
+
+This addendum supersedes the preceding PR-status and Engine-main snapshots where they differ. It records repository evidence only.
+
+### Engine default branch
+
+- Current Engine `main` is `5a8b00d20d6237f69bf0d87370dc28227e84a4ba`.
+- Push workflow **#51936575534** passed **8/8 jobs** across Python 3.10–3.13 and Cloud 3.10–3.13.
+- The two commits since `0ef7da4bd0429ab11032c137b866faf68df8a1a2` add Cloudflare preflight tooling and deployment-preflight improvements. These are repository code changes only; this work did not access or modify a Cloudflare account, Workers, R2, DNS, hosting, deployment or security settings.
+
+### Current security and website candidates
+
+- **Engine PR #487 — launch-evidence ownership and private-permission hardening.** Exact head `08d08415fee3dd82f983e082534d4ae8c064ce1c`; workflow **#51936222858 passed 8/8**. Python 3.10 logs confirm 382 Engine tests, 1,355 operational/release-gate tests and 123 Cloud tests. The PR rejects hard-linked evidence, requires operator ownership and private file modes, and pins GitHub Actions to immutable SHAs. It is open and unmerged, and is two commits behind current `main`; synchronize and rerun the full matrix before merge.
+- **Engine PR #491 — Operator Studio API-origin trust.** Exact head `2e7bb36e9dea6ff7eac6561cade3e0102be9dc9d`; workflow **#51936938304 passed 8/8**. The panel validates the API URL and, for a cross-origin API, displays the normalized target origin and requires explicit browser confirmation before the first authenticated request. Declining clears the in-memory token and stops before authenticated refresh. Regression assertions verify validation/confirmation/request ordering and cancellation. The PR is open and unmerged, and is two commits behind current `main`; synchronize and rerun the full matrix before merge.
+- **Website PR #55 — immutable CI action pins.** Exact head `ab13ae232640939dff80d8088f208926dc1220d5`; workflow **#51934711334 passed** its static-contract job. The PR is open and unmerged. This is CI supply-chain hardening, not a production deployment or live-stream acceptance.
+
+### Remaining owner-supplied acceptance
+
+- **Engine issue #463 remains open:** actual production music catalogue, enabled-asset hashes, full-catalogue decode preflight, rights evidence and production-equivalent gate acceptance have not been supplied.
+- **Website issue #54 remains open:** the release owner must decide whether GitHub Pages is an approved temporary preview or conflicts with the self-hosted-only publication policy. The website still has no verified production stream/API configuration.
+- No target-host continuous-playout acceptance, public listener audio decode, 24-hour live soak, independent production restore, production alert/on-call rehearsal, real-device acceptance or final human GO is evidenced.
+
+### Release decision and integration boundary
+
+**NO-GO for live public broadcasting remains in force.** Green CI validates only the exact repository commits tested. PRs #487 and #491 are not merge-ready until synchronized with current `main` and revalidated; PR #55 remains a separate website CI candidate. No PR was merged, no deployment or service activation occurred, and no broadcast was started.
