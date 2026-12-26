@@ -17,16 +17,27 @@ from typing import Any
 
 MAX_REPORT_BYTES = 2 * 1024 * 1024
 PARTS = {
-    "part-1": "Master Architecture & Development Coordination",
-    "part-2": "Server & Infrastructure",
-    "part-3": "Cloud Platform & Operations",
-    "part-4": "Website & Listener Experience",
-    "part-5": "Broadcast Engine",
-    "part-6": "Music Library & Broadcasting",
-    "part-7": "Malayalam News Desk",
-    "part-8": "Integration, Security, Testing & Launch",
+    "part-1": "Cloudflare & Infrastructure",
+    "part-2": "Website & Listener Experience",
+    "part-3": "Music Library & Playlist Engine",
+    "part-4": "Broadcast Engine & Continuous Audio Playout",
+    "part-5": "Malayalam Newsroom & Content Governance",
+    "part-6": "Station Scheduling & Broadcast Automation",
+    "part-7": "Security & State Hardening",
+    "part-8": "Integration, Operational Release Gates & Launch",
 }
-DEPENDENCIES = {"part-1": (), "part-2": (), "part-3": ("part-2",), "part-4": ("part-3", "part-5"), "part-5": ("part-2",), "part-6": ("part-2",), "part-7": ("part-2",), "part-8": ("part-2", "part-3", "part-4", "part-5", "part-6", "part-7")}
+# Integration prerequisites follow the current owner-assigned eight-part split.
+# This is a DAG for release acceptance, not a restriction on parallel development.
+DEPENDENCIES = {
+    "part-1": (),
+    "part-2": ("part-1", "part-4"),
+    "part-3": ("part-1", "part-5"),
+    "part-4": ("part-1", "part-3", "part-5", "part-6"),
+    "part-5": ("part-1",),
+    "part-6": ("part-3", "part-5"),
+    "part-7": ("part-1", "part-2", "part-3", "part-4", "part-5", "part-6"),
+    "part-8": ("part-1", "part-2", "part-3", "part-4", "part-5", "part-6", "part-7"),
+}
 STATUSES = {"not_started", "in_progress", "blocked", "ready"}
 PR_STATES = {"open", "merged", "closed"}
 CI_STATES = {"not_run", "pending", "success", "failure"}
@@ -123,7 +134,7 @@ def validate_snapshot(snapshot: dict[str, Any], *, now: datetime | None = None,
         raise ValueError("max_age_hours must be an integer between 1 and 168")
 
     _strict_keys(snapshot, {"schema_version", "generated_at", "project", "parts"}, "snapshot")
-    if type(snapshot["schema_version"]) is not int or snapshot["schema_version"] != 1:
+    if type(snapshot["schema_version"]) is not int or snapshot["schema_version"] != 2:
         raise ValueError("unsupported coordination schema_version")
     generated = _timestamp(snapshot["generated_at"], "generated_at")
     now_utc = now.astimezone(timezone.utc)

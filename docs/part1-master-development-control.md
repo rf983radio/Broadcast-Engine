@@ -13,25 +13,26 @@ This document defines the coordination contract for the eight RF983 RADIO workst
 
 | Part | Workstream | Primary responsibility |
 |---|---|---|
-| 1 | Master Architecture & Development Coordination | Cross-part contracts, dependency tracking, change coordination and evidence index |
-| 2 | Server & Infrastructure | Host, storage, service supervision, backups and recovery |
-| 3 | Cloud Platform & Operations | Self-hosted cloud operations, deployment, monitoring and rollback |
-| 4 | Website & Listener Experience | One public player, one stream, accessible playback and honest status |
-| 5 | Broadcast Engine | Continuous playout, scheduler, intro/news priority and recovery |
-| 6 | Music Library & Broadcasting | Licensed multilingual assets, metadata, decode and rotation |
-| 7 | Malayalam News Desk | Source provenance, original Malayalam scripts, editorial controls and speech assets |
-| 8 | Integration, Security, Testing & Launch | End-to-end evidence, security, reliability rehearsals and final recommendation |
+| 1 | Cloudflare & Infrastructure | Inspect and configure owner-approved Cloudflare resources, hosting interfaces, storage, deployment integration and infrastructure contracts |
+| 2 | Website & Listener Experience | Preserve the approved website design; maintain one accessible listener player and integrate the real stream/status interfaces |
+| 3 | Music Library & Playlist Engine | Catalogue metadata, multilingual rotation, playlist selection, media integrity and music-library acceptance |
+| 4 | Broadcast Engine & Continuous Audio Playout | Decode programme media, maintain one persistent encoder/publisher, recover playout and expose the stream interface |
+| 5 | Malayalam Newsroom & Content Governance | Source evidence, original Malayalam scripts, editorial/audio review, rights eligibility and bulletin release |
+| 6 | Station Scheduling & Broadcast Automation | Asia/Kolkata fixed-clock rules, news/intro priority, song-safe boundaries and scheduler integration |
+| 7 | Security & State Hardening | Cross-cutting secure file/state handling, access controls, secrets/log hygiene and security regression tests |
+| 8 | Integration, Operational Release Gates & Launch | Integrate Parts 1–7, verify full-system evidence, conduct release rehearsals and make the final GO/NO-GO recommendation |
 
 A workstream owner is responsible for implementation and truthful reporting. Part 1 coordinates dependencies; it does not substitute for the specialist owner or independently approve their production operation.
 
 ## Cross-part interface contracts
 
-1. **Part 2 → Parts 3 and 5:** host operating system, persistent paths, service identity, local networking, time synchronization, storage and backup contracts must be documented before deployment integration.
-2. **Part 3 → Parts 2, 4 and 5:** deployment configuration must use real RF983-controlled host values. Secrets remain in protected host configuration, never in Git.
-3. **Part 5 ↔ Parts 6 and 7:** scheduler consumes only validated/licensed music and editorially approved Malayalam news assets. Missing safe content must fail closed to the approved continuity behaviour, never fabricate content.
-4. **Part 5 → Part 4:** the website receives one public continuous audio stream and the documented public status contract. The website does not become a second broadcast scheduler or a separate programme/news player.
-5. **Parts 2–7 → Part 8:** every deliverable needs reproducible test instructions, observed results, known limitations and evidence references.
-6. **Part 8 → Part 1 / release owner:** blockers, risk severity, selected commit SHAs, test results and GO/NO-GO recommendation are reported. Only the release owner authorizes production launch.
+1. **Part 1 → Parts 2–8:** publish only verified hosting, storage, deployment, network and resource interfaces; no part may invent hostnames, endpoints or credentials.
+2. **Parts 1 and 5 → Part 3:** the music library uses the approved media-storage interface and records the rights/provenance fields required by governance.
+3. **Parts 1, 3, 5 and 6 → Part 4:** the broadcast engine consumes the approved catalogue, governance decisions and schedule decisions through one continuous playout/encoder path.
+4. **Parts 1 and 4 → Part 2:** the listener website consumes the real public stream/status interfaces while preserving one player and never creating a second scheduler.
+5. **Parts 3 and 5 → Part 6:** scheduling selects only eligible catalogue items and approved Malayalam bulletins; news waits for songs and may pre-empt only an intro.
+6. **Parts 1–6 → Part 7:** security review covers every workstream's filesystem, secrets, network, API, media and release boundaries.
+7. **Parts 1–7 → Part 8 / release owner:** integrate exact revisions, verify evidence, resolve conflicts and report blockers. Only the release owner authorizes production launch.
 
 ## Broadcast contract
 
@@ -57,15 +58,15 @@ Any proposed change to these contracts requires explicit project-owner approval 
 
 ## Launch-critical dependency order
 
-1. Confirm a continuously powered RF983-controlled host exists and is available independently of the user's Windows computer.
-2. Confirm host bootstrap, storage layout, clock synchronization, local Icecast and service supervision.
-3. Confirm protected environment configuration and private control API.
-4. Populate and validate the music catalogue; independently verify broadcast rights for every enabled asset.
-5. Establish authorized news sources, original Malayalam scripts, human editorial review and approved speech assets.
-6. Validate scheduler and stream publisher on the target host.
-7. Configure actual RF983-controlled DNS, TLS, public website, public API and one public listener endpoint.
-8. Run host, rights, content-governance, public website/API/feed, audio decode, silence, listener, soak, recovery and backup-restore acceptance.
-9. Review the complete evidence bundle and record a human GO/NO-GO decision.
+1. **Part 1 — Infrastructure:** inspect the owner-approved Cloudflare account/resources and establish the actual hosting, storage, deployment, network and DNS/TLS interfaces. Do not assume a resource exists or enable a paid service without approval.
+2. **Part 3 — Music library:** define the catalogue and rotation, then populate the actual media root only with independently rights-cleared assets; record inventory, hashes and full-decode results.
+3. **Part 5 — Malayalam newsroom:** verify source permissions and claim evidence, prepare original Malayalam scripts, obtain editorial and independent audio review, and register approved ten-minute bulletin assets.
+4. **Part 6 — Scheduling:** validate the :00/:30 news and :00/:15/:30/:45 intro clock, news priority, missed-slot coalescing and song-safe transition rules.
+5. **Part 4 — Broadcast engine:** integrate the approved catalogue, newsroom decisions and scheduler into one continuous decoder/encoder/publisher process; test recovery and actual audio handoff.
+6. **Part 7 — Security:** review all workstreams for filesystem, state, API, secrets, logging, network, backup and release-gate risks; close high-severity findings without weakening controls.
+7. **Part 2 — Website:** connect the single listener player only to verified public stream/status endpoints; preserve the approved design and complete real-browser/device acceptance.
+8. **Part 8 — Integration/release:** run the complete combined CI and target-host rehearsal, independent listener decode, sustained soak, reboot/recovery and independent backup/restore; bind evidence to exact revisions.
+9. The release owner reviews the full evidence bundle, rights/editorial approvals, operational coverage and risks, then records a human GO/NO-GO decision.
 10. Launch only after explicit approval; keep the rollback operator and monitoring active.
 
 The sequence is dependency guidance, not a claim that any prerequisite is currently satisfied.
@@ -85,13 +86,13 @@ Open PRs are not approved releases. Refresh PR state, head SHA, mergeability and
 
 ## Eight-part status snapshot format
 
-Part owners should maintain a private JSON status snapshot matching schema version 1 consumed by `ops/project_coordination.py`. Each part must list its exact approved upstream dependencies: Part 3 depends on Part 2; Part 4 depends on Parts 3 and 5; Parts 5, 6 and 7 depend on Part 2; Part 8 depends on Parts 2–7; Parts 1 and 2 have no declared prerequisites. It requires exactly eight unique part reports, timezone-aware timestamps, explicit status, blockers, the approved cross-part dependency map, PR head SHAs/CI state, acceptance state and evidence references.
+Part owners should maintain a private JSON status snapshot matching schema version 2 consumed by `ops/project_coordination.py`. Each part must list its exact approved upstream dependencies: Part 1 has none; Part 2 depends on Parts 1 and 4; Part 3 depends on Parts 1 and 5; Part 4 depends on Parts 1, 3, 5 and 6; Part 5 depends on Part 1; Part 6 depends on Parts 3 and 5; Part 7 depends on Parts 1–6; Part 8 depends on Parts 1–7. It requires exactly eight unique part reports, timezone-aware timestamps, explicit status, blockers, the approved cross-part dependency map, PR head SHAs/CI state, acceptance state and evidence references.
 
 Example shape (illustrative metadata only; not actual project status):
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "generated_at": "2026-12-23T12:00:00+05:30",
   "project": {
     "name": "RF983 RADIO",
@@ -101,11 +102,11 @@ Example shape (illustrative metadata only; not actual project status):
   "parts": [
     {
       "part_id": "part-1",
-      "title": "Master Architecture & Development Coordination",
+      "title": "Cloudflare & Infrastructure",
       "owner": "ChatGPT",
       "status": "in_progress",
       "updated_at": "2026-12-23T11:55:00+05:30",
-      "summary": "Master coordination contract under development.",
+      "summary": "Cloudflare and infrastructure interfaces under inspection; production resources not yet confirmed.",
       "blockers": [],
       "dependencies": [],
       "pull_requests": [],
@@ -118,7 +119,7 @@ Example shape (illustrative metadata only; not actual project status):
 }
 ```
 
-The actual snapshot must contain all eight parts. Keep it private because evidence references may identify internal operational artifacts.
+The actual snapshot must contain all eight parts. The current owner-assigned dependency map is: Part 1 has no prerequisites; Part 2 depends on Parts 1 and 4; Part 3 depends on Parts 1 and 5; Part 4 depends on Parts 1, 3, 5 and 6; Part 5 depends on Part 1; Part 6 depends on Parts 3 and 5; Part 7 depends on Parts 1–6; and Part 8 depends on Parts 1–7. This map is acyclic and describes integration prerequisites, not a requirement to delay parallel development. Keep the snapshot private because evidence references may identify internal operational artifacts.
 
 Validate and create a redacted summary:
 
