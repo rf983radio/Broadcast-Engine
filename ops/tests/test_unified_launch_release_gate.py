@@ -37,6 +37,7 @@ class UnifiedLaunchReleaseGateTests(unittest.TestCase):
         for check_id in REQUIRED_CHECKS:
             path = self.evidence_root / (check_id + ".txt")
             path.write_text("evidence:" + check_id, encoding="utf-8")
+            path.chmod(0o600)
             self.manifest["checks"].append({
                 "check_id": check_id, "status": "PASS",
                 "observed_at": self.now.isoformat(),
@@ -81,6 +82,14 @@ class UnifiedLaunchReleaseGateTests(unittest.TestCase):
     def seal_inputs(self):
         self.launch_path.write_text(json.dumps(self.launch), encoding="utf-8")
         self.manifest_path.write_text(json.dumps(self.manifest), encoding="utf-8")
+        self.launch_path.chmod(0o600)
+        self.manifest_path.chmod(0o600)
+        self.launch_path.chmod(0o600)
+        self.manifest_path.chmod(0o600)
+        for item in self.manifest["checks"]:
+            evidence = self.evidence_root / item["evidence_file"]
+            if evidence.is_file() and not evidence.is_symlink():
+                evidence.chmod(0o600)
         paths = ["launch-report.json", "part7-evidence.json"] + [
             "evidence/" + item["evidence_file"] for item in self.manifest["checks"]
         ]
@@ -118,6 +127,7 @@ class UnifiedLaunchReleaseGateTests(unittest.TestCase):
     def test_unexpected_part7_check_is_no_go(self):
         extra_file = self.evidence_root / "extra.txt"
         extra_file.write_text("unreviewed extra evidence", encoding="utf-8")
+        extra_file.chmod(0o600)
         self.manifest["checks"].append({
             "check_id": "unreviewed_extra", "status": "PASS",
             "observed_at": self.now.isoformat(), "evidence_file": "extra.txt",
