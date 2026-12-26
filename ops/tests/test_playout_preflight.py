@@ -78,6 +78,15 @@ class PlayoutPreflightTests(unittest.TestCase):
                 self.assertFalse(report["ok"])
                 self.assertNotIn("secret", str(report))
 
+    def test_ipv6_link_local_and_metadata_source_hosts_fail_closed(self):
+        for host in ("[fe80::1]", "[fd00:ec2::254]"):
+            with self.subTest(host=host):
+                env = dict(self.env)
+                env["RF983_ICECAST_SOURCE_URL"] = f"icecast://source:secret@{host}:8000/rf983"
+                report = self.run_check(env)
+                self.assertFalse(report["ok"])
+                self.assertNotIn("secret", str(report))
+
     def test_bad_source_fails_without_echoing_credentials(self):
         env = dict(self.env); env["RF983_ICECAST_SOURCE_URL"] = "https://example.test/live"
         report = self.run_check(env)
