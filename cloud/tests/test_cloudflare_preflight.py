@@ -1,6 +1,9 @@
+import io
 import unittest
+from unittest.mock import patch
+from urllib.error import HTTPError
 
-from cloud.ops.cloudflare_preflight import CloudflareAPIError, inspect_cloudflare
+from cloud.ops.cloudflare_preflight import CloudflareAPIError, _request_json, inspect_cloudflare
 
 ACCOUNT = "a" * 32
 TOKEN = "test-token-value-that-is-long-enough"
@@ -135,6 +138,53 @@ class CloudflarePreflightTests(unittest.TestCase):
         self.assertEqual(report["components"]["workers"]["state"], "error")
         self.assertFalse(report["ready"])
 
+
+    def test_rejects_redirects_without_following_them(self):
+        class RedirectingOpener:
+            def __init__(self):
+                self.calls = 0
+            def open(self, request, timeout):
+                self.calls += 1
+                raise HTTPError(request.full_url, 302, "Found", {}, io.BytesIO(b""))
+
+        opener = RedirectingOpener()
+        with patch("cloud.ops.cloudflare_preflight.build_opener", return_value=opener):
+            with self.assertRaises(CloudflareAPIError) as raised:
+                _request_json("/accounts", TOKEN)
+        self.assertEqual(raised.exception.status, 302)
+        self.assertEqual(opener.calls, 1)
+
+    def test_rejects_pagination_over_safety_limit_without_partial_success(self):
+        def get_json(path, token):
+            return {"success": True, "result": [], "result_info": {"total_pages": 101}}
+        report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
+        self.assertEqual(report["components"]["workers"]["state"], "error")
+        self.assertFalse(report["ready"])
+
+    def test_rejects_boolean_page_count_even_though_bool_is_an_int_subclass(self):
+        def get_json(path, token):
+            return {"success": True, "result": [], "result_info": {"total_pages": True}}
+        report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
+        self.assertEqual(report["components"]["workers"]["state"], "error")
+
+    def test_rejects_malformed_r2_cursor_type(self):
+        def get_json(path, token):
+            if "/r2/buckets" in path:
+                return {"success": True, "result": {"buckets": [], "cursor": 42}}
+            return self.result([])
+        report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
+        self.assertEqual(report["components"]["r2"]["state"], "error")
+
+    def test_rejects_repeated_r2_cursor_instead_of_looping_until_page_limit(self):
+        calls = []
+        def get_json(path, token):
+            calls.append(path)
+            if "/r2/buckets" in path:
+                return {"success": True, "result": {"buckets": [], "cursor": "same-cursor"}}
+            return self.result([])
+        report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
+        self.assertEqual(report["components"]["r2"]["state"], "error")
+        self.assertEqual(sum("/r2/buckets" in path for path in calls), 2)
 
 if __name__ == "__main__":
     unittest.main()
