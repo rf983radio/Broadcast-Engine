@@ -13,7 +13,7 @@ class CloudflarePreflightTests(unittest.TestCase):
         def get_json(path, token):
             calls.append((path, token))
             for suffix, result in mapping.items():
-                if path.startswith(suffix):
+                if suffix in path:
                     if isinstance(result, Exception):
                         raise result
                     return result
@@ -113,6 +113,8 @@ class CloudflarePreflightTests(unittest.TestCase):
 
         def get_json(path, token):
             calls.append(path)
+            if "/r2/buckets" not in path:
+                return {"success": True, "result": [], "result_info": {"total_pages": 1}}
             if "cursor=" not in path:
                 return {"success": True, "result": {
                     "buckets": [{"name": "first"}], "cursor": "next-page"
@@ -129,8 +131,9 @@ class CloudflarePreflightTests(unittest.TestCase):
     def test_rejects_invalid_pagination_metadata(self):
         def get_json(path, token):
             return {"success": True, "result": [], "result_info": {"total_pages": "many"}}
-        with self.assertRaises(CloudflareAPIError):
-            inspect_cloudflare(ACCOUNT, TOKEN, get_json)
+        report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
+        self.assertEqual(report["components"]["workers"]["state"], "error")
+        self.assertFalse(report["ready"])
 
 
 if __name__ == "__main__":
