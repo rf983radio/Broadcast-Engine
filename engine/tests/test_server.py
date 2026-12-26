@@ -142,12 +142,18 @@ class EngineApiTests(unittest.TestCase):
         self.assertIn("parsed.username||parsed.password", page)
         self.assertIn("parsed.search||parsed.hash", page)
         self.assertIn("Use HTTPS for non-local API addresses.", page)
+        self.assertIn("function confirmApiOrigin(apiBase)", page)
+        self.assertIn("target.origin===location.origin", page)
+        self.assertIn("window.confirm(", page)
+        self.assertIn("target.origin", page)
         self.assertIn('base=validateApiBase($("base").value.trim())', page)
         connect_handler = page[page.index('$("connect").onclick='):]
-        self.assertLess(
-            connect_handler.index('base=validateApiBase($("base").value.trim())'),
-            connect_handler.index("await refresh();"),
-        )
+        validate_at = connect_handler.index('base=validateApiBase($("base").value.trim())')
+        confirm_at = connect_handler.index("if(!confirmApiOrigin(base))")
+        authenticated_at = connect_handler.index("await refresh();")
+        self.assertLess(validate_at, confirm_at)
+        self.assertLess(confirm_at, authenticated_at)
+        self.assertIn('token="";status("Connection cancelled; API origin was not trusted.",true);return;', connect_handler)
 
     def test_health_and_metadata(self):
         status, health = self.request("/health")
