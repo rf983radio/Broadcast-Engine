@@ -16,7 +16,7 @@ class CloudflarePreflightTests(unittest.TestCase):
         def get_json(path, token):
             calls.append((path, token))
             for suffix, result in mapping.items():
-                if suffix in path:
+                if path == suffix or path.startswith(suffix + "?"):
                     if isinstance(result, Exception):
                         raise result
                     return result
