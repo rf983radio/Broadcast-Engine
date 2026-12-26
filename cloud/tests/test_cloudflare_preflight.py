@@ -365,14 +365,23 @@ class CloudflarePreflightTests(unittest.TestCase):
         self.assertFalse(report["ready"])
 
     def test_account_security_permission_failure_is_reported_without_skipping_inventory(self):
-        get_json, calls = self.fake_api({
-            "/accounts/" + ACCOUNT: CloudflareAPIError(403, (10000,)),
-            "/workers/scripts": self.result([{"id": "existing-worker"}]),
-            "/r2/buckets": {"success": True, "result": {"buckets": []},
-                            "result_info": {"cursor": None}},
-            "/pages/projects": self.result([]),
-            "/zones": self.result([]),
-        })
+        calls = []
+
+        def get_json(path, token):
+            calls.append(path)
+            if path == "/accounts/" + ACCOUNT:
+                raise CloudflareAPIError(403, (10000,))
+            if path == "/accounts/" + ACCOUNT + "/workers/scripts":
+                return self.result([{"id": "existing-worker"}])
+            if path == "/accounts/" + ACCOUNT + "/r2/buckets":
+                return {"success": True, "result": {"buckets": []},
+                        "result_info": {"cursor": None}}
+            if path == "/accounts/" + ACCOUNT + "/pages/projects":
+                return self.result([])
+            if path.startswith("/zones?"):
+                return self.result([])
+            raise AssertionError(f"Unexpected API path: {path}")
+
         report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
         self.assertEqual(report["components"]["account_security"]["state"], "error")
         self.assertEqual(report["components"]["account_security"]["error_codes"], [10000])
