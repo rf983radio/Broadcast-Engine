@@ -21,8 +21,10 @@ class EvidenceBundleSealTests(unittest.TestCase):
         self.key.write_bytes(bytes(range(32)))
         self.key.chmod(0o600)
         (self.root / "host.json").write_text('{"host":"pass"}', encoding="utf-8")
+        (self.root / "host.json").chmod(0o600)
         (self.root / "stream").mkdir()
         (self.root / "stream" / "audio.json").write_text('{"decoded":true}', encoding="utf-8")
+        (self.root / "stream" / "audio.json").chmod(0o600)
 
     def seal(self, *paths):
         return seal_bundle(str(self.root), str(self.key), list(paths), "evidence-seal.json")
@@ -37,6 +39,22 @@ class EvidenceBundleSealTests(unittest.TestCase):
         manifest = json.loads((self.root / "evidence-seal.json").read_text())
         self.assertEqual([item["path"] for item in manifest["files"]], ["host.json", "stream/audio.json"])
         self.assertEqual(stat.S_IMODE((self.root / "evidence-seal.json").stat().st_mode), 0o600)
+
+    def test_group_or_world_accessible_artifact_is_rejected_when_sealing(self):
+        artifact = self.root / "host.json"
+        for mode in (0o640, 0o604, 0o644):
+            with self.subTest(mode=oct(mode)):
+                artifact.chmod(mode)
+                with self.assertRaisesRegex(ValueError, "operator-owned and private"):
+                    self.seal("host.json")
+        artifact.chmod(0o600)
+
+    def test_group_or_world_accessible_artifact_is_rejected_when_reading(self):
+        from evidence_bundle_seal import read_artifact_bytes
+        artifact = self.root / "host.json"
+        artifact.chmod(0o644)
+        with self.assertRaisesRegex(ValueError, "operator-owned and private"):
+            read_artifact_bytes(str(self.root), "host.json")
 
     def test_artifact_tampering_fails_verification(self):
         self.seal("host.json")
