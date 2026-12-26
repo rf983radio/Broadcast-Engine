@@ -369,16 +369,19 @@ class CloudflarePreflightTests(unittest.TestCase):
 
         def get_json(path, token):
             calls.append(path)
-            if path == "/accounts/" + ACCOUNT:
+            # Inventory endpoints add pagination query parameters. Route on
+            # the endpoint path while retaining the full request in calls.
+            endpoint = path.partition("?")[0]
+            if endpoint == "/accounts/" + ACCOUNT:
                 raise CloudflareAPIError(403, (10000,))
-            if path == "/accounts/" + ACCOUNT + "/workers/scripts":
+            if endpoint == "/accounts/" + ACCOUNT + "/workers/scripts":
                 return self.result([{"id": "existing-worker"}])
-            if path == "/accounts/" + ACCOUNT + "/r2/buckets":
+            if endpoint == "/accounts/" + ACCOUNT + "/r2/buckets":
                 return {"success": True, "result": {"buckets": []},
                         "result_info": {"cursor": None}}
-            if path == "/accounts/" + ACCOUNT + "/pages/projects":
+            if endpoint == "/accounts/" + ACCOUNT + "/pages/projects":
                 return self.result([])
-            if path.startswith("/zones?"):
+            if endpoint == "/zones":
                 return self.result([])
             raise AssertionError(f"Unexpected API path: {path}")
 
