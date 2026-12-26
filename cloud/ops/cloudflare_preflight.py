@@ -100,10 +100,14 @@ def _all_results(path: str, token: str, get_json: Callable = _request_json) -> l
         payload = get_json(f"{path}{separator}{urlencode(params)}", token)
         batch = payload.get("result")
         if isinstance(batch, dict):
-            # R2 uses a cursor-paginated {buckets, cursor} result envelope.
+            # R2 returns buckets in result and its continuation cursor in
+            # result_info.cursor (not inside the result object).
             buckets = batch.get("buckets")
-            next_cursor = batch.get("cursor")
-            if not isinstance(buckets, list) or (next_cursor is not None and not isinstance(next_cursor, str)):
+            info = payload.get("result_info")
+            if not isinstance(buckets, list) or not isinstance(info, dict):
+                raise CloudflareAPIError(200)
+            next_cursor = info.get("cursor")
+            if next_cursor is not None and not isinstance(next_cursor, str):
                 raise CloudflareAPIError(200)
             results.extend(buckets)
             if next_cursor:
