@@ -24,6 +24,8 @@ class CloudflarePreflightTests(unittest.TestCase):
                 return {"success": True, "result": {
                     "id": ACCOUNT, "settings": {"enforce_twofactor": True}
                 }}
+            if path == "/accounts/" + ACCOUNT + "/workers/subdomain":
+                return {"success": True, "result": {"subdomain": "rf983-test"}}
             raise AssertionError(f"Unexpected API path: {path}")
 
         return get_json, calls
@@ -121,6 +123,21 @@ class CloudflarePreflightTests(unittest.TestCase):
         self.assertEqual(report["components"]["workers"]["state"], "error")
         self.assertEqual(report["components"]["workers"]["error_codes"], [10000])
         self.assertFalse(report["ready"])
+
+    def test_missing_workers_dev_subdomain_is_reported_without_provisioning(self):
+        get_json, calls = self.fake_api({
+            "/workers/subdomain": CloudflareAPIError(404, (10007,)),
+            "/workers/scripts": self.result([]),
+            "/r2/buckets": {"success": True, "result": {"buckets": []}, "result_info": {"cursor": None}},
+            "/pages/projects": self.result([]),
+            "/zones": self.result([]),
+        })
+        report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
+        self.assertEqual(report["components"]["workers_subdomain"],
+                         {"state": "missing", "count": 0})
+        self.assertIn("workers_subdomain: missing", report["blockers"])
+        self.assertFalse(report["ready"])
+        self.assertTrue(any(path == "/accounts/" + ACCOUNT + "/workers/subdomain" for path, _ in calls))
 
     def test_invalid_account_and_missing_token_are_rejected_before_network(self):
         get_json, calls = self.fake_api({})
