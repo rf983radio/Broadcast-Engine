@@ -21,6 +21,9 @@ from typing import Iterable
 from urllib.parse import urlsplit
 
 
+_HAS_DESCRIPTOR_RELATIVE_OPEN = os.open in os.supports_dir_fd
+
+
 class GovernanceError(ValueError):
     """Invalid governance record or request."""
 
@@ -52,7 +55,7 @@ def _identifier(value: str | None, field: str) -> str:
 def _open_directory_chain(path: Path) -> int:
     """Open an absolute directory path without following any symlink component."""
     if (os.name != "posix" or not hasattr(os, "O_NOFOLLOW")
-            or not hasattr(os, "O_DIRECTORY") or os.open not in os.supports_dir_fd):
+            or not hasattr(os, "O_DIRECTORY") or not _HAS_DESCRIPTOR_RELATIVE_OPEN):
         raise GovernanceError("descriptor-safe media access is unavailable on this platform")
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     descriptor = os.open(path.anchor or "/", os.O_RDONLY | os.O_DIRECTORY)
@@ -270,7 +273,7 @@ class ContentGovernanceStore:
         except GovernanceError:
             raise
         except (OSError, ValueError) as exc:
-            raise GovernanceError("media file is unavailable or its path is unsafe") from exc
+            raise GovernanceError("media file is unavailable, contains symlinks or has an unsafe path") from exc
         finally:
             for descriptor in reversed(descriptors):
                 try:
