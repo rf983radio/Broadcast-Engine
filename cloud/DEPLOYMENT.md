@@ -58,3 +58,18 @@ Record non-secret host resource totals, Compose validation, container health, TL
 The Compose file intentionally has no mutable image defaults. Set `MARIADB_IMAGE`, `REDIS_IMAGE` and `NEXTCLOUD_IMAGE` in the private `cloud/.env` to reviewed references in the form `repository:tag@sha256:<64 lowercase hex characters>`. Obtain the digest from the upstream registry's multi-platform manifest (for example, inspect the exact tag with `docker buildx imagetools inspect`), review the publisher and release notes, and record the chosen references in the private deployment change record. Do not paste credentials or registry tokens into command arguments or CI. The same `NEXTCLOUD_IMAGE` variable is used for both web and cron so they cannot drift to different application versions.
 
 Before any `up -d`, run `python3 cloud/ops/preflight.py`. This now invokes the image-pin audit after Compose config validation. You can also run `python3 cloud/ops/compose_image_pin_audit.py --env-file cloud/.env` directly for a focused report. It asks Docker Compose to resolve the exact configured images, rejects missing or mutable tag-only references, and prints a non-secret JSON report. This is a configuration gate, not proof that the image publisher is trustworthy or that the image has been vulnerability-scanned. Pull and test the exact digests in a staging environment before production activation.
+
+## Read-only Cloudflare account inventory
+
+Before planning any RF983-controlled edge deployment, inspect the connected account without changing it:
+
+```sh
+export RF983_CLOUDFLARE_ACCOUNT_ID="<32-character-account-id>"
+export CLOUDFLARE_API_TOKEN="<read-only-token>"
+python3 cloud/ops/cloudflare_preflight.py
+unset CLOUDFLARE_API_TOKEN
+```
+
+The token should be restricted to read-only access for Workers scripts, R2 storage, Cloudflare Pages projects and DNS zones. The command reports resource counts and missing/disabled components; it never creates, updates, deletes, enables or deploys Cloudflare resources. It supports the R2 cursor response format and fails closed on malformed pagination or API errors. Exit status is 0 only when all four resource classes are present, 1 when resources are absent or R2 is not enabled, and 2 for invalid configuration or API failures.
+
+This inventory is not a production readiness certificate: it does not prove a 24/7 broadcast host exists, validate a public stream, configure DNS/TLS, or authorize paid services. Keep the token in the process environment only; never commit it to `.env`, source control, CI logs or issue comments.
