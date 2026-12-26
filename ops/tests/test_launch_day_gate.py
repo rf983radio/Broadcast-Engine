@@ -416,6 +416,7 @@ class LaunchDayGateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "large.json"
             path.write_bytes(b" " * (MAX_REPORT_BYTES + 1))
+            path.chmod(0o600)
             with self.assertRaisesRegex(ValueError, "1 MiB"):
                 _read_report(path)
 
@@ -430,6 +431,7 @@ class LaunchDayGateTests(unittest.TestCase):
             for content in ("{bad", "[]"):
                 with self.subTest(content=content):
                     path.write_text(content, encoding="utf-8")
+                    path.chmod(0o600)
                     with self.assertRaises((ValueError, json.JSONDecodeError)):
                         _read_report(path)
 
@@ -438,6 +440,7 @@ class LaunchDayGateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "launch.json"
             path.write_text("{\"schema_version\":2,\"schema_version\":1}", encoding="utf-8")
+            path.chmod(0o600)
             with self.assertRaisesRegex(ValueError, "duplicate JSON object key"):
                 _read_report(path)
 
@@ -445,6 +448,7 @@ class LaunchDayGateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "launch.json"
             path.write_text("{\"outer\":{\"ok\":true,\"ok\":false}}", encoding="utf-8")
+            path.chmod(0o600)
             with self.assertRaisesRegex(ValueError, "duplicate JSON object key"):
                 _read_report(path)
 
