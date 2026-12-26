@@ -551,3 +551,38 @@ No Cloudflare resources were provisioned or changed. No production service was a
 - The coordination validator now uses an acyclic integration dependency map and schema version 2. Legacy v1 status snapshots are rejected rather than silently reinterpreted under the new ownership numbering.
 - Exact PR head `1a8a3b7882e636fe2ccdfc211dea1e1d76b93e59`; workflow **#51838590262** completed successfully with all eight Python/Cloud jobs passing. PR #484 remains open and unmerged pending review.
 - Additional duplicate report/document candidates #478, #479, #481 and #482 were closed without merging in favour of the canonical report PR #480 and schedule-document PR #477. Redundant README PR #483 was closed because it repeated the same FFmpeg test paragraph. No unique implementation was discarded.
+
+
+---
+
+## 26 December 2026 — post-integration correction
+
+This section supersedes the PR-status, merge-status and engine-main SHA statements in earlier sections of this report.
+
+### Current repository state (checked 26 December 2026, Asia/Kolkata)
+
+- Broadcast-Engine `main`: `0ef7da4bd0429ab11032c137b866faf68df8a1a2`.
+- RF983-Radio `main`: `546b99790972c0fc463de16bc9c4c5f05a09822d`.
+- Engine PR #477 (song-safe schedule documentation) is merged.
+- Engine PR #484 (current Part 1–8 ownership map and schema-v2 coordination validator) is merged at `7f40bfec84493545b47c3c4847296b152ffd0db5`.
+- Engine PR #480 (this readiness report) is merged at `0ef7da4bd0429ab11032c137b866faf68df8a1a2`.
+- No open pull requests were found in either repository at the time of this check.
+- Engine main push workflow #51933719113 was still running when checked. The earlier run #51933637183 passed on parent commit `843de41e676df03e3eb35aa039c0f5f957b13950`; that result is not a substitute for the current-head run.
+- Website checks #51837471144 and Pages deployment #51837469738 passed on website main. The website's public `streamUrl` and `apiBaseUrl` remain empty.
+
+### Current integration conclusion
+
+The coordination-map correction and readiness-report update are now on the default branch. The current engine-main CI result remains pending; no failure or success is inferred until the workflow completes. Website main has no open PRs and its last checked static-contract workflow passed.
+
+### Production acceptance remains NO-GO
+
+The following have not been demonstrated by the repository merges or CI:
+- RF983-controlled always-on production host and service supervision;
+- verified production media storage and populated, rights-cleared catalogue;
+- approved Malayalam news sources, scripts, bulletin audio and editorial release;
+- public Icecast source, public stream/API endpoints and production DNS/TLS;
+- independent listener-side decoding of the real stream;
+- 24-hour live stream soak, reboot/recovery and listener-capacity evidence;
+- independent backup/restore, real-device acceptance and final owner/operator GO.
+
+The GitHub Pages website is a website deployment, not a live station. No stream endpoint is configured. No production service or broadcast was activated. No Cloudflare/DNS/hosting configuration was changed by this Part 8 update. The final decision remains **NO-GO for live public broadcasting** until all production evidence and explicit human authorization exist.
