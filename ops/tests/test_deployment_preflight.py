@@ -127,8 +127,9 @@ class DeploymentPreflightTests(unittest.TestCase):
         ):
             with self.subTest(host=host), tempfile.TemporaryDirectory() as temp:
                 env, _ = self.production_environment(Path(temp))
+                authority = f"[{host}]" if ":" in host else host
                 env["RF983_ICECAST_SOURCE_URL"] = (
-                    f"icecast://source:private-secret@{host}:8000/live"
+                    f"icecast://source:private-secret@{authority}:8000/live"
                 )
                 self.assertEqual(validate_environment(env, production=True), [])
 
