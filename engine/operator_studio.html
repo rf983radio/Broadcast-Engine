@@ -181,7 +181,7 @@ function validateApiBase(value){
  const loopback=host==="localhost"||host==="127.0.0.1"||host==="[::1]";
  if(parsed.protocol!=="https:"&&!loopback)throw new Error("Use HTTPS for non-local API addresses.");
  if(location.protocol==="https:"&&parsed.protocol!=="https:")throw new Error("An HTTPS operator page cannot connect to an insecure API.");
- return parsed.origin+parsed.pathname.replace(/\\/+$/,"");
+ return parsed.origin+parsed.pathname.replace(/\/+$/,"");
 }
 async function api(path,method,payload){const res=await fetch(base+path,{method:method||"GET",headers:Object.assign({"Authorization":"Bearer "+token},payload?{"Content-Type":"application/json"}:{}),body:payload?JSON.stringify(payload):undefined,cache:"no-store"});let data={};try{data=await res.json();}catch(e){}if(!res.ok)throw new Error(data.error||("HTTP "+res.status));return data;}
 async function refresh(){
