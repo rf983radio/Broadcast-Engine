@@ -135,6 +135,15 @@ class EngineApiTests(unittest.TestCase):
             self.assertEqual(response.headers.get("X-Content-Type-Options"), "nosniff")
             self.assertEqual(response.headers.get("X-Frame-Options"), "DENY")
 
+    def test_operator_api_endpoint_validation_precedes_authenticated_requests(self):
+        with urlopen(self.base + "/operator") as response:
+            page = response.read().decode("utf-8")
+        self.assertIn("function validateApiBase(value)", page)
+        self.assertIn("parsed.username||parsed.password", page)
+        self.assertIn("parsed.search||parsed.hash", page)
+        self.assertIn("Use HTTPS for non-local API addresses.", page)
+        self.assertIn('base=validateApiBase($("base").value.trim())', page)
+
     def test_health_and_metadata(self):
         status, health = self.request("/health")
         self.assertEqual(status, 200)
