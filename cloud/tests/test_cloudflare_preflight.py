@@ -270,5 +270,83 @@ class CloudflarePreflightTests(unittest.TestCase):
                 _request_json("/accounts", TOKEN)
         self.assertEqual(raised.exception.codes, (10042,))
 
+
+    def test_malformed_account_api_envelope_fails_closed_without_traceback(self):
+        get_json, _ = self.fake_api({
+            "/accounts/" + ACCOUNT: None,
+            "/workers/scripts": self.result([]),
+            "/r2/buckets": {"success": True, "result": {"buckets": []}, "result_info": {"cursor": None}},
+            "/pages/projects": self.result([]),
+            "/zones": self.result([]),
+        })
+        report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
+        self.assertEqual(report["components"]["account_security"]["state"], "error")
+        self.assertFalse(report["ready"])
+
+    def test_malformed_list_api_envelope_fails_closed_without_traceback(self):
+        get_json, _ = self.fake_api({
+            "/workers/scripts": self.result([]),
+            "/r2/buckets": {"success": True, "result": {"buckets": []}, "result_info": {"cursor": None}},
+            "/pages/projects": None,
+            "/zones": self.result([]),
+        })
+        report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
+        self.assertEqual(report["components"]["pages"]["state"], "error")
+        self.assertFalse(report["ready"])
+
+    def test_non_success_response_with_malformed_errors_is_safe(self):
+        class Response:
+            status = 200
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self, limit):
+                return b'{"success":false,"errors":null}'
+        class ResponseOpener:
+            def open(self, request, timeout):
+                return Response()
+        with patch("cloud.ops.cloudflare_preflight.build_opener", return_value=ResponseOpener()):
+            with self.assertRaises(CloudflareAPIError) as raised:
+                _request_json("/accounts", TOKEN)
+        self.assertEqual(raised.exception.status, 200)
+        self.assertEqual(raised.exception.codes, ())
+
+    def test_invalid_json_response_fails_closed(self):
+        class Response:
+            status = 200
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self, limit):
+                return b"not-json"
+        class ResponseOpener:
+            def open(self, request, timeout):
+                return Response()
+        with patch("cloud.ops.cloudflare_preflight.build_opener", return_value=ResponseOpener()):
+            with self.assertRaises(CloudflareAPIError) as raised:
+                _request_json("/accounts", TOKEN)
+        self.assertEqual(raised.exception.status, 200)
+
+    def test_oversized_response_fails_closed(self):
+        from cloud.ops.cloudflare_preflight import MAX_RESPONSE_BYTES
+        class Response:
+            status = 200
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self, limit):
+                return b"x" * (MAX_RESPONSE_BYTES + 1)
+        class ResponseOpener:
+            def open(self, request, timeout):
+                return Response()
+        with patch("cloud.ops.cloudflare_preflight.build_opener", return_value=ResponseOpener()):
+            with self.assertRaises(CloudflareAPIError) as raised:
+                _request_json("/accounts", TOKEN)
+        self.assertEqual(raised.exception.status, 200)
+
+
 if __name__ == "__main__":
     unittest.main()
