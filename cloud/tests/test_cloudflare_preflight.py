@@ -46,7 +46,8 @@ class CloudflarePreflightTests(unittest.TestCase):
                          "/accounts/" + ACCOUNT + "/workers/scripts")
         self.assertIn("per_page=1000", requests["/accounts/" + ACCOUNT + "/r2/buckets"])
         self.assertIn("per_page=10", requests["/accounts/" + ACCOUNT + "/pages/projects"])
-        self.assertIn("per_page=50", requests["/zones?account.id=" + ACCOUNT])
+        self.assertIn("account.id=" + ACCOUNT, requests["/zones"])
+        self.assertIn("per_page=50", requests["/zones"])
 
     def test_empty_account_fails_closed_with_explicit_missing_components(self):
         get_json, _ = self.fake_api({
