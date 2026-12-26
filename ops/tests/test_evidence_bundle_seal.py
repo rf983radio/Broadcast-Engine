@@ -174,6 +174,26 @@ class EvidenceBundleSealTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "outside the evidence root"):
             verify_bundle(str(self.root), str(internal_key), "evidence-seal.json")
 
+    def test_hard_linked_artifact_is_rejected_when_sealing(self):
+        alias = self.root / "host-alias.json"
+        os.link(self.root / "host.json", alias)
+        with self.assertRaisesRegex(ValueError, "additional hard links"):
+            self.seal("host.json")
+
+    def test_hard_linked_artifact_is_rejected_when_verifying(self):
+        self.seal("host.json")
+        alias = self.root / "host-alias.json"
+        os.link(self.root / "host.json", alias)
+        with self.assertRaisesRegex(ValueError, "additional hard links"):
+            self.verify()
+
+    def test_hard_linked_manifest_is_rejected_when_verifying(self):
+        self.seal("host.json")
+        alias = self.root / "seal-alias.json"
+        os.link(self.root / "evidence-seal.json", alias)
+        with self.assertRaisesRegex(ValueError, "additional hard links"):
+            self.verify()
+
     def test_hard_linked_signing_key_is_rejected(self):
         alias = self.root / "key-alias"
         os.link(self.key, alias)
