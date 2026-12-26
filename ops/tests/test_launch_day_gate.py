@@ -332,6 +332,25 @@ class LaunchDayGateTests(unittest.TestCase):
             path.write_text(json.dumps(launch_report()), encoding="utf-8")
             self.assertEqual(_read_report(path)["schema_version"], 2)
 
+    def test_reader_rejects_report_owned_by_another_user(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "launch.json"
+            path.write_text(json.dumps(launch_report()), encoding="utf-8")
+            with patch("launch_day_gate.os.geteuid", return_value=os.geteuid() + 1):
+                with self.assertRaisesRegex(ValueError, "owned by the current operator"):
+                    _read_report(path)
+
+    def test_reader_rejects_group_or_world_writable_report(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "launch.json"
+            path.write_text(json.dumps(launch_report()), encoding="utf-8")
+            for mode in (0o620, 0o602, 0o622):
+                with self.subTest(mode=oct(mode)):
+                    path.chmod(mode)
+                    with self.assertRaisesRegex(ValueError, "group- or world-writable"):
+                        _read_report(path)
+            path.chmod(0o600)
+
     def test_reader_rejects_hard_linked_report(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
