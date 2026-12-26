@@ -220,7 +220,7 @@ class CloudflarePreflightTests(unittest.TestCase):
 
         report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
         self.assertEqual(report["components"]["r2"]["count"], 2)
-        self.assertEqual(len(calls), 6)
+        self.assertEqual(len(calls), 7)
         self.assertTrue(any("cursor=next-page" in path for path in calls))
 
     def test_rejects_invalid_pagination_metadata(self):
@@ -411,7 +411,7 @@ class CloudflarePreflightTests(unittest.TestCase):
         self.assertEqual(report["components"]["workers"]["state"], "configured")
         self.assertFalse(report["ready"])
         self.assertEqual(report["components"]["workers_subdomain"]["state"], "configured")
-        self.assertEqual(len(calls), 7)
+        self.assertEqual(len(calls), 6)
 
 if __name__ == "__main__":
     unittest.main()
