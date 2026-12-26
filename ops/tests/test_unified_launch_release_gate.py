@@ -219,6 +219,8 @@ class UnifiedLaunchReleaseGateTests(unittest.TestCase):
         first["sha256"] = hashlib.sha256(target.read_bytes()).hexdigest()
         self.launch_path.write_text(json.dumps(self.launch), encoding="utf-8")
         self.manifest_path.write_text(json.dumps(self.manifest), encoding="utf-8")
+        self.launch_path.chmod(0o600)
+        self.manifest_path.chmod(0o600)
         sealed_evidence = {
             "evidence/" + (
                 target_item["evidence_file"] if item is first else item["evidence_file"]
