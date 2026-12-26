@@ -102,11 +102,22 @@ class PlayoutCommandTests(unittest.TestCase):
                 root.chmod(0o700)
 
     def test_encoder_is_one_icecast_mp3_output(self):
-        url = "icecast://source:secret@example.test:8000/live"
+        url = "icecast://source:secret@icecast.rf983.internal:8000/live"
         command = encoder_command(url)
         self.assertEqual(command[-3:], ["-f", "mp3", url])
         self.assertIn("pipe:0", command)
         self.assertIn("128k", command)
+
+    def test_encoder_rejects_public_and_cloud_metadata_destinations(self):
+        for host in ("example.com", "169.254.169.254", "100.100.100.200",
+                     "metadata.google.internal", "instance-data.ec2.internal"):
+            value = f"icecast://source:secret@{host}:8000/live"
+            with self.subTest(host=host), self.assertRaises(ValueError):
+                encoder_command(value)
+
+    def test_encoder_accepts_private_service_destination(self):
+        command = encoder_command("icecast://source:secret@icecast.rf983.internal:8000/live")
+        self.assertEqual(command[-1], "icecast://source:secret@icecast.rf983.internal:8000/live")
 
     def test_encoder_rejects_non_icecast_and_missing_credentials(self):
         for value in ("https://example.test/live", "icecast://example.test:8000/live",
