@@ -248,7 +248,7 @@ class ContentGovernanceStore:
     def _media(self, relative_path: str) -> tuple[Path, str]:
         relative_path = _text(relative_path, "media_path", 500)
         relative = Path(relative_path)
-        if relative.is_absolute() or any(part in ("", ".", "..") for part in relative.parts):
+        if relative.is_absolute() or not relative.parts or any(part in ("", ".", "..") for part in relative.parts):
             raise GovernanceError("media_path must be a safe relative path")
 
         # Resolve the configured root once, then reopen every component from /
