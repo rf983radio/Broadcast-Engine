@@ -44,7 +44,7 @@ def _valid_public_dns_hostname(host: str) -> bool:
 
 
 def _valid_private_service_host(host: str) -> bool:
-    """Accept only local/private IPs or explicitly internal service DNS names."""
+    """Accept local/private Icecast hosts, never cloud metadata destinations."""
     try:
         address = ipaddress.ip_address(host)
     except ValueError:
@@ -53,8 +53,8 @@ def _valid_private_service_host(host: str) -> bool:
         except UnicodeError:
             return False
         # Single-label service names are resolved only by the host's private
-        # resolver/search domain. Explicit private suffixes avoid accepting a
-        # publicly routable DNS name as an Icecast source destination.
+        # resolver/search domain. Metadata labels are rejected even beneath an
+        # internal suffix (for example metadata.google.internal).
         if not normalized or len(normalized) > 253:
             return False
         labels = normalized.split(".")
@@ -63,16 +63,37 @@ def _valid_private_service_host(host: str) -> bool:
             and re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", label)
             for label in labels
         )
+        if any(label in {"metadata", "instance-data"} for label in labels):
+            return False
         private_name = (
             len(labels) == 1
             or normalized.endswith((".internal", ".local", ".lan"))
         )
         return valid_labels and private_name
-    return (
-        (address.is_private or address.is_loopback or address.is_link_local)
-        and not address.is_unspecified
-        and not address.is_multicast
-        and not address.is_reserved
+
+    # Link-local ranges are not accepted: they include common cloud instance
+    # metadata endpoints (169.254.169.254, 169.254.170.2 and IPv6 link-local
+    # addresses). Also deny well-known metadata IPs outside those ranges.
+    metadata_addresses = {
+        ipaddress.ip_address("100.100.100.200"),  # Alibaba Cloud metadata
+        ipaddress.ip_address("fd00:ec2::254"),    # AWS IMDS IPv6
+    }
+    if address.is_link_local or address in metadata_addresses:
+        return False
+    # ipaddress.is_private also includes documentation-only and other
+    # special-purpose ranges. Permit only RFC1918 IPv4, IPv6 ULA and loopback.
+    # Link-local and all other special-use/global ranges remain denied.
+    if address.is_loopback:
+        return True
+    private_networks = (
+        ipaddress.ip_network("10.0.0.0/8"),
+        ipaddress.ip_network("172.16.0.0/12"),
+        ipaddress.ip_network("192.168.0.0/16"),
+        ipaddress.ip_network("fc00::/7"),
+    )
+    return any(
+        address.version == network.version and address in network
+        for network in private_networks
     )
 
 
