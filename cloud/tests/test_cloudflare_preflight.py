@@ -348,5 +348,37 @@ class CloudflarePreflightTests(unittest.TestCase):
         self.assertEqual(raised.exception.status, 200)
 
 
+    def test_non_list_results_fail_closed_for_list_endpoints(self):
+        get_json, _ = self.fake_api({
+            "/workers/scripts": {"success": True, "result": {"unexpected": "object"}},
+            "/r2/buckets": {"success": True, "result": {"buckets": []},
+                            "result_info": {"cursor": None}},
+            "/pages/projects": {"success": True, "result": "not-a-list",
+                                "result_info": {"total_pages": 1}},
+            "/zones": {"success": True, "result": None,
+                       "result_info": {"total_pages": 1}},
+        })
+        report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
+        for component in ("workers", "pages", "zones"):
+            with self.subTest(component=component):
+                self.assertEqual(report["components"][component]["state"], "error")
+        self.assertFalse(report["ready"])
+
+    def test_account_security_permission_failure_is_reported_without_skipping_inventory(self):
+        get_json, calls = self.fake_api({
+            "/accounts/" + ACCOUNT: CloudflareAPIError(403, (10000,)),
+            "/workers/scripts": self.result([{"id": "existing-worker"}]),
+            "/r2/buckets": {"success": True, "result": {"buckets": []},
+                            "result_info": {"cursor": None}},
+            "/pages/projects": self.result([]),
+            "/zones": self.result([]),
+        })
+        report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
+        self.assertEqual(report["components"]["account_security"]["state"], "error")
+        self.assertEqual(report["components"]["account_security"]["error_codes"], [10000])
+        self.assertEqual(report["components"]["workers"]["state"], "configured")
+        self.assertFalse(report["ready"])
+        self.assertEqual(len(calls), 5)
+
 if __name__ == "__main__":
     unittest.main()
