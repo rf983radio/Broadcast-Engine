@@ -186,7 +186,7 @@ function validateApiBase(value){
 function confirmApiOrigin(apiBase){
  const target=new URL(apiBase,location.href);
  if(target.origin===location.origin)return true;
- return window.confirm("You are about to send the RF983 operator bearer token to this API origin:\\n\\n"+target.origin+"\\n\\nContinue only if you control and trust this origin.");
+ return window.confirm("You are about to send the RF983 operator bearer token to this API origin:\n\n"+target.origin+"\\n\\nContinue only if you control and trust this origin.");
 }
 async function api(path,method,payload){const res=await fetch(base+path,{method:method||"GET",headers:Object.assign({"Authorization":"Bearer "+token},payload?{"Content-Type":"application/json"}:{}),body:payload?JSON.stringify(payload):undefined,cache:"no-store"});let data={};try{data=await res.json();}catch(e){}if(!res.ok)throw new Error(data.error||("HTTP "+res.status));return data;}
 async function refresh(){
