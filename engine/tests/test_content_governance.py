@@ -1,7 +1,9 @@
 import hashlib
+import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -75,6 +77,26 @@ class ContentGovernanceTests(unittest.TestCase):
         link_dir.symlink_to(real_dir, target_is_directory=True)
         with self.assertRaisesRegex(GovernanceError, "symlinks"):
             self.store.register_asset("music", "alias/song.mp3", {}, "operator")
+
+    def test_symlink_replacement_at_open_is_rejected_without_following_target(self):
+        media_file = self.media / "song.mp3"
+        outside = Path(self.tmp.name) / "outside-secret.mp3"
+        outside.write_bytes(b"outside-content")
+        real_open = os.open
+        replaced = False
+
+        def replace_before_open(path, flags, *args, **kwargs):
+            nonlocal replaced
+            if path == "song.mp3" and kwargs.get("dir_fd") is not None and not replaced:
+                media_file.unlink()
+                media_file.symlink_to(outside)
+                replaced = True
+            return real_open(path, flags, *args, **kwargs)
+
+        with patch("content_governance.os.open", side_effect=replace_before_open):
+            with self.assertRaisesRegex(GovernanceError, "media file is unavailable"):
+                self.store._media("song.mp3")
+        self.assertTrue(replaced, "the race fixture must replace the path immediately before open")
 
     def test_invalid_rights_dates_and_hash_rejected(self):
         with self.assertRaises(GovernanceError):
