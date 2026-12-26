@@ -47,7 +47,7 @@ class PlayoutPreflightTests(unittest.TestCase):
         self.status_dir = self.root / "runtime"
         self.status_dir.mkdir()
         self.env = {
-            "RF983_ICECAST_SOURCE_URL":"icecast://source:secret@example.test:8000/rf983",
+            "RF983_ICECAST_SOURCE_URL":"icecast://source:secret@icecast.rf983.internal:8000/rf983",
             "RF983_PRODUCTION_APPROVED": "1",
             "RF983_DEFAULT_PLAYLIST_ID":"p1",
             "RF983_AUTOMATION_DB":str(self.db),
@@ -68,6 +68,25 @@ class PlayoutPreflightTests(unittest.TestCase):
     def test_complete_configuration_passes(self):
         report = self.run_check()
         self.assertTrue(report["ok"], report)
+    def test_public_and_cloud_metadata_source_hosts_fail_closed(self):
+        for host in ("example.com", "169.254.169.254", "100.100.100.200",
+                     "metadata.google.internal", "instance-data.ec2.internal"):
+            with self.subTest(host=host):
+                env = dict(self.env)
+                env["RF983_ICECAST_SOURCE_URL"] = f"icecast://source:secret@{host}:8000/rf983"
+                report = self.run_check(env)
+                self.assertFalse(report["ok"])
+                self.assertNotIn("secret", str(report))
+
+    def test_ipv6_link_local_and_metadata_source_hosts_fail_closed(self):
+        for host in ("[fe80::1]", "[fd00:ec2::254]"):
+            with self.subTest(host=host):
+                env = dict(self.env)
+                env["RF983_ICECAST_SOURCE_URL"] = f"icecast://source:secret@{host}:8000/rf983"
+                report = self.run_check(env)
+                self.assertFalse(report["ok"])
+                self.assertNotIn("secret", str(report))
+
     def test_bad_source_fails_without_echoing_credentials(self):
         env = dict(self.env); env["RF983_ICECAST_SOURCE_URL"] = "https://example.test/live"
         report = self.run_check(env)

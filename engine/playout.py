@@ -25,6 +25,12 @@ from playout_control import consume_command, command_paths
 from systemd_notify import SystemdWatchdog
 from media_validation import inspect_media
 
+# Reuse the exact private Icecast destination policy enforced by host preflight.
+OPS_DIRECTORY = str(Path(__file__).resolve().parents[1] / "ops")
+if OPS_DIRECTORY not in sys.path:
+    sys.path.insert(0, OPS_DIRECTORY)
+from deployment_preflight import _valid_private_service_host
+
 SAMPLE_RATE = 44100
 CHANNELS = 2
 CHUNK_BYTES = 64 * 1024
@@ -45,6 +51,8 @@ def validate_source_url(value: str) -> str:
         raise ValueError("RF983_ICECAST_SOURCE_URL must be icecast://source:password@host:port/mount")
     if parsed.query or parsed.fragment:
         raise ValueError("Icecast source URL must not contain query or fragment data")
+    if not _valid_private_service_host(parsed.hostname):
+        raise ValueError("Icecast source URL must target an approved private/local service host")
     return value
 
 

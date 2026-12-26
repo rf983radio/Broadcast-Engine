@@ -5,6 +5,7 @@ import json, os, re, shutil, sqlite3, stat, subprocess, sys
 from pathlib import Path
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
+from deployment_preflight import _valid_private_service_host
 
 ENGINE = Path(__file__).resolve().parents[1] / "engine"
 if str(ENGINE) not in sys.path:
@@ -18,7 +19,8 @@ def _result(name: str, ok: bool, detail: str) -> dict:
 def _valid_source_url(value: str) -> bool:
     try:
         parsed = urlsplit(value)
-        return bool(parsed.scheme == "icecast" and parsed.hostname and parsed.port
+        return bool(parsed.scheme == "icecast" and parsed.hostname
+                    and _valid_private_service_host(parsed.hostname) and parsed.port
                     and parsed.username and parsed.password and parsed.path.startswith("/")
                     and not parsed.query and not parsed.fragment)
     except ValueError:
