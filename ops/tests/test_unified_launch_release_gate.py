@@ -232,6 +232,10 @@ class UnifiedLaunchReleaseGateTests(unittest.TestCase):
             for item in self.manifest["checks"]
         }
         paths = ["launch-report.json", "part7-evidence.json"] + sorted(sealed_evidence)
+        # Seal the underlying target, not the symlink alias. Keep every
+        # selected artifact private to satisfy the evidence-seal contract.
+        for relative_path in paths:
+            (self.root / relative_path).chmod(0o600)
         seal_bundle(str(self.root), str(self.key), paths, "evidence-seal.json")
         report = evaluate_unified_release(
             self.launch_path, self.manifest_path, self.evidence_root,
