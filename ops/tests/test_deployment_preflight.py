@@ -122,7 +122,8 @@ class DeploymentPreflightTests(unittest.TestCase):
 
     def test_production_accepts_private_icecast_destinations(self):
         for host in (
-            "127.0.0.1", "10.20.0.8", "fd00::20", "icecast",
+            "127.0.0.1", "::1", "10.20.0.8", "172.16.0.8",
+            "192.168.1.8", "fd00::20", "fc00::20", "icecast",
             "icecast.rf983.internal", "icecast.local",
         ):
             with self.subTest(host=host), tempfile.TemporaryDirectory() as temp:
@@ -132,6 +133,21 @@ class DeploymentPreflightTests(unittest.TestCase):
                     f"icecast://source:private-secret@{authority}:8000/live"
                 )
                 self.assertEqual(validate_environment(env, production=True), [])
+
+    def test_production_rejects_documentation_and_special_use_ip_destinations(self):
+        for host in (
+            "192.0.2.1", "198.51.100.1", "203.0.113.1",
+            "100.64.0.1", "224.0.0.1", "240.0.0.1", "2001:db8::1",
+        ):
+            with self.subTest(host=host), tempfile.TemporaryDirectory() as temp:
+                env, _ = self.production_environment(Path(temp))
+                authority = f"[{host}]" if ":" in host else host
+                env["RF983_ICECAST_SOURCE_URL"] = (
+                    f"icecast://source:private-secret@{authority}:8000/live"
+                )
+                errors = validate_environment(env, production=True)
+                self.assertTrue(any("private/local Icecast host" in item for item in errors))
+                self.assertNotIn("private-secret", " ".join(errors))
 
     def test_production_rejects_cloud_metadata_ip_destinations(self):
         for host in (
