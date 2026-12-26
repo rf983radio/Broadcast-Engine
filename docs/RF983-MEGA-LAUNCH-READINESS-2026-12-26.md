@@ -551,3 +551,36 @@ No Cloudflare resources were provisioned or changed. No production service was a
 - The coordination validator now uses an acyclic integration dependency map and schema version 2. Legacy v1 status snapshots are rejected rather than silently reinterpreted under the new ownership numbering.
 - Exact PR head `1a8a3b7882e636fe2ccdfc211dea1e1d76b93e59`; workflow **#51838590262** completed successfully with all eight Python/Cloud jobs passing. PR #484 remains open and unmerged pending review.
 - Additional duplicate report/document candidates #478, #479, #481 and #482 were closed without merging in favour of the canonical report PR #480 and schedule-document PR #477. Redundant README PR #483 was closed because it repeated the same FFmpeg test paragraph. No unique implementation was discarded.
+
+
+---
+
+## 26 December 2026 — post-integration status correction
+
+This correction supersedes stale PR/issue statuses in the preceding snapshot.
+
+### Current main and CI evidence
+
+- **Engine main:** `0ef7da4bd0429ab11032c137b866faf68df8a1a2` (after merges #477, #484 and #480).
+- Engine push workflow **#51933719113** completed successfully: **8/8 jobs passed** across Python 3.10–3.13 and Cloud 3.10–3.13.
+- Python 3.10 logs explicitly confirm **382 Engine tests, 1,344 operations/release-gate tests and 123 Cloud tests**, all passing. The real FFmpeg continuous-output integration test passed in the Engine suite.
+- The preceding Engine main workflow **#51933668608** on `843de41e676df03e3eb35aa039c0f5f957b13950` also passed 8/8.
+- **Website main:** `546b99790972c0fc463de16bc9c4c5f05a09822d`; static-contract workflow **#51837471144** passed. The checked-in public `streamUrl` and `apiBaseUrl` remain empty.
+
+### PR and issue status corrections
+
+- **PR #477 is merged**, not open. It aligns the schedule-accurate-playout documentation with the owner-approved song-safe policy.
+- **PR #484 is merged**, not open. It corrects the master Part 1–8 ownership map and acyclic integration dependency map.
+- **PR #480 is merged** and is the canonical all-parts readiness snapshot.
+- **PR #479 is closed without merging** as a duplicate of #480; its documentation CI passed. No unique changes were lost.
+- **Issue #462 is closed** for the schedule-policy/contract conflict and documentation correction. Its body has been refreshed to reflect #477, #480 and #484 as merged. Closing the issue does not certify target-host playback or authorize production activation.
+- **Issue #463 remains open** for the actual production music catalogue, enabled-asset inventory/hashes, full-catalogue decode preflight and per-asset rights evidence.
+- **Website issue #54 remains open** for the release owner's decision on GitHub Pages versus the self-hosted-only publication policy.
+
+### Remaining release blockers
+
+No production stream/API is configured in the website. No RF983-controlled always-on host, production media root, live Icecast source, independent public-listener decode, rights-cleared complete catalogue, approved Malayalam bulletin assets, 24-hour live soak, independent off-host restore, production monitoring/alert destination or final owner GO authorization is evidenced.
+
+**Decision remains NO-GO for live public broadcasting.** Green CI validates the repository code and tests only. The existing GitHub Pages deployment is a website deployment, not proof of a functioning radio station.
+
+No Cloudflare resources were changed by this work. No hosting/DNS settings, production service, schedule, public endpoint, media inventory or broadcast operation was activated. No further merge or deployment is authorized by this report.
