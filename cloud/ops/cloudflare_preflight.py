@@ -2,7 +2,7 @@
 """Read-only Cloudflare inventory gate for RF983 infrastructure.
 
 Requires a narrowly scoped API token with Workers Scripts Read, Workers R2 Storage Metadata Read,
-Pages Metadata Read and Zone Zone Read permissions. It never creates, updates, deletes or deploys resources.
+Pages Metadata Read, Zone Zone Read and Account Settings Read permissions. It never creates, updates, deletes or deploys resources.
 """
 from __future__ import annotations
 
@@ -166,6 +166,25 @@ def inspect_cloudflare(account_id: str, token: str, get_json: Callable = _reques
     if not isinstance(token, str) or len(token) < 20 or any(ch.isspace() for ch in token):
         raise ValueError("A valid Cloudflare API token is required.")
 
+    components = {}
+    try:
+        account_payload = get_json(f"/accounts/{account_id}", token)
+        account = account_payload.get("result")
+        settings = account.get("settings") if isinstance(account, dict) else None
+        enforced = settings.get("enforce_twofactor") if isinstance(settings, dict) else None
+        if type(enforced) is not bool:
+            raise CloudflareAPIError(200)
+        components["account_security"] = {
+            "state": "configured" if enforced else "not_enforced",
+            "count": 1,
+        }
+    except CloudflareAPIError as exc:
+        components["account_security"] = {
+            "state": "error",
+            "count": None,
+            "http_status": exc.status,
+            "error_codes": list(exc.codes),
+        }
     # These limits and pagination modes match each endpoint's Cloudflare API schema:
     # Workers scripts is an unpaginated list; R2 uses cursors; Pages caps per_page at 10;
     # Zones caps per_page at 50.
@@ -175,7 +194,6 @@ def inspect_cloudflare(account_id: str, token: str, get_json: Callable = _reques
         "pages": (f"/accounts/{account_id}/pages/projects", "page", 10),
         "zones": (f"/zones?account.id={account_id}", "page", 50),
     }
-    components = {}
     for name, (path, pagination, per_page) in endpoints.items():
         try:
             items = _all_results(path, token, get_json, pagination=pagination, per_page=per_page)
