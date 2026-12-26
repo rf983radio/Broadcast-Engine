@@ -340,14 +340,14 @@ class LaunchDayGateTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "owned by the current operator"):
                     _read_report(path)
 
-    def test_reader_rejects_group_or_world_writable_report(self):
+    def test_reader_rejects_group_or_world_accessible_report(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "launch.json"
             path.write_text(json.dumps(launch_report()), encoding="utf-8")
-            for mode in (0o620, 0o602, 0o622):
+            for mode in (0o640, 0o604, 0o620, 0o602, 0o644, 0o622):
                 with self.subTest(mode=oct(mode)):
                     path.chmod(mode)
-                    with self.assertRaisesRegex(ValueError, "group- or world-writable"):
+                    with self.assertRaisesRegex(ValueError, "private to the current operator"):
                         _read_report(path)
             path.chmod(0o600)
 
