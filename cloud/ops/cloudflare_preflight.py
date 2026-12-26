@@ -86,28 +86,40 @@ def _request_json(path: str, token: str, timeout: float = 8.0) -> dict:
     return payload
 
 
-def _all_results(path: str, token: str, get_json: Callable = _request_json) -> list:
+def _all_results(
+    path: str,
+    token: str,
+    get_json: Callable = _request_json,
+    *,
+    pagination: str = "page",
+    per_page: int = 50,
+) -> list:
+    """Collect one Cloudflare list endpoint using its documented pagination model."""
+    if pagination not in {"none", "page", "cursor"} or not 1 <= per_page <= 1000:
+        raise ValueError("Unsupported Cloudflare pagination configuration.")
     results = []
     cursor = None
     seen_cursors = set()
     for page in range(1, MAX_PAGES + 1):
-        params = {"per_page": 100}
-        if cursor:
-            params["cursor"] = cursor
+        if pagination == "none":
+            params = {}
+        elif pagination == "cursor":
+            params = {"per_page": per_page}
+            if cursor:
+                params["cursor"] = cursor
         else:
-            params["page"] = page
+            params = {"per_page": per_page, "page": page}
         separator = "&" if "?" in path else "?"
-        payload = get_json(f"{path}{separator}{urlencode(params)}", token)
+        request_path = f"{path}{separator}{urlencode(params)}" if params else path
+        payload = get_json(request_path, token)
         batch = payload.get("result")
-        if isinstance(batch, dict):
-            # R2 returns buckets in result and its continuation cursor in
-            # result_info.cursor (not inside the result object).
-            buckets = batch.get("buckets")
-            info = payload.get("result_info")
-            if not isinstance(buckets, list) or not isinstance(info, dict):
+        if pagination == "cursor":
+            # R2 uses a cursor-paginated {buckets, cursor} result envelope.
+            if not isinstance(batch, dict):
                 raise CloudflareAPIError(200)
-            next_cursor = info.get("cursor")
-            if next_cursor is not None and not isinstance(next_cursor, str):
+            buckets = batch.get("buckets")
+            next_cursor = batch.get("cursor")
+            if not isinstance(buckets, list) or (next_cursor is not None and not isinstance(next_cursor, str)):
                 raise CloudflareAPIError(200)
             results.extend(buckets)
             if next_cursor:
@@ -120,9 +132,11 @@ def _all_results(path: str, token: str, get_json: Callable = _request_json) -> l
         if not isinstance(batch, list):
             raise CloudflareAPIError(200)
         results.extend(batch)
+        if pagination == "none":
+            break
         info = payload.get("result_info")
         if info is None:
-            if len(batch) < 100:
+            if len(batch) < per_page:
                 break
             continue
         if not isinstance(info, dict):
@@ -143,16 +157,19 @@ def inspect_cloudflare(account_id: str, token: str, get_json: Callable = _reques
     if not isinstance(token, str) or len(token) < 20 or any(ch.isspace() for ch in token):
         raise ValueError("A valid Cloudflare API token is required.")
 
+    # These limits and pagination modes match each endpoint's Cloudflare API schema:
+    # Workers scripts is an unpaginated list; R2 uses cursors; Pages caps per_page at 10;
+    # Zones caps per_page at 50.
     endpoints = {
-        "workers": f"/accounts/{account_id}/workers/scripts",
-        "r2": f"/accounts/{account_id}/r2/buckets",
-        "pages": f"/accounts/{account_id}/pages/projects",
-        "zones": f"/zones?account.id={account_id}",
+        "workers": (f"/accounts/{account_id}/workers/scripts", "none", 1),
+        "r2": (f"/accounts/{account_id}/r2/buckets", "cursor", 1000),
+        "pages": (f"/accounts/{account_id}/pages/projects", "page", 10),
+        "zones": (f"/zones?account.id={account_id}", "page", 50),
     }
     components = {}
-    for name, path in endpoints.items():
+    for name, (path, pagination, per_page) in endpoints.items():
         try:
-            items = _all_results(path, token, get_json)
+            items = _all_results(path, token, get_json, pagination=pagination, per_page=per_page)
             components[name] = {
                 "state": "configured" if items else "missing",
                 "count": len(items),
