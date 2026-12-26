@@ -194,6 +194,28 @@ def inspect_cloudflare(account_id: str, token: str, get_json: Callable = _reques
             "http_status": exc.status,
             "error_codes": list(exc.codes),
         }
+    # A missing workers.dev subdomain is a real setup blocker. GET only: never
+    # open the dashboard or call PUT, because that can create account resources.
+    try:
+        subdomain_payload = get_json(f"/accounts/{account_id}/workers/subdomain", token)
+        if not isinstance(subdomain_payload, dict):
+            raise CloudflareAPIError(200)
+        subdomain = subdomain_payload.get("result")
+        name = subdomain.get("subdomain") if isinstance(subdomain, dict) else None
+        if not isinstance(name, str) or not name.strip():
+            raise CloudflareAPIError(200)
+        components["workers_subdomain"] = {"state": "configured", "count": 1}
+    except CloudflareAPIError as exc:
+        if 10007 in exc.codes:
+            components["workers_subdomain"] = {"state": "missing", "count": 0}
+        else:
+            components["workers_subdomain"] = {
+                "state": "error",
+                "count": None,
+                "http_status": exc.status,
+                "error_codes": list(exc.codes),
+            }
+
     # These limits and pagination modes match each endpoint's Cloudflare API schema:
     # Workers scripts is an unpaginated list; R2 uses cursors; Pages caps per_page at 10;
     # Zones caps per_page at 50.
@@ -235,7 +257,7 @@ def inspect_cloudflare(account_id: str, token: str, get_json: Callable = _reques
         "components": components,
         "blockers": blockers,
         "scope": (
-            "read-only inventory of Workers scripts, R2 buckets, Pages projects and DNS zones; "
+            "read-only inventory of the Workers subdomain and scripts, R2 buckets, Pages projects and DNS zones; "
             "does not deploy resources, configure DNS, test public reachability, establish a "
             "24/7 broadcast host, or prove stream health"
         ),

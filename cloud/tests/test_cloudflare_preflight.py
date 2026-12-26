@@ -24,6 +24,8 @@ class CloudflarePreflightTests(unittest.TestCase):
                 return {"success": True, "result": {
                     "id": ACCOUNT, "settings": {"enforce_twofactor": True}
                 }}
+            if path == "/accounts/" + ACCOUNT + "/workers/subdomain":
+                return {"success": True, "result": {"subdomain": "rf983-test"}}
             raise AssertionError(f"Unexpected API path: {path}")
 
         return get_json, calls
@@ -43,7 +45,7 @@ class CloudflarePreflightTests(unittest.TestCase):
         self.assertTrue(report["ready"])
         self.assertTrue(report["read_only"])
         self.assertEqual({k: v["count"] for k, v in report["components"].items()},
-                         {"account_security": 1, "workers": 1, "r2": 1, "pages": 1, "zones": 1})
+                         {"account_security": 1, "workers_subdomain": 1, "workers": 1, "r2": 1, "pages": 1, "zones": 1})
         self.assertTrue(all(token == TOKEN for _, token in calls))
         requests = {path.split("?", 1)[0]: path for path, _ in calls}
         self.assertEqual(requests["/accounts/" + ACCOUNT + "/workers/scripts"],
@@ -84,6 +86,7 @@ class CloudflarePreflightTests(unittest.TestCase):
         self.assertFalse(report["ready"])
     def test_empty_account_fails_closed_with_explicit_missing_components(self):
         get_json, _ = self.fake_api({
+            "/workers/subdomain": CloudflareAPIError(404, (10007,)),
             "/workers/scripts": self.result([]),
             "/r2/buckets": {"success": True, "result": {"buckets": []}, "result_info": {"cursor": None}},
             "/pages/projects": self.result([]),
@@ -91,7 +94,7 @@ class CloudflarePreflightTests(unittest.TestCase):
         })
         report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
         self.assertFalse(report["ready"])
-        self.assertEqual(len(report["blockers"]), 4)
+        self.assertEqual(len(report["blockers"]), 5)
         self.assertEqual(report["components"]["account_security"]["state"], "configured")
         self.assertTrue(all(
             value["state"] == "missing"
@@ -121,6 +124,21 @@ class CloudflarePreflightTests(unittest.TestCase):
         self.assertEqual(report["components"]["workers"]["state"], "error")
         self.assertEqual(report["components"]["workers"]["error_codes"], [10000])
         self.assertFalse(report["ready"])
+
+    def test_missing_workers_dev_subdomain_is_reported_without_provisioning(self):
+        get_json, calls = self.fake_api({
+            "/workers/subdomain": CloudflareAPIError(404, (10007,)),
+            "/workers/scripts": self.result([]),
+            "/r2/buckets": {"success": True, "result": {"buckets": []}, "result_info": {"cursor": None}},
+            "/pages/projects": self.result([]),
+            "/zones": self.result([]),
+        })
+        report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
+        self.assertEqual(report["components"]["workers_subdomain"],
+                         {"state": "missing", "count": 0})
+        self.assertIn("workers_subdomain: missing", report["blockers"])
+        self.assertFalse(report["ready"])
+        self.assertTrue(any(path == "/accounts/" + ACCOUNT + "/workers/subdomain" for path, _ in calls))
 
     def test_invalid_account_and_missing_token_are_rejected_before_network(self):
         get_json, calls = self.fake_api({})
@@ -202,7 +220,7 @@ class CloudflarePreflightTests(unittest.TestCase):
 
         report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
         self.assertEqual(report["components"]["r2"]["count"], 2)
-        self.assertEqual(len(calls), 6)
+        self.assertEqual(len(calls), 7)
         self.assertTrue(any("cursor=next-page" in path for path in calls))
 
     def test_rejects_invalid_pagination_metadata(self):
@@ -390,7 +408,7 @@ class CloudflarePreflightTests(unittest.TestCase):
         self.assertEqual(report["components"]["account_security"]["error_codes"], [10000])
         self.assertEqual(report["components"]["workers"]["state"], "configured")
         self.assertFalse(report["ready"])
-        self.assertEqual(len(calls), 5)
+        self.assertEqual(len(calls), 6)
 
 if __name__ == "__main__":
     unittest.main()
