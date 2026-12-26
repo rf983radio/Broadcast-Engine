@@ -42,6 +42,40 @@ def _valid_public_dns_hostname(host: str) -> bool:
     )
 
 
+
+def _valid_private_service_host(host: str) -> bool:
+    """Accept only local/private IPs or explicitly internal service DNS names."""
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        try:
+            normalized = host.encode("idna").decode("ascii").lower().rstrip(".")
+        except UnicodeError:
+            return False
+        # Single-label service names are resolved only by the host's private
+        # resolver/search domain. Explicit private suffixes avoid accepting a
+        # publicly routable DNS name as an Icecast source destination.
+        if not normalized or len(normalized) > 253:
+            return False
+        labels = normalized.split(".")
+        valid_labels = all(
+            label and len(label) <= 63
+            and re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", label)
+            for label in labels
+        )
+        private_name = (
+            len(labels) == 1
+            or normalized.endswith((".internal", ".local", ".lan"))
+        )
+        return valid_labels and private_name
+    return (
+        (address.is_private or address.is_loopback or address.is_link_local)
+        and not address.is_unspecified
+        and not address.is_multicast
+        and not address.is_reserved
+    )
+
+
 def _valid_public_stream_url(value: str) -> bool:
     """Require the exact public HTTPS listener URL used by production monitors."""
     if not isinstance(value, str) or not value.strip():
@@ -216,12 +250,13 @@ def _production_configuration_problems(values: Mapping[str, str]) -> list[str]:
     try:
         parsed_source = urlsplit(source)
         if (parsed_source.scheme != "icecast" or not parsed_source.hostname
+                or not _valid_private_service_host(parsed_source.hostname)
                 or parsed_source.port is None or not parsed_source.username
                 or not parsed_source.password or not parsed_source.path.startswith("/")
                 or parsed_source.query or parsed_source.fragment):
             raise ValueError
     except ValueError:
-        problems.append("RF983_ICECAST_SOURCE_URL must be a complete private Icecast source URL; its value is never displayed")
+        problems.append("RF983_ICECAST_SOURCE_URL must target a private/local Icecast host with a complete source URL; its value is never displayed")
 
     return problems
 
