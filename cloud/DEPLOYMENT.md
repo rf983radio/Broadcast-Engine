@@ -61,9 +61,9 @@ Before any `up -d`, run `python3 cloud/ops/preflight.py`. This now invokes the i
 
 ## Read-only Cloudflare account inventory
 
-Before planning any RF983-controlled edge deployment, inspect the connected account without changing it:
+Before planning any RF983-controlled edge deployment, inspect the connected account without changing it. Run this snippet in **Bash** (the silent `read -s` option is Bash-specific):
 
-```sh
+```bash
 export RF983_CLOUDFLARE_ACCOUNT_ID="<32-character-account-id>"
 read -rsp "Cloudflare read-only API token: " CLOUDFLARE_API_TOKEN
 printf '\n'
