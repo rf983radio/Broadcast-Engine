@@ -15,7 +15,7 @@ import sys
 from typing import Callable
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 API_ROOT = "https://api.cloudflare.com/client/v4"
 ACCOUNT_ID = re.compile(r"^[0-9a-fA-F]{32}$")
@@ -32,6 +32,13 @@ class CloudflareAPIError(RuntimeError):
         super().__init__(f"Cloudflare API request failed (HTTP {status}, codes {codes}).")
 
 
+class _NoRedirect(HTTPRedirectHandler):
+    """Never forward an API bearer token through an HTTP redirect."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def _request_json(path: str, token: str, timeout: float = 8.0) -> dict:
     if not path.startswith("/"):
         raise ValueError("API path must be absolute.")
@@ -44,8 +51,9 @@ def _request_json(path: str, token: str, timeout: float = 8.0) -> dict:
         },
         method="GET",
     )
+    opener = build_opener(_NoRedirect())
     try:
-        with urlopen(request, timeout=timeout) as response:
+        with opener.open(request, timeout=timeout) as response:
             if response.status != 200:
                 raise CloudflareAPIError(response.status)
             raw = response.read(MAX_RESPONSE_BYTES + 1)
@@ -81,6 +89,7 @@ def _request_json(path: str, token: str, timeout: float = 8.0) -> dict:
 def _all_results(path: str, token: str, get_json: Callable = _request_json) -> list:
     results = []
     cursor = None
+    seen_cursors = set()
     for page in range(1, MAX_PAGES + 1):
         params = {"per_page": 100}
         if cursor:
@@ -90,13 +99,17 @@ def _all_results(path: str, token: str, get_json: Callable = _request_json) -> l
         separator = "&" if "?" in path else "?"
         payload = get_json(f"{path}{separator}{urlencode(params)}", token)
         batch = payload.get("result")
-        if isinstance(batch, dict) and isinstance(batch.get("buckets"), list):
+        if isinstance(batch, dict):
             # R2 uses a cursor-paginated {buckets, cursor} result envelope.
-            results.extend(batch["buckets"])
+            buckets = batch.get("buckets")
             next_cursor = batch.get("cursor")
+            if not isinstance(buckets, list) or (next_cursor is not None and not isinstance(next_cursor, str)):
+                raise CloudflareAPIError(200)
+            results.extend(buckets)
             if next_cursor:
-                if not isinstance(next_cursor, str) or next_cursor == cursor:
+                if next_cursor in seen_cursors:
                     raise CloudflareAPIError(200)
+                seen_cursors.add(next_cursor)
                 cursor = next_cursor
                 continue
             break
@@ -104,12 +117,14 @@ def _all_results(path: str, token: str, get_json: Callable = _request_json) -> l
             raise CloudflareAPIError(200)
         results.extend(batch)
         info = payload.get("result_info")
-        if not isinstance(info, dict):
+        if info is None:
             if len(batch) < 100:
                 break
             continue
-        total_pages = info.get("total_pages", page)
-        if not isinstance(total_pages, int) or total_pages < page:
+        if not isinstance(info, dict):
+            raise CloudflareAPIError(200)
+        total_pages = info.get("total_pages")
+        if type(total_pages) is not int or total_pages < page or total_pages > MAX_PAGES:
             raise CloudflareAPIError(200)
         if page >= total_pages:
             break
