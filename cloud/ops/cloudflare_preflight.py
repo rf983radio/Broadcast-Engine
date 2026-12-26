@@ -80,10 +80,26 @@ def _request_json(path: str, token: str, timeout: float = 8.0) -> dict:
 
 def _all_results(path: str, token: str, get_json: Callable = _request_json) -> list:
     results = []
+    cursor = None
     for page in range(1, MAX_PAGES + 1):
+        params = {"per_page": 100}
+        if cursor:
+            params["cursor"] = cursor
+        else:
+            params["page"] = page
         separator = "&" if "?" in path else "?"
-        payload = get_json(f"{path}{separator}{urlencode({'per_page': 100, 'page': page})}", token)
+        payload = get_json(f"{path}{separator}{urlencode(params)}", token)
         batch = payload.get("result")
+        if isinstance(batch, dict) and isinstance(batch.get("buckets"), list):
+            # R2 uses a cursor-paginated {buckets, cursor} result envelope.
+            results.extend(batch["buckets"])
+            next_cursor = batch.get("cursor")
+            if next_cursor:
+                if not isinstance(next_cursor, str) or next_cursor == cursor:
+                    raise CloudflareAPIError(200)
+                cursor = next_cursor
+                continue
+            break
         if not isinstance(batch, list):
             raise CloudflareAPIError(200)
         results.extend(batch)
@@ -100,7 +116,6 @@ def _all_results(path: str, token: str, get_json: Callable = _request_json) -> l
     else:
         raise CloudflareAPIError(200)
     return results
-
 
 def inspect_cloudflare(account_id: str, token: str, get_json: Callable = _request_json) -> dict:
     """Inventory configured Cloudflare resources; never changes account state."""
