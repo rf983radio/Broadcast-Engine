@@ -6,14 +6,7 @@ verify their permissions.
 
 ## Language catalogue
 
-| Folder | Language | Rotation role | Era coverage |
-| Folder | Language | Rotation role | Era coverage |
-|---|---|---|---|
-| `ml` | Malayalam | Primary / largest share | Old, mid-era, new |
-| `ta` | Tamil | Secondary | Old, mid-era, new |
-| `hi` | Hindi | Secondary | Old, mid-era, new |
-| `en` | English | Secondary | Old, mid-era, new |
-| `te` | Telugu | Secondary | Old, mid-era, new |
+| Folder | Language | Rotation role |
 |---|---|---|
 | `ml` | Malayalam | Primary / largest share |
 | `ta` | Tamil | Secondary |
@@ -21,7 +14,7 @@ verify their permissions.
 | `en` | English | Secondary |
 | `te` | Telugu | Secondary |
 
-Each language is divided first by era (`old`, `mid`, `new`) and can then be tagged by genre/category in the catalogue. We will agree the year ranges together rather than hard-code arbitrary cut-offs. Each language uses this layout:
+Era (`old`, `mid`, `new`) and genre/category are catalogue metadata, not extra directory levels. We will agree the year ranges together rather than hard-code arbitrary cut-offs. Each language uses this directory layout:
 
 ```text
 music/
@@ -67,7 +60,7 @@ database or an approval mechanism.
 
 ## Current status
 
-- Library structure: scaffolded for all five languages.
+- Language and category layout: specified for all five languages; production directories are created under the configured media root during host setup.
 - Tracks collected: 0.
 - Tracks with verified broadcast rights: 0.
 - Approved for production playout: 0.
