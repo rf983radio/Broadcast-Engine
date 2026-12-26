@@ -186,5 +186,15 @@ class CloudflarePreflightTests(unittest.TestCase):
         self.assertEqual(report["components"]["r2"]["state"], "error")
         self.assertEqual(sum("/r2/buckets" in path for path in calls), 2)
 
+    def test_http_error_parser_ignores_boolean_values_as_error_codes(self):
+        class ErrorOpener:
+            def open(self, request, timeout):
+                body = b'{"errors":[{"code":true},{"code":10042}]}'
+                raise HTTPError(request.full_url, 403, "Forbidden", {}, io.BytesIO(body))
+        with patch("cloud.ops.cloudflare_preflight.build_opener", return_value=ErrorOpener()):
+            with self.assertRaises(CloudflareAPIError) as raised:
+                _request_json("/accounts", TOKEN)
+        self.assertEqual(raised.exception.codes, (10042,))
+
 if __name__ == "__main__":
     unittest.main()
