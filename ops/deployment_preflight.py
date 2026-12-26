@@ -43,14 +43,38 @@ def _valid_public_dns_hostname(host: str) -> bool:
 
 
 
+_CLOUD_METADATA_IPS = {
+    # AWS, Azure, GCP, Oracle and several other cloud metadata services.
+    "169.254.169.254",
+    # Alibaba Cloud instance metadata.
+    "100.100.100.200",
+    # Tencent Cloud metadata endpoint.
+    "169.254.0.23",
+    # AWS EC2 IPv6 instance metadata endpoint.
+    "fd00:ec2::254",
+}
+_CLOUD_METADATA_HOSTNAMES = {
+    "metadata",
+    "metadata.google.internal",
+    "metadata.azure.internal",
+    "metadata.oraclecloud.com",
+    "metadata.tencentyun.com",
+    "metadata.aliyun.com",
+}
+
+
 def _valid_private_service_host(host: str) -> bool:
-    """Accept only local/private IPs or explicitly internal service DNS names."""
+    """Accept private/local service hosts, never link-local metadata destinations."""
     try:
         address = ipaddress.ip_address(host)
     except ValueError:
         try:
             normalized = host.encode("idna").decode("ascii").lower().rstrip(".")
         except UnicodeError:
+            return False
+        # Metadata names are blocked even when a private resolver maps them to
+        # a link-local address. Keep this list explicit and fail closed.
+        if normalized in _CLOUD_METADATA_HOSTNAMES:
             return False
         # Single-label service names are resolved only by the host's private
         # resolver/search domain. Explicit private suffixes avoid accepting a
@@ -68,8 +92,13 @@ def _valid_private_service_host(host: str) -> bool:
             or normalized.endswith((".internal", ".local", ".lan"))
         )
         return valid_labels and private_name
+    if str(address) in _CLOUD_METADATA_IPS:
+        return False
+    # Do not accept the link-local range as a class: cloud metadata endpoints
+    # live there, and RF983 has no justified link-local Icecast use case.
     return (
-        (address.is_private or address.is_loopback or address.is_link_local)
+        (address.is_private or address.is_loopback)
+        and not address.is_link_local
         and not address.is_unspecified
         and not address.is_multicast
         and not address.is_reserved
