@@ -31,7 +31,7 @@ class CloudflarePreflightTests(unittest.TestCase):
     def test_all_resource_classes_present_is_ready_and_read_only(self):
         get_json, calls = self.fake_api({
             "/workers/scripts": self.result([{"id": "radio-worker"}]),
-            "/r2/buckets": {"success": True, "result": {"buckets": [{"name": "radio-media"}], "cursor": None}},
+            "/r2/buckets": {"success": True, "result": {"buckets": [{"name": "radio-media"}]}, "result_info": {"cursor": None}},
             "/pages/projects": self.result([{"name": "listener-site"}]),
             "/zones": self.result([{"name": "radio.example"}]),
         })
@@ -52,7 +52,7 @@ class CloudflarePreflightTests(unittest.TestCase):
     def test_empty_account_fails_closed_with_explicit_missing_components(self):
         get_json, _ = self.fake_api({
             "/workers/scripts": self.result([]),
-            "/r2/buckets": {"success": True, "result": {"buckets": [], "cursor": None}},
+            "/r2/buckets": {"success": True, "result": {"buckets": []}, "result_info": {"cursor": None}},
             "/pages/projects": self.result([]),
             "/zones": self.result([]),
         })
@@ -122,6 +122,31 @@ class CloudflarePreflightTests(unittest.TestCase):
         self.assertEqual(report["components"]["pages"]["count"], 2)
         self.assertTrue(any("/pages/projects" in path and "page=2" in path for path in pages_seen))
 
+    def test_zero_total_pages_is_valid_for_empty_pages_and_zones(self):
+        get_json, _ = self.fake_api({
+            "/workers/scripts": self.result([]),
+            "/r2/buckets": {"success": True, "result": {"buckets": []}, "result_info": {"cursor": None}},
+            "/pages/projects": {"success": True, "result": [], "result_info": {"total_pages": 0}},
+            "/zones": {"success": True, "result": [], "result_info": {"total_pages": 0}},
+        })
+        report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
+        self.assertEqual(report["components"]["pages"], {"state": "missing", "count": 0})
+        self.assertEqual(report["components"]["zones"], {"state": "missing", "count": 0})
+        self.assertFalse(report["ready"])
+        self.assertNotIn("pages: error", report["blockers"])
+        self.assertNotIn("zones: error", report["blockers"])
+
+    def test_zero_total_pages_with_nonempty_result_is_rejected(self):
+        get_json, _ = self.fake_api({
+            "/workers/scripts": self.result([]),
+            "/r2/buckets": {"success": True, "result": {"buckets": []}, "result_info": {"cursor": None}},
+            "/pages/projects": {"success": True, "result": [{"name": "unexpected"}], "result_info": {"total_pages": 0}},
+            "/zones": self.result([]),
+        })
+        report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
+        self.assertEqual(report["components"]["pages"]["state"], "error")
+        self.assertFalse(report["ready"])
+
     def test_r2_cursor_pagination_collects_every_bucket(self):
         calls = []
 
@@ -131,11 +156,11 @@ class CloudflarePreflightTests(unittest.TestCase):
                 return {"success": True, "result": [], "result_info": {"total_pages": 1}}
             if "cursor=" not in path:
                 return {"success": True, "result": {
-                    "buckets": [{"name": "first"}], "cursor": "next-page"
-                }}
+                    "buckets": [{"name": "first"}]
+                }, "result_info": {"cursor": "next-page"}}
             return {"success": True, "result": {
-                "buckets": [{"name": "second"}], "cursor": None
-            }}
+                "buckets": [{"name": "second"}]
+            }, "result_info": {"cursor": None}}
 
         report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
         self.assertEqual(report["components"]["r2"]["count"], 2)
@@ -181,7 +206,7 @@ class CloudflarePreflightTests(unittest.TestCase):
     def test_rejects_malformed_r2_cursor_type(self):
         def get_json(path, token):
             if "/r2/buckets" in path:
-                return {"success": True, "result": {"buckets": [], "cursor": 42}}
+                return {"success": True, "result": {"buckets": []}, "result_info": {"cursor": 42}}
             return self.result([])
         report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
         self.assertEqual(report["components"]["r2"]["state"], "error")
@@ -191,7 +216,7 @@ class CloudflarePreflightTests(unittest.TestCase):
         def get_json(path, token):
             calls.append(path)
             if "/r2/buckets" in path:
-                return {"success": True, "result": {"buckets": [], "cursor": "same-cursor"}}
+                return {"success": True, "result": {"buckets": []}, "result_info": {"cursor": "same-cursor"}}
             return self.result([])
         report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
         self.assertEqual(report["components"]["r2"]["state"], "error")
