@@ -1,9 +1,11 @@
 import hashlib
+import os
 import sys
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from content_governance import ContentGovernanceStore, GovernanceError
@@ -75,6 +77,63 @@ class ContentGovernanceTests(unittest.TestCase):
         link_dir.symlink_to(real_dir, target_is_directory=True)
         with self.assertRaisesRegex(GovernanceError, "symlinks"):
             self.store.register_asset("music", "alias/song.mp3", {}, "operator")
+
+    def test_symlink_replacement_at_open_is_rejected_without_following_target(self):
+        media_file = self.media / "song.mp3"
+        outside = Path(self.tmp.name) / "outside-secret.mp3"
+        outside.write_bytes(b"outside-content")
+        real_open = os.open
+        replaced = False
+
+        def replace_before_open(path, flags, *args, **kwargs):
+            nonlocal replaced
+            if path == "song.mp3" and kwargs.get("dir_fd") is not None and not replaced:
+                media_file.unlink()
+                media_file.symlink_to(outside)
+                replaced = True
+            return real_open(path, flags, *args, **kwargs)
+
+        with patch("content_governance.os.open", side_effect=replace_before_open):
+            with self.assertRaisesRegex(GovernanceError, "media file is unavailable"):
+                self.store._media("song.mp3")
+        self.assertTrue(replaced, "the race fixture must replace the path immediately before open")
+
+    def test_hard_linked_media_is_rejected_by_open_descriptor(self):
+        alias = Path(self.tmp.name) / "outside-hardlink.mp3"
+        os.link(self.media / "song.mp3", alias)
+        with self.assertRaisesRegex(GovernanceError, "additional hard links"):
+            self.store._media("song.mp3")
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "named pipes require POSIX")
+    def test_non_regular_media_is_rejected_without_blocking(self):
+        fifo = self.media / "pipe.mp3"
+        os.mkfifo(fifo)
+        with self.assertRaisesRegex(GovernanceError, "not a regular file"):
+            self.store._media("pipe.mp3")
+
+    def test_symlink_replacement_of_nested_directory_is_rejected(self):
+        nested = self.media / "nested"
+        nested.mkdir()
+        (nested / "song.mp3").write_bytes(b"nested-fixture")
+        outside = Path(self.tmp.name) / "outside-dir"
+        outside.mkdir()
+        (outside / "song.mp3").write_bytes(b"outside-content")
+        backup = self.media / "nested-original"
+        real_open = os.open
+        replaced = False
+
+        def replace_before_open(path, flags, *args, **kwargs):
+            nonlocal replaced
+            if path == "nested" and kwargs.get("dir_fd") is not None and not replaced:
+                nested.rename(backup)
+                nested.symlink_to(outside, target_is_directory=True)
+                replaced = True
+            return real_open(path, flags, *args, **kwargs)
+
+        with patch("content_governance.os.open", side_effect=replace_before_open):
+            with self.assertRaisesRegex(GovernanceError, "contains symlinks"):
+                self.store._media("nested/song.mp3")
+        self.assertTrue(replaced, "the directory race fixture must replace the path before open")
 
     def test_invalid_rights_dates_and_hash_rejected(self):
         with self.assertRaises(GovernanceError):
