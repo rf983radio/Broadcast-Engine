@@ -257,7 +257,7 @@ def inspect_cloudflare(account_id: str, token: str, get_json: Callable = _reques
         "components": components,
         "blockers": blockers,
         "scope": (
-            "read-only inventory of Workers scripts, R2 buckets, Pages projects and DNS zones; "
+            "read-only inventory of the Workers subdomain and scripts, R2 buckets, Pages projects and DNS zones; "
             "does not deploy resources, configure DNS, test public reachability, establish a "
             "24/7 broadcast host, or prove stream health"
         ),
