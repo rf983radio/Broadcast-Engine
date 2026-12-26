@@ -120,6 +120,7 @@ class EvidenceBundleSealTests(unittest.TestCase):
 
     def test_non_regular_and_empty_artifacts_are_rejected(self):
         (self.root / "empty").write_bytes(b"")
+        (self.root / "empty").chmod(0o600)
         with self.assertRaisesRegex(ValueError, "empty"):
             self.seal("empty")
         with self.assertRaises(ValueError):
