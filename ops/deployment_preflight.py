@@ -80,11 +80,20 @@ def _valid_private_service_host(host: str) -> bool:
     }
     if address.is_link_local or address in metadata_addresses:
         return False
-    return (
-        (address.is_private or address.is_loopback)
-        and not address.is_unspecified
-        and not address.is_multicast
-        and not address.is_reserved
+    # ipaddress.is_private also includes documentation-only and other
+    # special-purpose ranges. Permit only RFC1918 IPv4, IPv6 ULA and loopback.
+    # Link-local and all other special-use/global ranges remain denied.
+    if address.is_loopback:
+        return True
+    private_networks = (
+        ipaddress.ip_network("10.0.0.0/8"),
+        ipaddress.ip_network("172.16.0.0/12"),
+        ipaddress.ip_network("192.168.0.0/16"),
+        ipaddress.ip_network("fc00::/7"),
+    )
+    return any(
+        address.version == network.version and address in network
+        for network in private_networks
     )
 
 
