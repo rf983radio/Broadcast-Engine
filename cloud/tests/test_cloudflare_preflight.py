@@ -31,7 +31,7 @@ class CloudflarePreflightTests(unittest.TestCase):
     def test_all_resource_classes_present_is_ready_and_read_only(self):
         get_json, calls = self.fake_api({
             "/workers/scripts": self.result([{"id": "radio-worker"}]),
-            "/r2/buckets": {"success": True, "result": {"buckets": [{"name": "radio-media"}]}, "result_info": {"cursor": None}},
+            "/r2/buckets": {"success": True, "result": {"buckets": [{"name": "radio-media"}], "cursor": None}},
             "/pages/projects": self.result([{"name": "listener-site"}]),
             "/zones": self.result([{"name": "radio.example"}]),
         })
@@ -52,7 +52,7 @@ class CloudflarePreflightTests(unittest.TestCase):
     def test_empty_account_fails_closed_with_explicit_missing_components(self):
         get_json, _ = self.fake_api({
             "/workers/scripts": self.result([]),
-            "/r2/buckets": {"success": True, "result": {"buckets": []}, "result_info": {"cursor": None}},
+            "/r2/buckets": {"success": True, "result": {"buckets": [], "cursor": None}},
             "/pages/projects": self.result([]),
             "/zones": self.result([]),
         })
@@ -131,11 +131,11 @@ class CloudflarePreflightTests(unittest.TestCase):
                 return {"success": True, "result": [], "result_info": {"total_pages": 1}}
             if "cursor=" not in path:
                 return {"success": True, "result": {
-                    "buckets": [{"name": "first"}]
-                }, "result_info": {"cursor": "next-page"}}
+                    "buckets": [{"name": "first"}], "cursor": "next-page"
+                }}
             return {"success": True, "result": {
-                "buckets": [{"name": "second"}]
-            }, "result_info": {"cursor": None}}
+                "buckets": [{"name": "second"}], "cursor": None
+            }}
 
         report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
         self.assertEqual(report["components"]["r2"]["count"], 2)
@@ -181,7 +181,7 @@ class CloudflarePreflightTests(unittest.TestCase):
     def test_rejects_malformed_r2_cursor_type(self):
         def get_json(path, token):
             if "/r2/buckets" in path:
-                return {"success": True, "result": {"buckets": []}, "result_info": {"cursor": 42}}
+                return {"success": True, "result": {"buckets": [], "cursor": 42}}
             return self.result([])
         report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
         self.assertEqual(report["components"]["r2"]["state"], "error")
@@ -191,7 +191,7 @@ class CloudflarePreflightTests(unittest.TestCase):
         def get_json(path, token):
             calls.append(path)
             if "/r2/buckets" in path:
-                return {"success": True, "result": {"buckets": []}, "result_info": {"cursor": "same-cursor"}}
+                return {"success": True, "result": {"buckets": [], "cursor": "same-cursor"}}
             return self.result([])
         report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
         self.assertEqual(report["components"]["r2"]["state"], "error")
