@@ -183,6 +183,11 @@ function validateApiBase(value){
  if(location.protocol==="https:"&&parsed.protocol!=="https:")throw new Error("An HTTPS operator page cannot connect to an insecure API.");
  return parsed.origin+parsed.pathname.replace(/\/+$/,"");
 }
+function confirmApiOrigin(apiBase){
+ const target=new URL(apiBase,location.href);
+ if(target.origin===location.origin)return true;
+ return window.confirm("You are about to send the RF983 operator bearer token to this API origin:\\n\\n"+target.origin+"\\n\\nContinue only if you control and trust this origin.");
+}
 async function api(path,method,payload){const res=await fetch(base+path,{method:method||"GET",headers:Object.assign({"Authorization":"Bearer "+token},payload?{"Content-Type":"application/json"}:{}),body:payload?JSON.stringify(payload):undefined,cache:"no-store"});let data={};try{data=await res.json();}catch(e){}if(!res.ok)throw new Error(data.error||("HTTP "+res.status));return data;}
 async function refresh(){
 const results=await Promise.all([api("/api/v2/tracks"),api("/api/v2/playlists"),api("/api/v2/programmes"),api("/api/v2/news"),api("/api/v2/audit?limit=50"),api("/api/v2/recurring-programmes"),api("/api/v2/audit/verify")]);
@@ -197,7 +202,7 @@ $("auditIntegrity").textContent=v.valid?"CHAIN VERIFIED · "+v.entries+" events 
 $("audit").innerHTML=a.map(x=>'<tr><td>'+esc(x.at)+'</td><td>'+esc(x.action)+'</td><td>'+esc(x.resource)+'</td><td>'+esc(x.resource_id)+'</td><td>'+esc((x.details.fields||[]).join(", "))+'</td></tr>').join("")||'<tr><td colspan="5">No audit events.</td></tr>';
 }
 let liveTimer=null;
-$("connect").onclick=async()=>{token=$("token").value.trim();if(!token){status("Enter operator token.",true);return;}try{base=validateApiBase($("base").value.trim());await refresh();await refreshLive();await refreshHealth();await refreshMonitor();await refreshWatchdog();await refreshDiagnostics();await refreshTimeline();await refreshBackups();$("refresh").disabled=false;if(liveTimer)clearInterval(liveTimer);liveTimer=setInterval(()=>{refreshLive();refreshHealth();refreshMonitor();refreshWatchdog();refreshDiagnostics();refreshTimeline();refreshBackups();},10000);status("Connected. Operator data loaded; live playout status is polling.");}catch(e){token="";status(e.message,true);}};
+$("connect").onclick=async()=>{token=$("token").value.trim();if(!token){status("Enter operator token.",true);return;}try{base=validateApiBase($("base").value.trim());if(!confirmApiOrigin(base)){token="";status("Connection cancelled; API origin was not trusted.",true);return;}await refresh();await refreshLive();await refreshHealth();await refreshMonitor();await refreshWatchdog();await refreshDiagnostics();await refreshTimeline();await refreshBackups();$("refresh").disabled=false;if(liveTimer)clearInterval(liveTimer);liveTimer=setInterval(()=>{refreshLive();refreshHealth();refreshMonitor();refreshWatchdog();refreshDiagnostics();refreshTimeline();refreshBackups();},10000);status("Connected. Operator data loaded; live playout status is polling.");}catch(e){token="";status(e.message,true);}};
 $("refresh").onclick=async()=>{try{await refresh();await refreshLive();await refreshHealth();await refreshMonitor();await refreshWatchdog();await refreshDiagnostics();await refreshTimeline();await refreshBackups();status("Data and broadcast health refreshed.");}catch(e){status(e.message,true);}};
 $("trackForm").onsubmit=async e=>{e.preventDefault();try{const f=Object.fromEntries(new FormData(e.target));f.duration_seconds=Number(f.duration_seconds);await api("/api/v2/tracks","POST",f);e.target.reset();await refresh();status("Track added.");}catch(x){status(x.message,true);}};
 $("playlistForm").onsubmit=async e=>{e.preventDefault();try{const f=Object.fromEntries(new FormData(e.target));f.track_ids=f.track_ids.split(",").map(x=>x.trim()).filter(Boolean);await api("/api/v2/playlists","POST",f);e.target.reset();await refresh();status("Playlist created.");}catch(x){status(x.message,true);}};
