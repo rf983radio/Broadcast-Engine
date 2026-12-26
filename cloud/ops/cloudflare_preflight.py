@@ -166,12 +166,43 @@ def _all_results(
         raise CloudflareAPIError(200)
     return results
 
-def inspect_cloudflare(account_id: str, token: str, get_json: Callable = _request_json) -> dict:
-    """Inventory configured Cloudflare resources; never changes account state."""
+def _expected_name(value: str | None, label: str) -> str | None:
+    """Validate an optional exact resource-name requirement from trusted CLI config."""
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str) or value != value.strip() or len(value) > 253:
+        raise ValueError(f"{label} must be a trimmed name no longer than 253 characters.")
+    if any(ord(char) < 32 or ord(char) == 127 for char in value):
+        raise ValueError(f"{label} contains an invalid control character.")
+    return value
+
+
+def inspect_cloudflare(
+    account_id: str,
+    token: str,
+    get_json: Callable = _request_json,
+    *,
+    expected_worker: str | None = None,
+    expected_r2_bucket: str | None = None,
+    expected_pages_project: str | None = None,
+    expected_zone: str | None = None,
+) -> dict:
+    """Inventory Cloudflare resources and optionally require exact RF983 resource names.
+
+    Expected names are optional because the account may not yet have provisioned
+    RF983 resources. When supplied, a different resource of the same class does
+    not satisfy the requirement. This function remains strictly read-only.
+    """
     if not isinstance(account_id, str) or not ACCOUNT_ID.fullmatch(account_id):
         raise ValueError("A 32-character Cloudflare account ID is required.")
     if not isinstance(token, str) or len(token) < 20 or any(ch.isspace() for ch in token):
         raise ValueError("A valid Cloudflare API token is required.")
+    expected = {
+        "workers": _expected_name(expected_worker, "Expected Worker name"),
+        "r2": _expected_name(expected_r2_bucket, "Expected R2 bucket name"),
+        "pages": _expected_name(expected_pages_project, "Expected Pages project name"),
+        "zones": _expected_name(expected_zone, "Expected DNS zone name"),
+    }
 
     components = {}
     try:
@@ -228,9 +259,31 @@ def inspect_cloudflare(account_id: str, token: str, get_json: Callable = _reques
     for name, (path, pagination, per_page) in endpoints.items():
         try:
             items = _all_results(path, token, get_json, pagination=pagination, per_page=per_page)
+            wanted = expected[name]
+            if wanted is None:
+                matched = None
+                state = "configured" if items else "missing"
+            else:
+                def resource_name(item: object) -> str | None:
+                    if not isinstance(item, dict):
+                        return None
+                    key = "id" if name == "workers" else "name"
+                    value = item.get(key)
+                    return value if isinstance(value, str) else None
+
+                actual_names = [resource_name(item) for item in items]
+                if name == "zones":
+                    matched = any(
+                        actual is not None and actual.rstrip(".").casefold() == wanted.rstrip(".").casefold()
+                        for actual in actual_names
+                    )
+                else:
+                    matched = wanted in actual_names
+                state = "configured" if matched else "missing"
             components[name] = {
-                "state": "configured" if items else "missing",
+                "state": state,
                 "count": len(items),
+                **({"expected_name": wanted, "matched": matched} if wanted is not None else {}),
             }
         except CloudflareAPIError as exc:
             if name == "r2" and 10042 in exc.codes:
@@ -269,10 +322,24 @@ def main() -> int:
     parser.add_argument("--account-id", default=os.environ.get("RF983_CLOUDFLARE_ACCOUNT_ID", ""))
     parser.add_argument("--token-env", default="CLOUDFLARE_API_TOKEN",
                         help="environment variable containing the read-only API token")
+    parser.add_argument("--expected-worker", default=os.environ.get("RF983_CLOUDFLARE_WORKER", ""),
+                        help="optional exact Worker script name required for RF983")
+    parser.add_argument("--expected-r2-bucket", default=os.environ.get("RF983_CLOUDFLARE_R2_BUCKET", ""),
+                        help="optional exact R2 bucket name required for RF983")
+    parser.add_argument("--expected-pages-project", default=os.environ.get("RF983_CLOUDFLARE_PAGES_PROJECT", ""),
+                        help="optional exact Pages project name required for RF983")
+    parser.add_argument("--expected-zone", default=os.environ.get("RF983_CLOUDFLARE_ZONE", ""),
+                        help="optional exact DNS zone name required for RF983")
     args = parser.parse_args()
     token = os.environ.get(args.token_env, "")
     try:
-        report = inspect_cloudflare(args.account_id, token)
+        report = inspect_cloudflare(
+            args.account_id, token,
+            expected_worker=args.expected_worker or None,
+            expected_r2_bucket=args.expected_r2_bucket or None,
+            expected_pages_project=args.expected_pages_project or None,
+            expected_zone=args.expected_zone or None,
+        )
     except ValueError as exc:
         print(f"CONFIGURATION BLOCKED: {exc}", file=sys.stderr)
         return 2

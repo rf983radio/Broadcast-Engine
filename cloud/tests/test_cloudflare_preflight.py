@@ -55,6 +55,47 @@ class CloudflarePreflightTests(unittest.TestCase):
         self.assertIn("account.id=" + ACCOUNT, requests["/zones"])
         self.assertIn("per_page=50", requests["/zones"])
 
+    def test_expected_resource_names_must_match_exactly(self):
+        get_json, _ = self.fake_api({
+            "/workers/scripts": self.result([{"id": "other-worker"}]),
+            "/r2/buckets": {"success": True, "result": {"buckets": [{"name": "rf983-audio"}]}, "result_info": {"cursor": None}},
+            "/pages/projects": self.result([{"name": "rf983-site"}]),
+            "/zones": self.result([{"name": "rf983.example"}]),
+        })
+        report = inspect_cloudflare(
+            ACCOUNT, TOKEN, get_json,
+            expected_worker="rf983-broadcast",
+            expected_r2_bucket="rf983-audio",
+            expected_pages_project="rf983-site",
+            expected_zone="rf983.example",
+        )
+        self.assertEqual(report["components"]["workers"]["state"], "missing")
+        self.assertEqual(report["components"]["workers"]["count"], 1)
+        self.assertFalse(report["components"]["workers"]["matched"])
+        for component in ("r2", "pages", "zones"):
+            with self.subTest(component=component):
+                self.assertEqual(report["components"][component]["state"], "configured")
+                self.assertTrue(report["components"][component]["matched"])
+        self.assertIn("workers: missing", report["blockers"])
+        self.assertFalse(report["ready"])
+
+    def test_expected_dns_zone_comparison_is_case_insensitive_and_dot_safe(self):
+        get_json, _ = self.fake_api({
+            "/workers/scripts": self.result([]),
+            "/r2/buckets": {"success": True, "result": {"buckets": []}, "result_info": {"cursor": None}},
+            "/pages/projects": self.result([]),
+            "/zones": self.result([{"name": "RF983.Example."}]),
+        })
+        report = inspect_cloudflare(ACCOUNT, TOKEN, get_json, expected_zone="rf983.example")
+        self.assertTrue(report["components"]["zones"]["matched"])
+        self.assertEqual(report["components"]["zones"]["state"], "configured")
+
+    def test_invalid_expected_resource_name_is_rejected_before_network(self):
+        get_json, calls = self.fake_api({})
+        with self.assertRaises(ValueError):
+            inspect_cloudflare(ACCOUNT, TOKEN, get_json, expected_worker=" rf983-worker")
+        self.assertEqual(calls, [])
+
     def test_account_two_factor_enforcement_is_required(self):
         get_json, _ = self.fake_api({
             "/accounts/" + ACCOUNT: {"success": True, "result": {
