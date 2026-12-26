@@ -332,6 +332,19 @@ class LaunchDayGateTests(unittest.TestCase):
             path.write_text(json.dumps(launch_report()), encoding="utf-8")
             self.assertEqual(_read_report(path)["schema_version"], 2)
 
+    def test_reader_rejects_hard_linked_report(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            target = root / "launch.json"
+            target.write_text(json.dumps(launch_report()), encoding="utf-8")
+            alias = root / "launch-alias.json"
+            try:
+                os.link(target, alias)
+            except (OSError, NotImplementedError) as exc:
+                self.skipTest(f"hard links are unavailable: {exc}")
+            with self.assertRaisesRegex(ValueError, "additional hard links"):
+                _read_report(target)
+
     def test_reader_rejects_relative_path(self):
         with self.assertRaisesRegex(ValueError, "absolute"):
             _read_report(Path("launch.json"))
