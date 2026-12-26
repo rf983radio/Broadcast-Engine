@@ -28,7 +28,7 @@ class CloudflarePreflightTests(unittest.TestCase):
     def test_all_resource_classes_present_is_ready_and_read_only(self):
         get_json, calls = self.fake_api({
             "/workers/scripts?": self.result([{"id": "radio-worker"}]),
-            "/r2/buckets?": self.result([{"name": "radio-media"}]),
+            "/r2/buckets?": {"success": True, "result": {"buckets": [{"name": "radio-media"}], "cursor": None}},
             "/pages/projects?": self.result([{"name": "listener-site"}]),
             "/zones?": self.result([{"name": "radio.example"}]),
         })
@@ -42,7 +42,7 @@ class CloudflarePreflightTests(unittest.TestCase):
     def test_empty_account_fails_closed_with_explicit_missing_components(self):
         get_json, _ = self.fake_api({
             "/workers/scripts?": self.result([]),
-            "/r2/buckets?": self.result([]),
+            "/r2/buckets?": {"success": True, "result": {"buckets": [], "cursor": None}},
             "/pages/projects?": self.result([]),
             "/zones?": self.result([]),
         })
@@ -107,6 +107,24 @@ class CloudflarePreflightTests(unittest.TestCase):
         report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
         self.assertEqual(report["components"]["workers"]["count"], 2)
         self.assertTrue(any("page=2" in path for path in pages_seen))
+
+    def test_r2_cursor_pagination_collects_every_bucket(self):
+        calls = []
+
+        def get_json(path, token):
+            calls.append(path)
+            if "cursor=" not in path:
+                return {"success": True, "result": {
+                    "buckets": [{"name": "first"}], "cursor": "next-page"
+                }}
+            return {"success": True, "result": {
+                "buckets": [{"name": "second"}], "cursor": None
+            }}
+
+        report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
+        self.assertEqual(report["components"]["r2"]["count"], 2)
+        self.assertEqual(len(calls), 8)
+        self.assertTrue(any("cursor=next-page" in path for path in calls))
 
     def test_rejects_invalid_pagination_metadata(self):
         def get_json(path, token):
