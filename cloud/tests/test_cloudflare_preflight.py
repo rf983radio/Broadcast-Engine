@@ -43,7 +43,7 @@ class CloudflarePreflightTests(unittest.TestCase):
         self.assertTrue(report["ready"])
         self.assertTrue(report["read_only"])
         self.assertEqual({k: v["count"] for k, v in report["components"].items()},
-                         {"workers": 1, "r2": 1, "pages": 1, "zones": 1})
+                         {"account_security": 1, "workers": 1, "r2": 1, "pages": 1, "zones": 1})
         self.assertTrue(all(token == TOKEN for _, token in calls))
         requests = {path.split("?", 1)[0]: path for path, _ in calls}
         self.assertEqual(requests["/accounts/" + ACCOUNT + "/workers/scripts"],
@@ -92,7 +92,12 @@ class CloudflarePreflightTests(unittest.TestCase):
         report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
         self.assertFalse(report["ready"])
         self.assertEqual(len(report["blockers"]), 4)
-        self.assertTrue(all(v["state"] == "missing" for v in report["components"].values()))
+        self.assertEqual(report["components"]["account_security"]["state"], "configured")
+        self.assertTrue(all(
+            value["state"] == "missing"
+            for name, value in report["components"].items()
+            if name != "account_security"
+        ))
 
     def test_r2_not_enabled_is_reported_as_disabled_not_api_success(self):
         get_json, _ = self.fake_api({
