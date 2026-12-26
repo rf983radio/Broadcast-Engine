@@ -330,6 +330,7 @@ class LaunchDayGateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "launch.json"
             path.write_text(json.dumps(launch_report()), encoding="utf-8")
+            path.chmod(0o600)
             self.assertEqual(_read_report(path)["schema_version"], 2)
 
     def test_reader_rejects_report_owned_by_another_user(self):
@@ -356,6 +357,7 @@ class LaunchDayGateTests(unittest.TestCase):
             root = Path(temp)
             target = root / "launch.json"
             target.write_text(json.dumps(launch_report()), encoding="utf-8")
+            target.chmod(0o600)
             alias = root / "launch-alias.json"
             try:
                 os.link(target, alias)
