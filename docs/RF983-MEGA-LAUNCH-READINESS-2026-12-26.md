@@ -584,3 +584,19 @@ No production stream/API is configured in the website. No RF983-controlled alway
 **Decision remains NO-GO for live public broadcasting.** Green CI validates the repository code and tests only. The existing GitHub Pages deployment is a website deployment, not proof of a functioning radio station.
 
 No Cloudflare resources were changed by this work. No hosting/DNS settings, production service, schedule, public endpoint, media inventory or broadcast operation was activated. No further merge or deployment is authorized by this report.
+
+
+### Part ownership numbering — authoritative coordination map
+
+PR #484 is merged. Its owner-assigned responsibility split is authoritative and supersedes any older Part 7/Part 8 labels in the preceding historical table:
+
+1. Part 1 — Cloudflare / infrastructure
+2. Part 2 — Listener website
+3. Part 3 — Music library
+4. Part 4 — Broadcast engine / continuous playout
+5. Part 5 — Malayalam newsroom
+6. Part 6 — Station scheduling
+7. Part 7 — Security and state hardening
+8. Part 8 — Integration, evidence and release gates
+
+The preceding table's security/operations row under Part 8 is historical wording; security/state hardening is Part 7 under the merged coordination map. Part 8 owns integration, evidence and release-gate validation. State/evidence controls may span both parts where their interfaces require it. The coordination validator's schema v2 and acyclic dependency map are integrated by #484.
