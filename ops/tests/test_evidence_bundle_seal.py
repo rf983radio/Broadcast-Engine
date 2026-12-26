@@ -49,6 +49,13 @@ class EvidenceBundleSealTests(unittest.TestCase):
                     self.seal("host.json")
         artifact.chmod(0o600)
 
+    def test_read_artifact_bytes_rejects_hard_linked_artifact(self):
+        from evidence_bundle_seal import read_artifact_bytes
+        alias = self.root / "host-alias.json"
+        os.link(self.root / "host.json", alias)
+        with self.assertRaisesRegex(ValueError, "additional hard links"):
+            read_artifact_bytes(str(self.root), "host.json")
+
     def test_group_or_world_accessible_artifact_is_rejected_when_reading(self):
         from evidence_bundle_seal import read_artifact_bytes
         artifact = self.root / "host.json"
