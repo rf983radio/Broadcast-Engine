@@ -118,8 +118,12 @@ def _read_artifact(root_fd: int, relative_path: str) -> tuple[int, str]:
         before = os.fstat(fd)
         if not stat.S_ISREG(before.st_mode):
             raise ValueError("evidence artifact must be a regular file")
+        if before.st_nlink != 1:
+            raise ValueError("evidence artifact must not have additional hard links")
         if before.st_size <= 0 or before.st_size > MAX_ARTIFACT_BYTES:
             raise ValueError("evidence artifact is empty or exceeds the size limit")
+        if before.st_uid != os.geteuid() or stat.S_IMODE(before.st_mode) & 0o077:
+            raise ValueError("evidence artifact must be operator-owned and private")
         digest = hashlib.sha256()
         total = 0
         while True:
@@ -235,6 +239,10 @@ def read_artifact_bytes(root: str, relative_path: str) -> bytes:
             before = os.fstat(fd)
             if not stat.S_ISREG(before.st_mode):
                 raise ValueError("evidence artifact must be a regular file")
+            if before.st_nlink != 1:
+                raise ValueError("evidence artifact must not have additional hard links")
+            if before.st_uid != os.geteuid() or stat.S_IMODE(before.st_mode) & 0o077:
+                raise ValueError("evidence artifact must be operator-owned and private")
             if before.st_size <= 0 or before.st_size > MAX_ARTIFACT_BYTES:
                 raise ValueError("evidence artifact is empty or exceeds the size limit")
             data = bytearray()
@@ -313,6 +321,8 @@ def verify_bundle(root: str, key_path: str, manifest_name: str) -> dict:
             info = os.fstat(fd)
             if not stat.S_ISREG(info.st_mode) or info.st_size <= 0 or info.st_size > MAX_MANIFEST_BYTES:
                 raise ValueError("evidence manifest is not a bounded regular file")
+            if info.st_nlink != 1:
+                raise ValueError("evidence manifest must not have additional hard links")
             if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o077:
                 raise ValueError("evidence manifest must be operator-owned and private")
             raw = bytearray()

@@ -342,6 +342,14 @@ def _read_report(path: Path) -> object:
         before = os.fstat(descriptor)
         if not stat.S_ISREG(before.st_mode):
             raise ValueError("report must be a regular file")
+        if before.st_uid != os.geteuid():
+            raise ValueError("report must be owned by the current operator")
+        if stat.S_IMODE(before.st_mode) & 0o077:
+            raise ValueError("report must be private to the current operator (mode 0600 or stricter)")
+        # A hard-linked alias can make a supposedly private evidence path refer
+        # to a file also reachable elsewhere. Keep the evidence object unique.
+        if before.st_nlink != 1:
+            raise ValueError("report must not have additional hard links")
         if before.st_size > MAX_REPORT_BYTES:
             raise ValueError("report must be no larger than 1 MiB")
         chunks: list[bytes] = []

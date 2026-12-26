@@ -330,7 +330,41 @@ class LaunchDayGateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "launch.json"
             path.write_text(json.dumps(launch_report()), encoding="utf-8")
+            path.chmod(0o600)
             self.assertEqual(_read_report(path)["schema_version"], 2)
+
+    def test_reader_rejects_report_owned_by_another_user(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "launch.json"
+            path.write_text(json.dumps(launch_report()), encoding="utf-8")
+            with patch("launch_day_gate.os.geteuid", return_value=os.geteuid() + 1):
+                with self.assertRaisesRegex(ValueError, "owned by the current operator"):
+                    _read_report(path)
+
+    def test_reader_rejects_group_or_world_accessible_report(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "launch.json"
+            path.write_text(json.dumps(launch_report()), encoding="utf-8")
+            for mode in (0o640, 0o604, 0o620, 0o602, 0o644, 0o622):
+                with self.subTest(mode=oct(mode)):
+                    path.chmod(mode)
+                    with self.assertRaisesRegex(ValueError, "private to the current operator"):
+                        _read_report(path)
+            path.chmod(0o600)
+
+    def test_reader_rejects_hard_linked_report(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            target = root / "launch.json"
+            target.write_text(json.dumps(launch_report()), encoding="utf-8")
+            target.chmod(0o600)
+            alias = root / "launch-alias.json"
+            try:
+                os.link(target, alias)
+            except (OSError, NotImplementedError) as exc:
+                self.skipTest(f"hard links are unavailable: {exc}")
+            with self.assertRaisesRegex(ValueError, "additional hard links"):
+                _read_report(target)
 
     def test_reader_rejects_relative_path(self):
         with self.assertRaisesRegex(ValueError, "absolute"):
@@ -382,6 +416,7 @@ class LaunchDayGateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "large.json"
             path.write_bytes(b" " * (MAX_REPORT_BYTES + 1))
+            path.chmod(0o600)
             with self.assertRaisesRegex(ValueError, "1 MiB"):
                 _read_report(path)
 
@@ -396,6 +431,7 @@ class LaunchDayGateTests(unittest.TestCase):
             for content in ("{bad", "[]"):
                 with self.subTest(content=content):
                     path.write_text(content, encoding="utf-8")
+                    path.chmod(0o600)
                     with self.assertRaises((ValueError, json.JSONDecodeError)):
                         _read_report(path)
 
@@ -404,6 +440,7 @@ class LaunchDayGateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "launch.json"
             path.write_text("{\"schema_version\":2,\"schema_version\":1}", encoding="utf-8")
+            path.chmod(0o600)
             with self.assertRaisesRegex(ValueError, "duplicate JSON object key"):
                 _read_report(path)
 
@@ -411,6 +448,7 @@ class LaunchDayGateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "launch.json"
             path.write_text("{\"outer\":{\"ok\":true,\"ok\":false}}", encoding="utf-8")
+            path.chmod(0o600)
             with self.assertRaisesRegex(ValueError, "duplicate JSON object key"):
                 _read_report(path)
 
