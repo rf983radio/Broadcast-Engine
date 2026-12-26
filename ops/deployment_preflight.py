@@ -48,15 +48,26 @@ def _valid_private_service_host(host: str) -> bool:
     try:
         address = ipaddress.ip_address(host)
     except ValueError:
-        normalized = host.rstrip(".").lower()
+        try:
+            normalized = host.encode("idna").decode("ascii").lower().rstrip(".")
+        except UnicodeError:
+            return False
         # Single-label service names are resolved only by the host's private
         # resolver/search domain. Explicit private suffixes avoid accepting a
         # publicly routable DNS name as an Icecast source destination.
-        return (
-            bool(normalized)
-            and "." not in normalized
+        if not normalized or len(normalized) > 253:
+            return False
+        labels = normalized.split(".")
+        valid_labels = all(
+            label and len(label) <= 63
+            and re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", label)
+            for label in labels
+        )
+        private_name = (
+            len(labels) == 1
             or normalized.endswith((".internal", ".local", ".lan"))
         )
+        return valid_labels and private_name
     return (
         (address.is_private or address.is_loopback or address.is_link_local)
         and not address.is_unspecified
