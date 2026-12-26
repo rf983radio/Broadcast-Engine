@@ -110,6 +110,24 @@ class ContentGovernanceTests(unittest.TestCase):
         with self.assertRaisesRegex(GovernanceError, "additional hard links"):
             self.store._media("song.mp3")
 
+    def test_media_mutation_during_descriptor_hash_is_rejected(self):
+        media_file = self.media / "song.mp3"
+        real_read = os.read
+        mutated = False
+
+        def mutate_after_read(descriptor, size):
+            nonlocal mutated
+            chunk = real_read(descriptor, size)
+            if chunk and not mutated:
+                media_file.write_bytes(b"mutated-after-open")
+                mutated = True
+            return chunk
+
+        with patch("content_governance.os.read", side_effect=mutate_after_read):
+            with self.assertRaisesRegex(GovernanceError, "changed while being hashed"):
+                self.store._media("song.mp3")
+        self.assertTrue(mutated, "the file must be modified while its descriptor remains open")
+
     @unittest.skipUnless(hasattr(os, "mkfifo"), "named pipes require POSIX")
     def test_non_regular_media_is_rejected_without_blocking(self):
         fifo = self.media / "pipe.mp3"
