@@ -78,6 +78,12 @@ class ContentGovernanceTests(unittest.TestCase):
         with self.assertRaisesRegex(GovernanceError, "symlinks"):
             self.store.register_asset("music", "alias/song.mp3", {}, "operator")
 
+    def test_empty_or_dot_media_path_is_rejected(self):
+        for media_path in (".", "./"):
+            with self.subTest(media_path=media_path):
+                with self.assertRaisesRegex(GovernanceError, "safe relative path"):
+                    self.store._media(media_path)
+
     def test_symlink_replacement_at_open_is_rejected_without_following_target(self):
         media_file = self.media / "song.mp3"
         outside = Path(self.tmp.name) / "outside-secret.mp3"
