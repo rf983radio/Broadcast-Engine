@@ -143,6 +143,11 @@ class EngineApiTests(unittest.TestCase):
         self.assertIn("parsed.search||parsed.hash", page)
         self.assertIn("Use HTTPS for non-local API addresses.", page)
         self.assertIn('base=validateApiBase($("base").value.trim())', page)
+        connect_handler = page[page.index('$("connect").onclick='):]
+        self.assertLess(
+            connect_handler.index('base=validateApiBase($("base").value.trim())'),
+            connect_handler.index("await refresh();"),
+        )
 
     def test_health_and_metadata(self):
         status, health = self.request("/health")
