@@ -20,6 +20,10 @@ class CloudflarePreflightTests(unittest.TestCase):
                     if isinstance(result, Exception):
                         raise result
                     return result
+            if path == "/accounts/" + ACCOUNT:
+                return {"success": True, "result": {
+                    "id": ACCOUNT, "settings": {"enforce_twofactor": True}
+                }}
             raise AssertionError(f"Unexpected API path: {path}")
 
         return get_json, calls
@@ -49,6 +53,35 @@ class CloudflarePreflightTests(unittest.TestCase):
         self.assertIn("account.id=" + ACCOUNT, requests["/zones"])
         self.assertIn("per_page=50", requests["/zones"])
 
+    def test_account_two_factor_enforcement_is_required(self):
+        get_json, _ = self.fake_api({
+            "/accounts/" + ACCOUNT: {"success": True, "result": {
+                "id": ACCOUNT, "settings": {"enforce_twofactor": False}
+            }},
+            "/workers/scripts": self.result([]),
+            "/r2/buckets": {"success": True, "result": {"buckets": []}, "result_info": {"cursor": None}},
+            "/pages/projects": self.result([]),
+            "/zones": self.result([]),
+        })
+        report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
+        self.assertEqual(report["components"]["account_security"],
+                         {"state": "not_enforced", "count": 1})
+        self.assertIn("account_security: not_enforced", report["blockers"])
+        self.assertFalse(report["ready"])
+
+    def test_malformed_account_security_setting_fails_closed(self):
+        get_json, _ = self.fake_api({
+            "/accounts/" + ACCOUNT: {"success": True, "result": {
+                "id": ACCOUNT, "settings": {"enforce_twofactor": "false"}
+            }},
+            "/workers/scripts": self.result([]),
+            "/r2/buckets": {"success": True, "result": {"buckets": []}, "result_info": {"cursor": None}},
+            "/pages/projects": self.result([]),
+            "/zones": self.result([]),
+        })
+        report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
+        self.assertEqual(report["components"]["account_security"]["state"], "error")
+        self.assertFalse(report["ready"])
     def test_empty_account_fails_closed_with_explicit_missing_components(self):
         get_json, _ = self.fake_api({
             "/workers/scripts": self.result([]),
@@ -164,7 +197,7 @@ class CloudflarePreflightTests(unittest.TestCase):
 
         report = inspect_cloudflare(ACCOUNT, TOKEN, get_json)
         self.assertEqual(report["components"]["r2"]["count"], 2)
-        self.assertEqual(len(calls), 5)
+        self.assertEqual(len(calls), 6)
         self.assertTrue(any("cursor=next-page" in path for path in calls))
 
     def test_rejects_invalid_pagination_metadata(self):
