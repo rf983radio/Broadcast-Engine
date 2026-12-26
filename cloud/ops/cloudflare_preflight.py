@@ -32,6 +32,19 @@ class CloudflareAPIError(RuntimeError):
         super().__init__(f"Cloudflare API request failed (HTTP {status}, codes {codes}).")
 
 
+def _error_codes(payload: object) -> tuple[int, ...]:
+    """Extract only well-formed integer API codes from an untrusted response."""
+    if not isinstance(payload, dict):
+        return ()
+    errors = payload.get("errors", [])
+    if not isinstance(errors, list):
+        return ()
+    return tuple(
+        item["code"] for item in errors
+        if isinstance(item, dict) and type(item.get("code")) is int
+    )
+
+
 class _NoRedirect(HTTPRedirectHandler):
     """Never forward an API bearer token through an HTTP redirect."""
 
@@ -61,10 +74,7 @@ def _request_json(path: str, token: str, timeout: float = 8.0) -> dict:
         codes = ()
         try:
             payload = json.loads(exc.read(MAX_RESPONSE_BYTES).decode("utf-8"))
-            codes = tuple(
-                int(item["code"]) for item in payload.get("errors", [])
-                if isinstance(item, dict) and type(item.get("code")) is int
-            )
+            codes = _error_codes(payload)
         except (ValueError, UnicodeError, TypeError):
             pass
         raise CloudflareAPIError(exc.code, codes) from None
@@ -77,12 +87,7 @@ def _request_json(path: str, token: str, timeout: float = 8.0) -> dict:
     except (UnicodeError, json.JSONDecodeError):
         raise CloudflareAPIError(200) from None
     if not isinstance(payload, dict) or payload.get("success") is not True:
-        errors = payload.get("errors", []) if isinstance(payload, dict) else []
-        codes = tuple(
-            int(item["code"]) for item in errors
-            if isinstance(item, dict) and type(item.get("code")) is int
-        )
-        raise CloudflareAPIError(200, codes)
+        raise CloudflareAPIError(200, _error_codes(payload))
     return payload
 
 
@@ -112,6 +117,8 @@ def _all_results(
         separator = "&" if "?" in path else "?"
         request_path = f"{path}{separator}{urlencode(params)}" if params else path
         payload = get_json(request_path, token)
+        if not isinstance(payload, dict):
+            raise CloudflareAPIError(200)
         batch = payload.get("result")
         if pagination == "cursor":
             # R2 returns buckets in result and its continuation cursor in result_info.cursor.
@@ -169,6 +176,8 @@ def inspect_cloudflare(account_id: str, token: str, get_json: Callable = _reques
     components = {}
     try:
         account_payload = get_json(f"/accounts/{account_id}", token)
+        if not isinstance(account_payload, dict):
+            raise CloudflareAPIError(200)
         account = account_payload.get("result")
         settings = account.get("settings") if isinstance(account, dict) else None
         enforced = settings.get("enforce_twofactor") if isinstance(settings, dict) else None
