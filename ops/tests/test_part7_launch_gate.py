@@ -18,6 +18,7 @@ class LaunchGateTests(unittest.TestCase):
         for check_id in REQUIRED_CHECKS:
             file = self.root / f"{check_id}.txt"
             file.write_text(f"synthetic evidence for {check_id}", encoding="utf-8")
+            file.chmod(0o600)
             self.manifest["checks"].append({
                 "check_id": check_id,
                 "status": "PASS",
@@ -86,6 +87,7 @@ class LaunchGateTests(unittest.TestCase):
         real_dir.mkdir()
         target = real_dir / "ci.txt"
         target.write_text("nested evidence", encoding="utf-8")
+        target.chmod(0o600)
         alias_dir = self.root / "alias"
         try:
             alias_dir.symlink_to(real_dir, target_is_directory=True)
